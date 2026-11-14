@@ -365,6 +365,55 @@ is what turns that into an explained wait.
 ignores `OPENCODE_SERVER_USERNAME`; see the authentication note above for where
 that is enforced.
 
+## A reply is stamped strictly after its prompt
+
+`time.created` is an ordering key, not decoration. The client's history builder
+walks messages by it, so two rows sharing a stamp have no defined order and the
+outcome depends on the sort's tie-break.
+
+Real OpenCode never meets this case: its `msg_` identifiers are time-sortable, so
+id order and time order agree even inside one millisecond. NNA mints wire ids with
+`randomUUID`, which carries no order at all — so a tie fell through to a
+tie-break that was effectively random. The observed symptom was an operator prompt
+rendering *below* the reply it caused, intermittently, and the cause was not:
+a live prompt and its reply were both stamped from `Date.now()` in the same
+millisecond, so the stamps were equal in **every** turn. Verification against the
+previous revision measured 200 inversions in 200 trials; after the change, zero.
+
+`wireNow(state)` is the fix. Each session keeps a monotonic clock, and every wire
+stamp advances it past the previous one, so the ordering guarantee is structural
+rather than dependent on whether the clock happened to tick. `assistantInfo` also
+enforces the floor defensively, because a settled entry can be reached through
+paths that never ran a turn.
+
+Compatibility: restored history already derived strictly increasing stamps from
+the journal sequence, for the same reason. Live turns now agree with it, so a
+reload and the live stream order a conversation identically.
+
+## Backpressure is not disconnection, and a delta is not state
+
+`res.write()` returns `false` when the socket buffer passes its high-water mark.
+That is backpressure: the bytes are queued and will flush. Treating it as failure
+tore down live subscribers, which is how a completed turn came to be displayed as
+"OpenCode did not start a reply" — NNA finished the turn, and a frame later the
+SSE stream died underneath it.
+
+A consumer is released only when its backlog exceeds a capacity bound
+(`MAX_QUEUED_BYTES`), which is a socket that genuinely cannot drain. The same rule
+applies to the v2 stream and to both heartbeat loops.
+
+`message.part.delta` is also excluded from the replay ring. A delta is an
+increment, not state: replaying one appends the same text twice, and a long turn
+emits thousands, which evicted the `message.updated` and `session.tool.*` frames a
+reconnect needs to reconstruct the turn it just missed.
+
+The frame keeps its `payload.id`. Omitting it would be the wrong lever — the
+client drops an envelope that arrives without one — and it is unnecessary:
+`replayAdmission` can only certify a cursor whose frame is in the ring, so an
+unretained delta can never serve as one. Retention decides resumability, not the
+shape of the frame. Deltas are still delivered live; that is the token path and it
+is unchanged.
+
 ## `session.diff` is refused, not approximated
 
 NNA keeps no file snapshots, so a diff panel would report a file state that was
