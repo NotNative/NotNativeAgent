@@ -7,6 +7,32 @@ import { newId } from '../ids.js';
 
 export const ZERO_TOKENS = Object.freeze({ total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
 
+/**
+ * The next ordering stamp for one session.
+ *
+ * Why a per-session clock rather than `Date.now()`: a prompt and the reply it
+ * causes are admitted inside the same millisecond, so both records carried the
+ * same `time.created`. A client ordering rows by that field cannot place the
+ * reply after the prompt and falls back to the message id — and NNA mints ids
+ * with `randomUUID`, which carries no order at all, so the fallback tie-break
+ * was effectively random. That is the observed symptom: a prompt rendering
+ * below its own reply, unreliably.
+ *
+ * Why `max(now, previous + 1)`: the guarantee has to be structural. `Date.now()`
+ * is not promised to advance between two calls, and a burst of events reuses it,
+ * so asking for the current time is not enough to keep stamps distinct.
+ *
+ * Compatibility: real OpenCode never meets this tie because its message ids are
+ * time-sortable. The seeded-history path already derives strictly increasing
+ * stamps from the journal sequence for exactly this reason; live turns now agree
+ * with it, so a reload and the live stream order a conversation the same way.
+ */
+export function wireNow(state) {
+  const stamp = Math.max(Date.now(), (state.lastStamp ?? 0) + 1);
+  state.lastStamp = stamp;
+  return stamp;
+}
+
 // Why a shared reader: provider usage shapes vary. OpenAI-compatible servers
 // nest cache evidence in `prompt_tokens_details.cached_tokens` and reasoning in
 // `completion_tokens_details.reasoning_tokens`; Anthropic-style servers report
@@ -80,12 +106,17 @@ export function closedUserInfo(state, entry) {
 
 export function assistantInfo(state, entry, extra = {}) {
   const complete = Boolean(extra.completed);
+  // Invariant: a reply is never stamped at or before the prompt it answers.
+  // `assistantCreated` is set from the session clock at turn start, but a
+  // settled entry can also be reached through paths that never ran a turn
+  // (a held briefing, a restored turn), so the floor is enforced here too.
+  const created = Math.max(entry.assistantCreated ?? 0, (entry.createdAt ?? 0) + 1);
   return {
     id: entry.assistantId, parentID: entry.userMessageId, role: 'assistant', mode: 'build', agent: 'build',
     path: { cwd: state.directory, root: state.directory }, cost: 0,
     tokens: complete ? (entry.tokens ?? ZERO_TOKENS) : ZERO_TOKENS,
     modelID: state.modelRef.modelID, providerID: state.modelRef.providerID,
-    time: { created: entry.assistantCreated, ...(complete ? { completed: extra.completed } : {}) },
+    time: { created, ...(complete ? { completed: extra.completed } : {}) },
     ...(extra.finish ? { finish: extra.finish } : {}),
     sessionID: state.sessionID,
   };
@@ -171,12 +202,22 @@ export function seededEntry(state, turn) {
   // a client ordering by time could tie-break the answer before the question.
   // The same synthetic stamps v2-seed derives from the journal sequence apply
   // here, keeping both history paths in one order.
+  //
+  // Why the second argument: `state.info` is a getter in this wire session and a
+  // plain record in the v2 workspace. Reading `.time.created` off the function
+  // yielded undefined and silently substituted `Date.now()`, which stamped a
+  // restored turn in the present instead of at its place in the conversation.
+  const sessionCreated = typeof state.info === 'function' ? state.info()?.time?.created : state.info?.time?.created;
   const userCreated = Number.isFinite(turn.createdAt) ? turn.createdAt
-    : Number.isFinite(turn.firstSequence) ? (state.info?.time?.created ?? Date.now()) + turn.firstSequence * 2 : Date.now();
+    : Number.isFinite(turn.firstSequence) ? (sessionCreated ?? Date.now()) + turn.firstSequence * 2 : Date.now();
   const assistantCreated = Number.isFinite(turn.completedSequence)
     ? userCreated + (turn.completedSequence - (turn.firstSequence ?? 0)) * 2 + 1
-    : userCreated;
-  const assistantCompleted = Number.isFinite(turn.completedSequence) ? assistantCreated + 1 : assistantCreated;
+    : userCreated + 1;
+  const assistantCompleted = assistantCreated + 1;
+  // Invariant: a turn restored after a restart must still stamp before any live
+  // turn that follows it. Without this the session clock, which starts at zero,
+  // would answer `Date.now()` and could land a fresh reply before this history.
+  state.lastStamp = Math.max(state.lastStamp ?? 0, assistantCompleted);
   const entry = {
     requestId: turn.requestId ?? newId('oc_prompt'),
     userMessageId: newId('msg'), userPartId: newId('prt'),
@@ -234,7 +275,7 @@ export function buildAssistantResponse(state, entry) {
 }
 
 export function settleEntry(state, entry, result) {
-  const nowMs = Date.now();
+  const nowMs = wireNow(state);
   entry.assistantContent = typeof result?.text === 'string' ? result.text : '';
   entry.textEnded = nowMs;
   entry.assistantCompleted = nowMs;
@@ -257,7 +298,7 @@ export function settleEntry(state, entry, result) {
 }
 
 export function settleFailure(state, entry) {
-  const nowMs = Date.now();
+  const nowMs = wireNow(state);
   entry.assistantContent = '';
   entry.textEnded = nowMs;
   entry.assistantCompleted = nowMs;
@@ -275,7 +316,7 @@ export function closeTurn(state, entry) {
   publishBare(state, 'session.idle', { sessionID: state.sessionID });
   publishDurable(state, 'session.updated', { sessionID: state.sessionID, info: currentInfo(state) });
   publishDurable(state, 'message.updated', { sessionID: state.sessionID, info: closedUserInfo(state, entry) });
-  entry.closedAt = Date.now();
+  entry.closedAt = wireNow(state);
   // Compatibility: OpenCode 2 writes an `idle` record when a turn ends, and a
   // client walks history newest-first to find where the running turn began.
   // Without the marker every turn reads as one continuous turn.
@@ -306,7 +347,7 @@ export function abortPending(state) {
 export function settleAbandoned(state, entry) {
   entry.aborted = true;
   entry.finish = 'abort';
-  entry.textEnded = Date.now();
+  entry.textEnded = wireNow(state);
   entry.assistantCompleted = entry.textEnded;
   for (const segment of finalTextSegments(state, entry)) publishDurable(state, 'message.part.updated', { sessionID: state.sessionID, part: segment, time: entry.textEnded });
   publishDurable(state, 'message.part.updated', { sessionID: state.sessionID, part: stepFinishPart(state, entry), time: entry.textEnded });

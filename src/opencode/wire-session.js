@@ -14,7 +14,7 @@ import { toolSummary, toolDisplayOutput, toolPartState } from './tool-summary.js
 import { buildPromptCommand as composePromptText } from './prompt-parts.js';
 import {
   ZERO_TOKENS, assistantInfo, buildAssistantResponse, closeTurn, abortPending, currentInfo, idleInfo, publishBare, publishDurable,
-  settleAbandoned, settleEntry, settleFailure, stepStartPart, textSegmentOpen, openTextSegment, closedUserInfo, userPart, userInfo, tokenView, seededEntry,
+  settleAbandoned, settleEntry, settleFailure, stepStartPart, textSegmentOpen, openTextSegment, closedUserInfo, userPart, userInfo, tokenView, seededEntry, wireNow,
 } from './wire-transcript.js';
 
 const QUEUE_LIMIT = 64;
@@ -46,6 +46,12 @@ export function createWireSession({ record, bus, info, version, publishV2 = null
     // while the client addresses a turn by the message id it supplied (msg_*).
     // Revert resolves a boundary by engine request id, so this map is the join
     // between the two. It is bounded by the ledger, which already caps history.
+    // Why: the per-session ordering clock. A prompt and its reply are admitted
+    // inside one millisecond, so stamps from `Date.now()` alone tied and a
+    // client ordering by them could render the answer before the question.
+    // `wireNow` advances this past every stamp it has issued. It starts at zero
+    // because `Date.now()` is already far past any seeded history stamp.
+    lastStamp: 0,
     requestIdByMessage: new Map(),
   };
   return {
@@ -328,8 +334,12 @@ async function runEntry(state, entry) {
   // turn still reads them.
   if (entry.aborted) return entry.response;
   state.active = entry;
-  entry.assistantCreated = entry.createdAt;
-  entry.textStart = Date.now();
+  // Why a fresh stamp rather than reusing `entry.createdAt`: the assistant row
+  // and the user row it answers were stamped in the same millisecond, so a
+  // client ordering by `time.created` had no way to place the answer second.
+  // `wireNow` guarantees the reply is strictly later than the prompt.
+  entry.assistantCreated = wireNow(state);
+  entry.textStart = wireNow(state);
   emitTurnStarted(state, entry);
   try {
     await journalBriefings(state);
@@ -389,7 +399,7 @@ async function journalBriefings(state) {
 }
 
 function emitFirstAdmission(state, entry) {
-  entry.createdAt = Date.now();
+  entry.createdAt = wireNow(state);
   publishDurable(state, 'session.updated', { sessionID: state.sessionID, info: currentInfo(state) });
   publishDurable(state, 'message.updated', { sessionID: state.sessionID, info: userInfo(state, entry) });
   publishDurable(state, 'message.part.updated', { sessionID: state.sessionID, part: userPart(state, entry), time: entry.createdAt });
@@ -397,14 +407,14 @@ function emitFirstAdmission(state, entry) {
 }
 
 function emitFollowAdmission(state, entry) {
-  entry.createdAt = Date.now();
+  entry.createdAt = wireNow(state);
   publishDurable(state, 'message.updated', { sessionID: state.sessionID, info: userInfo(state, entry) });
   publishDurable(state, 'message.part.updated', { sessionID: state.sessionID, part: userPart(state, entry), time: entry.createdAt });
   publishDurable(state, 'session.updated', { sessionID: state.sessionID, info: currentInfo(state) });
 }
 
 function emitTurnStarted(state, entry) {
-  const nowMs = Date.now();
+  const nowMs = wireNow(state);
   publishBare(state, 'session.status', { sessionID: state.sessionID, status: { type: 'busy' } });
   publishDurable(state, 'message.updated', { sessionID: state.sessionID, info: assistantInfo(state, entry) });
   publishDurable(state, 'session.updated', { sessionID: state.sessionID, info: currentInfo(state) });

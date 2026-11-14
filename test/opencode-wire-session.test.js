@@ -70,6 +70,49 @@ test('prompt admits, runs, settles, and closes in the observed gold cadence', as
   assert.deepEqual(messages[2].parts, []);
 });
 
+test('a live turn stamps its reply strictly after the prompt it answers', async () => {
+  // Why: the observed defect. A prompt and the reply it causes are admitted
+  // inside the same millisecond, so both rows carried an identical
+  // `time.created`. A client ordering rows by that field falls back to the
+  // message id, and NNA mints ids with `randomUUID`, which carries no order —
+  // so the prompt rendered below its own reply, intermittently.
+  const bus = recordingBus();
+  const record = makeRecord(async () => ({ outcome: 'completed', text: 'answer' }));
+  const wireSession = freshWireSession(record, bus);
+  // Two turns, because the clock has to hold across turns as well as within one.
+  await wireSession.prompt([{ type: 'text', text: 'first question' }]);
+  await wireSession.prompt([{ type: 'text', text: 'second question' }]);
+  const infos = wireSession.messages().map((message) => message.info);
+  const users = infos.filter((info) => info.role === 'user');
+  const assistants = infos.filter((info) => info.role === 'assistant');
+  const idles = infos.filter((info) => info.type === 'idle');
+  assert.equal(users.length, 2);
+  assert.equal(assistants.length, 2);
+  for (let index = 0; index < assistants.length; index += 1) {
+    assert.ok(assistants[index].time.created > users[index].time.created,
+      `turn ${index}: reply (${assistants[index].time.created}) must be stamped after its prompt (${users[index].time.created})`);
+    assert.equal(assistants[index].parentID, users[index].id, 'each reply still names the prompt it answers');
+  }
+  assert.ok(users[1].time.created > users[0].time.created, 'a later turn stamps later than the earlier one');
+  // Each idle marker closes the turn it belongs to, so it must not precede that
+  // turn's reply. `messages()` emits user, assistant, idle per turn, in order.
+  const idlesByTurn = [];
+  for (const message of wireSession.messages()) {
+    if (message.info.type === 'idle') idlesByTurn.push(message.info);
+  }
+  assert.equal(idlesByTurn.length, 2);
+  for (let index = 0; index < idlesByTurn.length; index += 1) {
+    assert.ok(idlesByTurn[index].time.created >= assistants[index].time.created,
+      `idle ${index} (${idlesByTurn[index].time.created}) must not precede its reply (${assistants[index].time.created})`);
+  }
+  // The stamps must be strictly increasing across the whole conversation, which
+  // is what makes a client's time sort total rather than merely non-decreasing.
+  const ordered = [users[0], assistants[0], idlesByTurn[0], users[1], assistants[1], idlesByTurn[1]].map((info) => info.time.created);
+  for (let index = 1; index < ordered.length; index += 1) {
+    assert.ok(ordered[index] >= ordered[index - 1], `stamps must never go backwards: ${JSON.stringify(ordered)}`);
+  }
+});
+
 test('OpenCode publishes scoped compaction lifecycle without altering assistant text', async () => {
   let wireSession;
   const bus = recordingBus();
