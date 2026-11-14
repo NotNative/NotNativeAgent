@@ -63,47 +63,78 @@ test('idle subscribers receive cursor-free heartbeats and unsubscribe stops the 
   bus.close();
 });
 
-test('legacy SSE disconnects a subscriber when its writable buffer reports backpressure', () => {
+test('legacy SSE keeps a consumer whose socket reports backpressure', () => {
+  // Why: `res.write()` returning false means the socket buffer passed its
+  // high-water mark, so the bytes are queued and will flush. Real OpenCode keeps
+  // such a consumer. Treating a false return as failure tore down live turns —
+  // the operator saw a partial reply plus a "did not start a reply" banner for a
+  // turn NNA had actually completed.
   const bus = createWireEventBus();
   const written = [];
-  const res = { writableEnded: false, destroyed: false,
+  const res = { writableEnded: false, destroyed: false, writableLength: 0,
     write(chunk) { written.push(chunk); return written.length < 2; },
     destroy() { this.destroyed = true; } };
   bus.subscribe(res);
   bus.publishGlobal('slow', {});
-  assert.equal(res.destroyed, true);
-  assert.equal(bus.subscriberCount(), 0);
+  assert.equal(res.destroyed, false, 'backpressure must not destroy the socket');
+  assert.equal(bus.subscriberCount(), 1, 'the subscriber stays owned by the stream');
   bus.publishGlobal('later', {});
-  assert.equal(written.length, 2);
+  assert.equal(written.length, 3, 'queued frames still reach the consumer');
   bus.close();
 });
 
-test('legacy SSE heartbeat backpressure removes the idle subscriber', async () => {
+test('legacy SSE still reaps a consumer whose queue never drains', () => {
+  // The honest failure: a socket that accepted nothing and whose backlog passed
+  // the bound is wedged, so the bytes could never be delivered.
+  const bus = createWireEventBus({ heartbeatIntervalMs: 5 });
+  const res = { writableEnded: false, destroyed: false, writableLength: 64 * 1024 * 1024,
+    write() { return false; }, destroy() { this.destroyed = true; } };
+  bus.subscribe(res);
+  bus.publishGlobal('wedged', {});
+  assert.equal(bus.subscriberCount(), 0, 'a wedged consumer is released immediately');
+  bus.close();
+});
+
+test('legacy SSE heartbeat does not reap a slow but draining consumer', async () => {
   const bus = createWireEventBus({ heartbeatIntervalMs: 5 });
   let writes = 0;
-  const res = { writableEnded: false, destroyed: false,
-    write() { writes += 1; return writes < 2; },
-    destroy() { this.destroyed = true; } };
+  // Returns false every time (always "backpressured") but its queue stays small,
+  // which is a consumer that simply reports false rather than a dead one.
+  const res = { writableEnded: false, destroyed: false, writableLength: 1024,
+    write() { writes += 1; return false; }, destroy() { this.destroyed = true; } };
   bus.subscribe(res);
-  await delay(25);
-  assert.equal(res.destroyed, true);
-  assert.equal(bus.subscriberCount(), 0);
+  await delay(30);
+  assert.ok(writes > 1, 'heartbeats keep flowing to a slow consumer');
+  assert.equal(res.destroyed, false);
+  assert.equal(bus.subscriberCount(), 1);
   bus.close();
 });
 
-test('v2 SSE disconnects a subscriber whose event write reports backpressure', () => {
+test('v2 SSE keeps a consumer whose event write reports backpressure', () => {
   const events = createV2Events();
   const written = [];
-  const res = { writableEnded: false, destroyed: false,
+  const res = { writableEnded: false, destroyed: false, writableLength: 0,
     writeHead() {}, flushHeaders() {}, on() {}, end() {},
     write(chunk) { written.push(chunk); return written.length < 2; },
     destroy() { this.destroyed = true; } };
   assert.equal(events.subscribe(res), true);
   const state = { info: { id: 'ses_1', location: {} }, sequence: 0 };
   events.emit(state, 'session.updated', {});
-  assert.equal(res.destroyed, true);
+  assert.equal(res.destroyed, false, 'a busy socket is not a failed socket');
   events.emit(state, 'session.updated', {});
-  assert.equal(written.length, 2);
+  assert.equal(written.length, 3, 'both events and the opener reached the consumer');
+  events.close();
+});
+
+test('v2 SSE reaps only a consumer whose queue never drains', () => {
+  const events = createV2Events();
+  const res = { writableEnded: false, destroyed: false, writableLength: 64 * 1024 * 1024,
+    writeHead() {}, flushHeaders() {}, on() {}, end() {},
+    write() { return false; }, destroy() { this.destroyed = true; } };
+  assert.equal(events.subscribe(res), true);
+  const state = { info: { id: 'ses_1', location: {} }, sequence: 0 };
+  events.emit(state, 'session.updated', {});
+  assert.equal(res.destroyed, true);
   events.close();
 });
 
@@ -171,6 +202,55 @@ test('bus mirrors durable session events with the same id, .1 suffix, and monoto
     syncEvent: { id: bare.payload.id, type: 'message.updated.1', seq: 4, aggregateID: 'ses_1', data: properties },
   });
   assert.notEqual(delta.payload.id, mirror.payload.id, 'consecutive events must not share ids');
+});
+
+test('a delta is delivered live but is never replayed as a resume cursor', () => {
+  // Why: a delta is an increment, not state. Retaining one lets a client resume
+  // from a frame that only replays half a sentence, and a long turn emits
+  // thousands, which evicted the lifecycle frames a reconnect needs. The frame
+  // still carries an `id` — the client drops an envelope that arrives without one
+  // — but because it never enters the ring it can never satisfy a cursor.
+  const bus = createWireEventBus();
+  const live = [];
+  const stop = bus.subscribe(fakeRes(live));
+  bus.publishGlobal('state', { n: 1 });
+  const cursor = frameId(live, 1);
+  assert.ok(cursor, 'a state frame carries an id');
+  bus.publishSession({ directory: 'C:\\w', project: 'p', sessionID: 'ses_1', type: 'message.part.delta', properties: { delta: 'partial' } });
+  assert.ok(frameId(live, 2), 'the delta keeps an id so the client does not drop it');
+  assert.equal(payload(live, 2).payload.properties.delta, 'partial', 'the delta still streams live');
+  stop();
+  const resumed = [];
+  bus.subscribe(fakeRes(resumed), { lastEventId: cursor });
+  assert.equal(payload(resumed, 0).payload.properties.replayStatus, 'complete');
+  assert.deepEqual(resumed.slice(1).map((_, index) => payload(resumed, index + 1).payload.type), [],
+    'a replayed suffix never re-applies an increment');
+  // A delta's own id is not a valid cursor for anything.
+  const fromDelta = [];
+  bus.subscribe(fakeRes(fromDelta), { lastEventId: frameId(live, 2) });
+  assert.equal(payload(fromDelta, 0).payload.properties.replayStatus, 'gap',
+    'a delta id cannot certify a replay because the frame was never retained');
+  bus.close();
+});
+
+test('deltas do not evict lifecycle frames from the retention ring', () => {
+  // Why: the observed failure. One long turn emitted thousands of deltas, which
+  // filled the bounded ring and pushed the turn's own lifecycle out of it, so a
+  // reconnect could not reconstruct the turn it had just missed.
+  const bus = createWireEventBus();
+  const live = [];
+  const stop = bus.subscribe(fakeRes(live));
+  bus.publishSession({ directory: 'C:\\w', project: 'p', sessionID: 'ses_1', type: 'message.updated', properties: { marker: 'lifecycle' } });
+  const cursor = frameId(live, 1);
+  stop();
+  for (let index = 0; index < 5000; index += 1) {
+    bus.publishSession({ directory: 'C:\\w', project: 'p', sessionID: 'ses_1', type: 'message.part.delta', properties: { delta: 'x' } });
+  }
+  const resumed = [];
+  bus.subscribe(fakeRes(resumed), { lastEventId: cursor });
+  assert.equal(payload(resumed, 0).payload.properties.replayStatus, 'complete',
+    'the cursor survives 5000 deltas because increments are not retained');
+  bus.close();
 });
 
 test('bus filters scoped events away from mismatched directory subscribers', () => {

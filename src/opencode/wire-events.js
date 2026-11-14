@@ -11,6 +11,29 @@ const REPLAY_BYTES_LIMIT = 16 * 1024 * 1024;
 // desktop considers an idle event stream stale after 30 seconds. A comment frame
 // keeps the transport alive without creating a replayable event or cursor.
 const HEARTBEAT_INTERVAL_MS = 10_000;
+// Why a capacity ceiling rather than the write result: `res.write()` answers
+// false when the socket buffer passes its high-water mark, which is backpressure
+// — the bytes are queued and will go out. Real OpenCode keeps such a consumer.
+// Treating false as failure dropped live turns mid-stream: the operator saw a
+// partial reply and a "did not start a reply" banner while the turn had actually
+// completed. A consumer is only abandoned once its queue is genuinely wedged,
+// which this bound detects without guessing at timing.
+const MAX_QUEUED_BYTES = 32 * 1024 * 1024;
+// Why deltas are excluded from retention: a delta is an increment, not a state
+// record. Replaying one appends the same text a second time, and a long turn
+// emits thousands of them, which evicted the `message.updated` and
+// `session.tool.*` frames a reconnect needs to rebuild the turn it just missed.
+// The frame keeps its `id` — the client's envelope reader drops a frame without
+// one — but because it never enters the ring, `replayAdmission` can never find it
+// and it can never serve as a `Last-Event-ID` cursor. Retention, not the shape of
+// the frame, is what decides resumability.
+const TRANSIENT_TYPES = new Set(['message.part.delta']);
+
+/** Whether a consumer's socket has stopped draining. This is the only condition
+ *  that justifies releasing it; a false write result is not. */
+function wedged(res) {
+  return (res.writableLength ?? 0) > MAX_QUEUED_BYTES;
+}
 
 export function createWireEventBus({ heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS } = {}) {
   const { subscribers, add, remove } = createSubscriberRegistry(heartbeatIntervalMs);
@@ -20,7 +43,8 @@ export function createWireEventBus({ heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS
       return subscribeClient(res, scope, { add, remove, replay });
     },
     publishGlobal(type, properties) {
-      return publish(subscribers, replay, globalEnvelope(eventId(), type, properties), {}, remove);
+      const transient = TRANSIENT_TYPES.has(type);
+      return publish(subscribers, replay, globalEnvelope(eventId(), type, properties), {}, remove, transient);
     },
     /** Retained, session-scoped bookmark. The next SSE subscription either
      * replays strictly after it or reports gap if this ring/generation lost it. */
@@ -36,6 +60,13 @@ export function createWireEventBus({ heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS
     // a `.1` type suffix, the per-session monotonic seq, and data = properties.
     publishSession({ directory, sessionID, project, subjectId = null, workspaceIds = null, type, properties, mirror = false, seq = null }) {
       const scope = { project, subjectId, workspaceIds };
+      // Why a transient frame keeps its id but skips retention: the client's
+      // envelope reader drops a frame that arrives without one, and an increment
+      // is not state, so it must not be replayable. The retained ring is what a
+      // resume anchors on, so an unretained frame simply cannot be a cursor.
+      if (TRANSIENT_TYPES.has(type)) {
+        return publish(subscribers, replay, scopedEnvelope(directory, project, eventId(), type, properties), scope, remove, true);
+      }
       if (!mirror) return publish(subscribers, replay, scopedEnvelope(directory, project, eventId(), type, properties), scope, remove);
       const eventIdValue = eventId();
       publish(subscribers, replay, scopedEnvelope(directory, project, eventIdValue, type, properties), scope, remove);
@@ -63,9 +94,10 @@ function subscribeClient(res, scope, { add, remove, replay }) {
   const { replayStatus, replayIndex } = replayAdmission(replay.entries, scope.lastEventId, subscriber);
   // Why: the opener is a per-connection receipt, not a fan-out broadcast;
   // every existing subscriber must NOT see the new connection's opener.
-  if (!sseFrame(res, { data: JSON.stringify(globalEnvelope(eventId(), 'server.connected', { replayStatus })) })) {
+  // A false write here is backpressure on a brand-new socket, not a failure.
+  sseFrame(res, { data: JSON.stringify(globalEnvelope(eventId(), 'server.connected', { replayStatus })) });
+  if (res.destroyed || res.writableEnded) {
     remove(subscriber);
-    res.destroy?.();
     return () => remove(subscriber);
   }
   if (replayStatus === 'complete') {
@@ -90,14 +122,17 @@ function createSubscriberRegistry(heartbeatIntervalMs) {
       timer = null;
     }
   };
+  // Why queued bytes and not the write result: a full socket buffer is normal
+  // during a long turn and drains on its own. Only a consumer whose backlog never
+  // falls is wedged, and only then is dropping it the honest move — its socket
+  // cannot deliver anyway.
   const heartbeat = () => {
     for (const subscriber of [...subscribers]) {
       if (subscriber.res.destroyed || subscriber.res.writableEnded) { remove(subscriber); continue; }
       try {
-        if (subscriber.res.write(': heartbeat\n\n') !== false) continue;
-      } catch { /* A failed write settles the subscriber below. */ }
-      remove(subscriber);
-      subscriber.res.destroy?.();
+        subscriber.res.write(': heartbeat\n\n');
+      } catch { remove(subscriber); subscriber.res.destroy?.(); continue; }
+      if (wedged(subscriber.res)) { remove(subscriber); subscriber.res.destroy?.(); }
     }
   };
   const add = (subscriber) => {
@@ -114,6 +149,8 @@ export function wireEnvelopeShapes() {
   return { global: ['payload'], scoped: ['directory', 'payload', 'project'] };
 }
 
+/** Every frame carries an `id`: the client's envelope reader drops one that
+ *  arrives without it. Resumability comes from retention, not from the shape. */
 function globalEnvelope(id, type, properties) {
   return { payload: { id, type, properties } };
 }
@@ -148,8 +185,8 @@ function sameCheckpointScope(subscriber, scope) {
   return scope.workspaceIds.every((id) => subscriber.workspaceIds.has(id));
 }
 
-function publish(subscribers, replay, envelope, scope, remove) {
-  retainReplay(replay, envelope, scope);
+function publish(subscribers, replay, envelope, scope, remove, transient = false) {
+  if (!transient) retainReplay(replay, envelope, scope);
   let delivered = 0;
   for (const subscriber of [...subscribers]) {
     if (!visibleTo(subscriber, envelope, scope)) continue;
@@ -192,8 +229,16 @@ function visibleTo(subscriber, envelope, scope) {
   return true;
 }
 
+/** Why the write result is ignored here: a false return means the socket buffer
+ *  crossed its high-water mark and the frame is queued, not lost. Real OpenCode
+ *  keeps a consumer through backpressure; dropping it here truncated live turns.
+ *  A consumer whose queue has genuinely stopped draining is released instead. */
 function sendEnvelope(subscriber, envelope) {
-  const written = sseFrame(subscriber.res, { id: envelope.payload.id, data: JSON.stringify(envelope) });
-  if (!written) subscriber.res.destroy?.();
-  return written;
+  sseFrame(subscriber.res, { id: envelope.payload.id, data: JSON.stringify(envelope) });
+  if (subscriber.res.destroyed || subscriber.res.writableEnded) return false;
+  if (wedged(subscriber.res)) {
+    subscriber.res.destroy?.();
+    return false;
+  }
+  return true;
 }

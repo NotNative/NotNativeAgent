@@ -568,22 +568,44 @@ test('v2 discovery, configured catalogs, and session CRUD conform to published s
 test('v2 drops a slow event consumer instead of owning its socket forever', async () => {
   // Invariant: a consumer that stops reading must be closed and released, not
   // left attached to a stream it can no longer drain.
+  //
+  // Why the queue depth rather than the write result: `res.write()` answers false
+  // as soon as the socket buffer passes its high-water mark, which is ordinary
+  // backpressure — the bytes are queued and flush later. Reaping on that signal
+  // dropped consumers mid-turn. Slow is now measured by a backlog that never
+  // drains, which this consumer models directly.
   const { createV2Events } = await import('../src/opencode/v2-events.js');
   const events = createV2Events();
   const destroyed = []; const listeners = {};
-  const res = { destroyed: false, writableEnded: false, writes: 0,
+  const res = { destroyed: false, writableEnded: false, writes: 0, writableLength: 0,
     writeHead() {}, flushHeaders() {},
-    write() { this.writes += 1; return this.writes === 1; },
+    write() { this.writes += 1; this.writableLength = 64 * 1024 * 1024; return false; },
     on(name, listener) { (listeners[name] ??= []).push(listener); },
     destroy() { this.destroyed = true; destroyed.push(this); },
     end() {} };
   try {
     assert.equal(events.subscribe(res), true);
     events.emit({ info: { location: { directory: '/tmp/project' }, id: 'ses_slow', sequence: 0 } }, 'session.created', { sessionID: 'ses_slow' });
-    // The opener frame is written directly, so the first subscriber frame is
-    // the one that reports backpressure and settles the slow consumer.
     assert.equal(res.destroyed, true);
     assert.equal(destroyed.length, 1);
+  } finally { events.close(); }
+});
+
+test('v2 keeps a consumer that is merely backpressured', async () => {
+  // The other half of the bound: reporting false while its backlog stays small is
+  // a busy socket, not a dead one, and its frames must still be delivered.
+  const { createV2Events } = await import('../src/opencode/v2-events.js');
+  const events = createV2Events();
+  const written = [];
+  const res = { destroyed: false, writableEnded: false, writableLength: 4 * 1024,
+    writeHead() {}, flushHeaders() {}, on() {}, end() {},
+    write(chunk) { written.push(chunk); return false; },
+    destroy() { this.destroyed = true; } };
+  try {
+    assert.equal(events.subscribe(res), true);
+    events.emit({ info: { location: { directory: '/tmp/project' }, id: 'ses_busy', sequence: 0 } }, 'session.created', { sessionID: 'ses_busy' });
+    assert.equal(res.destroyed, false, 'backpressure must not close the socket');
+    assert.ok(written.length >= 2, 'the event still reached the consumer socket');
   } finally { events.close(); }
 });
 
