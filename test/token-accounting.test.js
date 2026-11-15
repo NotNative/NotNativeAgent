@@ -8,7 +8,8 @@ import { resolveManifest } from '../src/config.js';
 import { TypedSessionEngine as SessionEngine } from './typed-provider-fixture.js';
 import { ContractError } from '../src/ids.js';
 import {
-  aggregateTokenReceipts, assertProviderEnvelopeFits, createProviderTokenReceipt, measureProviderEnvelope,
+  aggregateTokenReceipts, assertProviderEnvelopeFits, cacheHitRate, createProviderTokenReceipt,
+  measureProviderEnvelope, normalizedCacheUsage,
 } from '../src/reliability/token-accounting.js';
 import { JournalStore } from '../src/store.js';
 import { detailedTokenText, receiptTokenText, statusTokenText } from '../src/experience/token-accounting.js';
@@ -327,4 +328,57 @@ test('an idle auxiliary provider receipt is durable without adopting a later tur
     assert.equal(records[0].payload.turn_id, null);
     assert.equal(records[0].payload.role, 'semantic_handoff');
   } finally { await engine.shutdown({ request_id: 'stop-idle-receipt' }); }
+});
+
+test('cache evidence preserves the difference between an unreported and a missed cache', () => {
+  // Why: a host that reports no cache fields never measured prefix reuse, while a
+  // host that reports zeros measured a total miss. Collapsing both to zero would
+  // let an operator trust a rate the provider never produced.
+  assert.equal(normalizedCacheUsage({ prompt_tokens: 500 }), null);
+  assert.deepEqual(normalizedCacheUsage({ prompt_tokens: 500, cached_tokens: 0 }),
+    { cache_read_tokens: 0, cache_write_tokens: 0 });
+  assert.equal(normalizedCacheUsage(null), null);
+  assert.equal(normalizedCacheUsage('unavailable'), null);
+  // An unmeasured rate is null, never zero.
+  assert.equal(cacheHitRate({ accounted_input_tokens: 100 }), null);
+  assert.equal(cacheHitRate({ cache_read_tokens: 0, accounted_input_tokens: 100 }), null);
+});
+
+test('cache evidence reads every supported provider reporting shape', () => {
+  assert.deepEqual(normalizedCacheUsage({ prompt_tokens: 500, prompt_tokens_details: { cached_tokens: 90_000 } }),
+    { cache_read_tokens: 90_000, cache_write_tokens: 0 });
+  assert.deepEqual(normalizedCacheUsage({ input_tokens: 400, cache_read_input_tokens: 80_000, cache_creation_input_tokens: 2_500 }),
+    { cache_read_tokens: 80_000, cache_write_tokens: 2_500 });
+  assert.deepEqual(normalizedCacheUsage({ prompt_tokens: 300, cache_read_tokens: 70_000 }),
+    { cache_read_tokens: 70_000, cache_write_tokens: 0 });
+  assert.deepEqual(normalizedCacheUsage({ prompt_cache_hit_tokens: 2_048 }),
+    { cache_read_tokens: 2_048, cache_write_tokens: 0 });
+});
+
+test('the provider token receipt and its aggregate carry measured cache evidence', () => {
+  const manifest = { envelope: { estimated_input_tokens: 1_000 } };
+  const cached = createProviderTokenReceipt(manifest, { turnId: 't1' }, {
+    outcome: 'completed',
+    usage: { prompt_tokens: 400, completion_tokens: 50, total_tokens: 450,
+      cache_read_input_tokens: 80_000, cache_creation_input_tokens: 2_500 },
+  });
+  assert.deepEqual(cached.cache_usage, { cache_read_tokens: 80_000, cache_write_tokens: 2_500 });
+  const total = aggregateTokenReceipts([cached]);
+  assert.equal(total.cache_read_tokens, 80_000);
+  assert.equal(total.cache_write_tokens, 2_500);
+  assert.equal(total.cache_observed_attempts, 1);
+  // 80000 / (400 + 80000 + 2500): the denominator is the processed window.
+  assert.ok(Math.abs(total.cache_hit_rate - 0.965018) < 1e-5, `rate: ${total.cache_hit_rate}`);
+});
+
+test('a receipt without cache reporting contributes no cache evidence', () => {
+  const plain = createProviderTokenReceipt({}, { turnId: 't2' }, {
+    outcome: 'completed', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+  });
+  assert.equal(plain.cache_usage, null);
+  const total = aggregateTokenReceipts([plain]);
+  // Why absent instead of zero: an unreported host must not read as a total miss.
+  assert.equal('cache_read_tokens' in total, false);
+  assert.equal(total.cache_hit_rate, undefined);
+  assert.equal(total.accounted_total_tokens, 15);
 });

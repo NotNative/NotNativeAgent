@@ -50,6 +50,14 @@ export function sessionStats(session) {
       estimated_unreported: number(session?.tokenAccounting?.estimated_unreported_tokens),
       measurement: session?.tokenAccounting?.measurement ?? UNAVAILABLE,
       attempts: number(session?.tokenAccounting?.attempts),
+      // Why a distinct section: prefix reuse is the efficiency fact, not a token
+      // total. An unreported host reports UNAVAILABLE rather than a zero rate.
+      cache: Object.freeze({
+        read: number(session?.tokenAccounting?.cache_read_tokens),
+        write: number(session?.tokenAccounting?.cache_write_tokens),
+        observed_attempts: number(session?.tokenAccounting?.cache_observed_attempts),
+        hit_rate: percent(session?.tokenAccounting?.cache_hit_rate, 1),
+      }),
       by_role: session?.tokenAccounting?.by_role ?? {},
     }),
     context: Object.freeze({

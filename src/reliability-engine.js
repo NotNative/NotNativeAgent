@@ -26,8 +26,8 @@ import {
 import { interruptedToolRepairs } from './reliability/interrupted-tools.js';
 import { assertProviderRequestManifest, providerRequestManifest } from './reliability/request-invariant.js';
 import {
-  aggregateTokenReceipts, assertProviderEnvelopeFits, combineTokenAccounting,
-  createProviderTokenReceipt, measureProviderEnvelope,
+  aggregateTokenReceipts, assertProviderEnvelopeFits, cacheHitRate, combineTokenAccounting,
+  createProviderTokenReceipt, measureProviderEnvelope, normalizedCacheUsage,
 } from './reliability/token-accounting.js';
 import {
   appendReasoningChunk, boundedReasoningContinuations, captureReasoningContinuation,
@@ -128,6 +128,8 @@ export class ReliabilityEngine {
   }
   aggregateTokenReceipts(receipts) { return aggregateTokenReceipts(receipts); }
   combineTokenAccounting(summaries) { return combineTokenAccounting(summaries); }
+  cacheHitRate(value) { return cacheHitRate(value); }
+  normalizedCacheUsage(usage) { return normalizedCacheUsage(usage); }
   appendReasoningChunk(current, chunk, maxTokens) { return appendReasoningChunk(current, chunk, maxTokens); }
   captureReasoningContinuation(active, calls) { return captureReasoningContinuation(active, calls); }
   boundedReasoningContinuations(entries, maxContextBytes) {
@@ -135,11 +137,11 @@ export class ReliabilityEngine {
   }
   observeProviderUsage(route, usage, manifest = null) {
     const key = routeKey(route);
-    const cacheTokens = cacheTokenEvidence(usage);
+    const cacheRead = normalizedCacheUsage(usage)?.cache_read_tokens ?? 0;
     if (!key) return false;
     let observed = false;
-    if (cacheTokens > 0) {
-      retainBounded(this.cacheUsageByRoute, key, Object.freeze({ cache_read_tokens: cacheTokens }));
+    if (cacheRead > 0) {
+      retainBounded(this.cacheUsageByRoute, key, Object.freeze({ cache_read_tokens: cacheRead }));
       observed = true;
     }
     const promptTokens = promptTokenEvidence(usage);
@@ -234,12 +236,6 @@ function routeKey(route) {
   const model = route?.model;
   return typeof provider === 'string' && provider && typeof model === 'string' && model
     ? `${provider}\0${model}` : null;
-}
-
-function cacheTokenEvidence(usage) {
-  if (!usage || typeof usage !== 'object') return 0;
-  return ['cache_read_tokens', 'cacheReadTokens', 'prompt_cache_hit_tokens', 'cached_tokens']
-    .reduce((maximum, key) => Number.isSafeInteger(usage[key]) ? Math.max(maximum, usage[key]) : maximum, 0);
 }
 
 function promptTokenEvidence(usage) {

@@ -17,6 +17,7 @@ const FIELDS = new Set([
   'source_tool_result_bytes', 'projected_tool_result_bytes', 'checkpoint_bytes', 'repeated_read_requests',
   'estimated_input_tokens', 'estimated_output_tokens', 'reserved_output_tokens', 'estimated_total_tokens',
   'input_tokens', 'output_tokens', 'total_tokens', 'prompt_tokens', 'completion_tokens', 'cache_read_tokens',
+  'cache_write_tokens', 'cache_hit_rate', 'cache_observed_attempts',
   'accounted_input_tokens', 'accounted_output_tokens', 'accounted_total_tokens', 'measured_total_tokens',
   'estimated_unreported_tokens', 'measurement_source', 'component_measurement', 'attempts', 'schema',
   'id', 'name', 'class', 'records', 'estimated_tokens', 'exact', 'degraded', 'identity',
@@ -30,7 +31,7 @@ const FIELDS = new Set([
   'transitionCount', 'transitionFingerprint', 'retained_evidence', 'retained_decisions', 'transition_history',
 ]);
 const CONTAINERS = new Set(['accounting', 'envelope', 'sections', 'tokenizer', 'reducers', 'usage', 'by_role',
-  'primary', 'reviewer', 'subagent', 'semantic_compaction', 'record', 'decision', 'execution', 'terminal',
+  'cache_usage', 'primary', 'reviewer', 'subagent', 'semantic_compaction', 'record', 'decision', 'execution', 'terminal',
   'classification', 'evidence', 'transition', 'lifecycle', 'attributes']);
 const REFERENCES = new Set(['evidenceRefs', 'authorityRefs']);
 

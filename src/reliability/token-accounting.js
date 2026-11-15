@@ -79,6 +79,7 @@ export function assertProviderEnvelopeFits(envelope, budget) {
 
 export function createProviderTokenReceipt(manifest, active, detail = {}) {
   const observedUsage = normalizedUsage(detail.usage);
+  const cacheUsage = normalizedCacheUsage(detail.usage);
   const estimatedInput = manifest?.envelope?.estimated_input_tokens ?? null;
   const estimatedOutput = estimateBytes(detail.outputBytes ?? 0);
   // Why: some OpenAI-compatible hosts emit an all-zero usage object when usage
@@ -100,7 +101,7 @@ export function createProviderTokenReceipt(manifest, active, detail = {}) {
     outcome: detail.outcome ?? 'failed', reason_code: detail.reasonCode ?? null,
     duration_ms: finiteNonnegative(detail.durationMs), dispatch: 'attempted',
     event_shape: providerEventShape(detail.eventShape, detail.finishReason ?? active?.finishReason),
-    envelope: manifest?.envelope ?? null, reported_usage: reported, accounting,
+    envelope: manifest?.envelope ?? null, reported_usage: reported, cache_usage: cacheUsage, accounting,
   };
   return Object.freeze({
     ...core, receipt_id: digest(core), recorded_at: new Date().toISOString(),
@@ -134,11 +135,15 @@ export function aggregateTokenReceipts(receipts = []) {
     result.estimated += value.estimated_unreported_tokens ?? 0;
     result.input += value.accounted_input_tokens ?? 0;
     result.output += value.accounted_output_tokens ?? 0;
+    result.cacheRead += item.cache_usage?.cache_read_tokens ?? 0;
+    result.cacheWrite += item.cache_usage?.cache_write_tokens ?? 0;
+    if (item.cache_usage) result.cacheAttempts += 1;
     result.measuredAttempts += value.measurement === 'provider' ? 1 : 0;
     result.estimatedAttempts += value.measurement === 'estimated' ? 1 : 0;
     result.mixedAttempts += value.measurement === 'mixed' ? 1 : 0;
     return result;
-  }, { measured: 0, estimated: 0, input: 0, output: 0, measuredAttempts: 0, estimatedAttempts: 0, mixedAttempts: 0 });
+  }, { measured: 0, estimated: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheAttempts: 0,
+    measuredAttempts: 0, estimatedAttempts: 0, mixedAttempts: 0 });
   return Object.freeze({
     schema: 'nna.token-accounting.v1', attempts: valid.length,
     measured_attempts: totals.measuredAttempts, estimated_attempts: totals.estimatedAttempts,
@@ -147,6 +152,7 @@ export function aggregateTokenReceipts(receipts = []) {
     accounted_input_tokens: totals.input, accounted_output_tokens: totals.output,
     accounted_total_tokens: totals.measured + totals.estimated,
     measurement: aggregateMeasurement(totals),
+    ...cacheAccounting(totals),
     by_role: roleAccounting(valid),
   });
 }
@@ -157,14 +163,73 @@ export function combineTokenAccounting(summaries = []) {
     'attempts', 'measured_attempts', 'estimated_attempts', 'mixed_attempts',
     'measured_total_tokens', 'estimated_unreported_tokens',
     'accounted_input_tokens', 'accounted_output_tokens', 'accounted_total_tokens',
+    'cache_read_tokens', 'cache_write_tokens', 'cache_observed_attempts',
   ];
   const result = { schema: 'nna.token-accounting.v1' };
   for (const key of fields) result[key] = valid.reduce((total, item) => total + (item[key] ?? 0), 0);
   result.measurement = result.mixed_attempts > 0 ? 'mixed' : result.estimated_unreported_tokens > 0
     ? (result.measured_total_tokens > 0 ? 'mixed' : 'estimated')
     : result.measured_total_tokens > 0 ? 'provider' : 'unavailable';
+  result.cache_hit_rate = cacheHitRate(result);
   result.by_role = mergeRoleAccounting(valid.map((item) => item.by_role));
   return Object.freeze(result);
+}
+
+/**
+ * Cache read as a share of the input the provider actually processed.
+ *
+ * Why the denominator: a cached prompt is still billed as input, so `read / input`
+ * can exceed 1 on hosts that report `prompt_tokens` as the uncached remainder.
+ * Adding the cache counts gives the true processed window and matches the rate the
+ * OpenChamber pane computes from the wire payload, so both surfaces agree.
+ */
+export function cacheHitRate(value) {
+  const read = nonnegative(value?.cache_read_tokens);
+  if (read === null || read === 0) return null;
+  const input = nonnegative(value?.accounted_input_tokens) ?? nonnegative(value?.input_tokens) ?? 0;
+  const write = nonnegative(value?.cache_write_tokens) ?? 0;
+  const processed = input + read + write;
+  return processed > 0 ? Math.min(1, read / processed) : null;
+}
+
+function cacheAccounting(totals) {
+  // Why: a host that never reported cache fields contributes no cache evidence.
+  // Emitting zero would read as a measured total miss in every downstream meter.
+  if (totals.cacheAttempts === 0) return {};
+  return {
+    cache_read_tokens: totals.cacheRead, cache_write_tokens: totals.cacheWrite,
+    cache_observed_attempts: totals.cacheAttempts,
+    cache_hit_rate: cacheHitRate({
+      cache_read_tokens: totals.cacheRead, cache_write_tokens: totals.cacheWrite,
+      accounted_input_tokens: totals.input,
+    }),
+  };
+}
+
+function nonnegative(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+/**
+ * The cache fields a request's telemetry carries, when the provider reported any.
+ *
+ * Why here rather than in the provider runner: the prefix-reuse rate decides whether
+ * a step rewrote the cached head, and it must be computed with the same keys and the
+ * same denominator as the durable receipt. Empty means the host reported no cache
+ * fields at all, which is different from a measured total miss.
+ */
+export function cacheTelemetryDetail(usage) {
+  const evidence = normalizedCacheUsage(usage);
+  if (!evidence) return {};
+  const promptTokens = nonnegative(usage?.prompt_tokens) ?? nonnegative(usage?.input_tokens) ?? 0;
+  return {
+    cache_read_tokens: evidence.cache_read_tokens,
+    cache_write_tokens: evidence.cache_write_tokens,
+    cache_hit_rate: cacheHitRate({
+      cache_read_tokens: evidence.cache_read_tokens, cache_write_tokens: evidence.cache_write_tokens,
+      accounted_input_tokens: promptTokens,
+    }),
+  };
 }
 
 function roleAccounting(receipts) {
@@ -245,6 +310,40 @@ function normalizedUsage(usage) {
   const total = firstInteger(usage, ['total_tokens', 'totalTokens']);
   if (input === null && output === null && total === null) return null;
   return Object.freeze({ input_tokens: input, output_tokens: output, total_tokens: total });
+}
+
+// Why a shared reader: provider hosts disagree on cache reporting. OpenAI-compatible
+// servers nest the count in `prompt_tokens_details.cached_tokens`, Anthropic-style
+// servers report flat `cache_read_input_tokens`/`cache_creation_input_tokens`, and
+// some report flat `cache_read_tokens`. Cache evidence decides the prefix-reuse
+// rate, so a single normalizer keeps the receipt, the reliability engine, and the
+// OpenChamber wire view from disagreeing about the same provider answer.
+const CACHE_READ_KEYS = Object.freeze([
+  'cache_read_tokens', 'cacheReadTokens', 'prompt_cache_hit_tokens', 'cached_tokens', 'cache_read_input_tokens',
+]);
+const CACHE_WRITE_KEYS = Object.freeze([
+  'cache_write_tokens', 'cacheWriteTokens', 'cache_creation_input_tokens',
+]);
+
+export function normalizedCacheUsage(usage) {
+  // Security: an absent breakdown and an all-zero breakdown are different facts.
+  // Reporting zero read tokens for a host that never reported cache fields would
+  // claim a total cache miss the provider never measured.
+  if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return null;
+  const read = maximumInteger(usage, CACHE_READ_KEYS, usage?.prompt_tokens_details);
+  const write = maximumInteger(usage, CACHE_WRITE_KEYS, null);
+  if (read === null && write === null) return null;
+  return Object.freeze({ cache_read_tokens: read ?? 0, cache_write_tokens: write ?? 0 });
+}
+
+function maximumInteger(value, keys, nested) {
+  let maximum = null;
+  const consider = (candidate) => {
+    if (Number.isSafeInteger(candidate) && candidate >= 0 && (maximum === null || candidate > maximum)) maximum = candidate;
+  };
+  for (const key of keys) consider(value[key]);
+  if (nested && typeof nested === 'object') for (const key of keys) consider(nested[key]);
+  return maximum;
 }
 
 function addSection(sections, id, value) {

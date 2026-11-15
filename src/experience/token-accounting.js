@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+import { cacheHitRate } from '../reliability/token-accounting.js';
 
 const NUMERIC_ACCOUNTING_FIELDS = Object.freeze([
   'attempts', 'measured_attempts', 'estimated_attempts', 'mixed_attempts',
   'measured_total_tokens', 'estimated_unreported_tokens',
   'accounted_input_tokens', 'accounted_output_tokens', 'accounted_total_tokens',
 ]);
+const CACHE_ACCOUNTING_FIELDS = Object.freeze(['cache_read_tokens', 'cache_write_tokens', 'cache_observed_attempts']);
 
 export function accumulateTokenAccounting(current, update) {
   if (!update || update.schema !== 'nna.token-accounting.v1') return current;
@@ -13,8 +15,25 @@ export function accumulateTokenAccounting(current, update) {
   result.measurement = result.estimated_unreported_tokens > 0
     ? (result.measured_total_tokens > 0 ? 'mixed' : 'estimated')
     : result.measured_total_tokens > 0 ? 'provider' : 'unavailable';
+  const cache = accumulateCache(current, update);
+  if (cache) {
+    Object.assign(result, cache);
+    // Why recompute instead of summing rates: a per-attempt rate cannot be added.
+    // The session rate is the ratio of total cache reads to total processed input.
+    result.cache_hit_rate = cacheHitRate(result);
+  }
   result.by_role = mergeRoles(current?.by_role, update.by_role);
   return Object.freeze(result);
+}
+
+// Why absent rather than zero: a host that reports no cache fields has no measured
+// reuse. Carrying zeros forward would surface as a confirmed total miss.
+function accumulateCache(current, update) {
+  const observed = addCounts(current?.cache_observed_attempts, update.cache_observed_attempts);
+  if (observed < 1) return null;
+  const cache = {};
+  for (const key of CACHE_ACCOUNTING_FIELDS) cache[key] = addCounts(current?.[key], update[key]);
+  return cache;
 }
 
 function mergeRoles(left = {}, right = {}) {

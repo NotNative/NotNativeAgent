@@ -36,9 +36,26 @@ test('conversation statistics summarize terminal outcomes without counting runni
   assert.deepEqual(stats.tokens, {
     input: 20, output: 7, total: 27, accounted_total: 39,
     estimated_unreported: 12, measurement: 'mixed', attempts: 2,
+    // Why unavailable: this fixture reported no cache fields, which is different
+    // from a measured total miss and must not render as a zero rate.
+    cache: { read: 'unavailable', write: 'unavailable', observed_attempts: 'unavailable', hit_rate: 'unavailable' },
     by_role: { primary: { attempts: 2, measured_total_tokens: 27, estimated_unreported_tokens: 12, accounted_total_tokens: 39 } },
   });
   assert.equal(stats.context.percent, '12.5%');
+});
+
+test('conversation statistics report prefix reuse when the provider measured it', () => {
+  const stats = sessionStats({
+    state: 'idle', usage: {}, records: [],
+    tokenAccounting: {
+      attempts: 4, measured_total_tokens: 100, accounted_input_tokens: 400, accounted_total_tokens: 100,
+      measurement: 'provider', cache_read_tokens: 80_000, cache_write_tokens: 2_500,
+      cache_observed_attempts: 4, cache_hit_rate: 0.965,
+    },
+  });
+  assert.deepEqual(stats.tokens.cache, {
+    read: 80_000, write: 2_500, observed_attempts: 4, hit_rate: '96.5%',
+  });
 });
 
 test('conversation repair statistics distinguish recovered and exhausted turns by kind', () => {

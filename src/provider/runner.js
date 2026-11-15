@@ -5,6 +5,7 @@ import { FairScheduler } from './fair-scheduler.js';
 import { cancellableDelay } from './cancellable-delay.js';
 import { fallbackAfterContentFreeCompletion, startProviderHealthMonitor, waitForProviderRecovery } from './completion-recovery.js';
 import { createProviderEventShape, isValidUnrecognizedDeltaEvent, observeProviderEventShape } from './event-shape.js';
+import { cacheTelemetryDetail } from '../reliability/token-accounting.js';
 import { elapsedMs } from '../timing.js';
 
 const ITERATOR_CLOSE_TIMEOUT_MS = 25;
@@ -138,14 +139,13 @@ export class ProviderRunner {
   }
 
   #recordSucceeded(active, requestSpan, requestStarted) {
-    // Snapshot the final round-trip's window: the meter reads the newest reply's
-    // total as the current context fill; the cumulative total overstates it.
+    // Snapshot the final round-trip's window: the meter reads the newest reply's total as context fill.
     active.stepUsage = active.attemptUsage;
     this.telemetry?.record('provider.request', 'succeeded', {
       model: active.modelName, provider_profile: active.providerResource,
       finish_reason: active.finishReason, usage: active.attemptUsage,
-      response_text: active.stepText, reasoning_bytes: active.reasoningBytes,
-      step_reasoning_bytes: active.stepReasoningBytes,
+      ...cacheTelemetryDetail(active.attemptUsage), response_text: active.stepText,
+      reasoning_bytes: active.reasoningBytes, step_reasoning_bytes: active.stepReasoningBytes,
       transport_bytes: active.attemptTransportBytes,
       queue_wait_ms: active.attemptQueueWaitMs, admitted_concurrency: active.attemptAdmittedConcurrency,
     }, { ...providerCorrelation(active, requestSpan), durationMs: elapsedMs(requestStarted), outcome: 'completed' });

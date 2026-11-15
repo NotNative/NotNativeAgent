@@ -29,13 +29,23 @@ function statusForWidth(session, width, state, context, view, attachments, work)
   const metadata = session.metadata ?? {};
   const model = metadata.model ?? 'model --';
   if (width < 96) return `${state} | ${model} | ${context} | ${view}`;
+  const cache = cacheStatus(session);
   if (width < 140) {
     const workspace = compactWorkspace(metadata.workspace);
-    return `${session.reviewPosture ?? 'auto-review'} | ${state}${workspace ? ` | ${workspace}` : ''} | ${model}${attachments}${work} | ${context} | ${statusTokenText(session.usage, session.tokenAccounting)} | ${view}`;
+    return `${session.reviewPosture ?? 'auto-review'} | ${state}${workspace ? ` | ${workspace}` : ''} | ${model}${attachments}${work} | ${context}${cache} | ${statusTokenText(session.usage, session.tokenAccounting)} | ${view}`;
   }
   const route = `${metadata.endpoint ?? metadata.provider ?? 'provider --'}/${model}`;
   const workspace = metadata.workspace ? ` | ${metadata.workspace}` : '';
-  return `${session.reviewPosture ?? 'auto-review'} | ${state}${workspace} | ${route}${attachments}${work} | ${context} | ${statusTokenText(session.usage, session.tokenAccounting)} | ${view}`;
+  return `${session.reviewPosture ?? 'auto-review'} | ${state}${workspace} | ${route}${attachments}${work} | ${context}${cache} | ${statusTokenText(session.usage, session.tokenAccounting)} | ${view}`;
+}
+
+// Why evidence-gated: a provider that never reports cache fields produces no rate.
+// Rendering "0%" there would claim a measured total miss, which is a different and
+// misleading fact from "this host does not report prefix reuse".
+function cacheStatus(session) {
+  const rate = session.tokenAccounting?.cache_hit_rate;
+  if (!Number.isFinite(rate)) return '';
+  return ` | cache ${Math.round(rate * 100)}%`;
 }
 
 function compactWorkspace(value) {
