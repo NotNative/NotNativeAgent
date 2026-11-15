@@ -15,17 +15,17 @@ one-shot mode, optional durable goal/task progress, and recoverable session-data
 native-platform, and live-server release validation remains pending; see
 [release readiness](docs/RELEASE_READINESS.md).
 
-## Desktop surface
+## Desktop GUI surface: retired
 
-The desktop GUI is one of NNA's own surfaces. It has no separate product name and
-no separate release identity. See
-[ADR 0073](docs/architecture/0073-desktop-surface-identity.md).
-
-**Parked.** The `desktop/` subtree has been removed from the working tree and its
-former preservation branch is retired; the root backend (`src/desktop-*.js`), its
-suites, and the payload contract remain on main and stay tested. The retired
-branch was fully merged before deletion, so no desktop GUI subtree exists to
-restore without rebuilding it from history.
+The desktop GUI surface is retired. Its operator commands (`nna desktop ...`), installed-package
+contract, and activation/install/supervision machinery are removed. The embedded
+`desktop`-named integration backend that hosted it stays on main, tested: it serves the
+authenticated `nna integration serve` child for NNO hosted operation under the unchanged
+[NNO contract](docs/NNO_INTEGRATION.md). For embedding NNA in a host application, use the
+[OpenCode surface](docs/OPENCODE_PROTOCOL.md), which replaced the GUI surface. See
+[ADR 0075](docs/architecture/0075-desktop-gui-surface-retirement.md);
+[ADR 0073](docs/architecture/0073-desktop-surface-identity.md) still governs the retained
+backend's naming.
 
 ## Getting started
 
