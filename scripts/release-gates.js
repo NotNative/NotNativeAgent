@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
 const RELEASE_EXCLUDED_PREFIXES = Object.freeze([
-  'docs/planning/', 'desktop/', 'docs/benchmarks/', 'docs/conformance/',
+  'docs/planning/', 'docs/benchmarks/', 'docs/conformance/',
   'docs/architecture/',
   'node_modules/', '.git/', '.nna/', '.tmp/', '.tmp-npm-cache/', '.npm-cache/',
 ]);
@@ -66,8 +66,8 @@ for (const required of [
   try { await readFile(join(root, required)); } catch { errors.push(`${required} is missing`); }
 }
 run(process.execPath, ['scripts/quality-gates.js']);
-// Scoped + serial: the bundled desktop/ subtree has its own vitest suites, and the
-// census tests scan the live process table — parallel runners make them flake.
+// Serial: tests that spawn installers and loopback servers contend on shared machine
+// state — parallel runners make them flake.
 run(process.execPath, ['--test', '--test-concurrency=1', 'test/*.test.js']);
 const writeRequested = process.argv.includes('--write-hashes');
 // Invariant: --write-hashes records the CURRENT content set even when unrelated gates are

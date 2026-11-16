@@ -94,7 +94,7 @@ const MODES = new Set([
   'webfetch', 'webbrowse', 'provider', 'secrets', 'uninstall', 'help', 'version', '--help', '-h', '--version', '-v',
   // Why `serve` is a mode: it is the argv a host uses when it spawns this binary in
   // place of opencode.exe, so it has to be accepted with no product prefix.
-  'update', 'integration', 'desktop', 'opencode', 'serve',
+  'update', 'integration', 'opencode', 'serve',
 ]);
 
 // Why: `run` is the managed runtime entry point used by the wiring service's
@@ -163,7 +163,7 @@ export const INVOCATION_VOCABULARY = Object.freeze({
       effect: 'requests the update check for the update subcommand' }),
     Object.freeze({ flag: '--delete-user-data', aliases: Object.freeze([]), argument: 'none',
       modes: Object.freeze(['uninstall']), headless: false, option: 'prompt',
-      effect: 'uninstall choice that explicitly deletes desktop user data (destructive)' }),
+      effect: 'uninstall choice that explicitly deletes all NNA user data (destructive)' }),
     Object.freeze({ flag: '--help', aliases: Object.freeze(['-h']), argument: 'none',
       modes: '*', headless: true, option: null,
       effect: 'informational usage output; no configuration effect (a mode selector)' }),

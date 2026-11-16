@@ -7,20 +7,15 @@ import {
 import { assertIntegrationActivation } from './nno-integration-activation.js';
 import { discoverProviderModels } from './provider/bootstrap.js';
 import { dispatchSecretBrokerRequest, readJsonBody, send, sendFailure } from './secret-broker-server.js';
-import { dispatchDesktopOperatorRequest } from './desktop-operator-routes.js';
-import { dispatchDesktopHarnessRequest } from './desktop-harness-routes.js';
-import { dispatchDesktopSetupRequest, guardDesktopSetupRequest } from './desktop-setup-routes.js';
-import { dispatchDesktopBrowserRegistrationRequest } from './desktop-browser-registration.js';
-import { dispatchDesktopConfigurationRequest } from './desktop-configuration-routes.js';
-import { dispatchDesktopWorkspaceGrantRequest } from './desktop-workspace-grant-routes.js';
-import { dispatchDesktopWorkspaceAdmissionRequest } from './desktop-workspace-admission-routes.js';
-import { dispatchDesktopAttachmentUploadRequest } from './desktop-attachment-upload-routes.js';
-import { dispatchDesktopCapabilityRequest, isCapabilityRenewalRequest } from './desktop-capability-routes.js';
-import { DESKTOP_OPERATION_ID } from './desktop-request-grammar.js';
+import { dispatchIntegrationOperatorRequest } from './integration-operator-routes.js';
+import { dispatchIntegrationHarnessRequest } from './integration-harness-routes.js';
+import { dispatchIntegrationBrowserRegistrationRequest } from './integration-browser-registration.js';
+import { dispatchIntegrationAttachmentUploadRequest } from './integration-attachment-upload-routes.js';
+import { INTEGRATION_OPERATION_ID } from './integration-request-grammar.js';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const PROVIDER_ROUTE = /^\/v1\/provider-profiles(?:\/([^/]+))?(?:\/(discover|test))?$/u;
-const PROVIDER_ID = DESKTOP_OPERATION_ID;
+const PROVIDER_ID = INTEGRATION_OPERATION_ID;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_HEADERS_TIMEOUT_MS = 10_000;
 const DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 5_000;
@@ -31,13 +26,8 @@ export async function startIntegrationServer(options) {
   const host = options.host ?? '127.0.0.1';
   if (!LOOPBACK_HOSTS.has(host)) throw new ContractError('integration_bind_invalid', 'integration service must bind to loopback');
   const token = requireToken(options.token);
-  const active = new Set();
-  let accepting = true;
   const server = createServer((request, response) => {
-    if (!accepting) return send(response, 503, failure('desktop_setup_stopped', 'integration service is stopping'));
-    const work = dispatch(request, response, { ...options, token }).catch((error) => sendFailure(response, error));
-    active.add(work);
-    work.finally(() => active.delete(work)).catch(() => {});
+    dispatch(request, response, { ...options, token }).catch((error) => sendFailure(response, error));
   });
   server.requestTimeout = boundedTimeout(options.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS, 'request');
   server.headersTimeout = boundedTimeout(options.headersTimeoutMs, DEFAULT_HEADERS_TIMEOUT_MS, 'headers');
@@ -47,37 +37,13 @@ export async function startIntegrationServer(options) {
   return Object.freeze({
     server,
     address: server.address(),
-    stopAdmission: () => { accepting = false; },
-    drain: () => drainRequests(active),
     close: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
   });
-}
-
-async function drainRequests(active) {
-  let timer;
-  try {
-    await Promise.race([Promise.allSettled([...active]), new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new ContractError('desktop_setup_shutdown_timeout', 'Native integration requests remain active')), 15000);
-    })]);
-  } finally { clearTimeout(timer); }
 }
 
 async function dispatch(request, response, context) {
   if (!authenticateIntegrationRequest(request, context.token)) {
     return send(response, 401, failure('unauthenticated', 'valid integration credential required'));
-  }
-  // Security: a supervised listener enforces the supervisor's renewable
-  // capability on every privileged request; the static bearer token alone is
-  // transport, not authority (execution guide 02 L3).
-  if (context.capabilityAuthority) {
-    try {
-      const verify = isCapabilityRenewalRequest(request, new URL(request.url ?? '/', 'http://127.0.0.1'))
-        ? context.capabilityAuthority.verifyForRenewal : context.capabilityAuthority.verify;
-      verify(request.headers['x-nna-service-capability']);
-    } catch (error) {
-      if (!(error instanceof ContractError)) throw error;
-      return send(response, 401, failure(error.code, error.message));
-    }
   }
   // Security: an unpublished native listener denies ordinary mutations even
   // if a later principal resolver returns broader permissions.
@@ -85,47 +51,24 @@ async function dispatch(request, response, context) {
   // Security: supervised listeners derive authority natively, never from child headers.
   const principal = context.resolvePrincipal ? context.resolvePrincipal() : readIntegrationPrincipal(request);
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-  if (context.desktopRuntime) context = withDesktopEngineHost(context);
   if (request.method === 'GET' && url.pathname === '/v1/health') {
     requireIntegrationPermission(principal, 'integration.health');
-    return send(response, 200, { status: context.desktopRuntime?.snapshot().service_state ?? 'ready',
-      protocol: context.activation.protocol, instance_id: context.instanceId, ...(context.desktopRuntime ? context.desktopRuntime.snapshot() : {}) });
+    return send(response, 200, { status: 'ready', protocol: context.activation.protocol, instance_id: context.instanceId });
   }
-  if (await dispatchDesktopSetupRequest(request, response, { ...context, principal, url })) return;
-  if (await dispatchDesktopBrowserRegistrationRequest(request, response, { ...context, principal, url })) return;
-  // Invariant: configuration repair remains reachable while native execution requires setup.
-  if ((context.desktopConfigurationService || context.desktopGatewayTimeoutService || context.desktopWebFetchSettingsService
-    || context.desktopWebSearchSettingsService || context.desktopCompatibilitySettingsService
-    || context.desktopCompatibilityLifecycleService || context.desktopMcpCredentialsService
-    || context.desktopSecretsSettingsService || context.desktopHooksSettingsService
-    || context.desktopUpdateActionsService || context.desktopPackageActionsService
-    || context.desktopEnvironmentSnapshotService || context.desktopInstallationSnapshotService
-    || context.desktopBrowserActionsService || context.desktopSkillsService
-    || context.desktopLegacyProviderCredentialsService || context.desktopProviderObservationService
-    || context.desktopGatewayStatusService || context.desktopGatewayTestService
-    || context.desktopSearxngStatusService || context.desktopInvocationService
-    || context.desktopMcpAdvancedConfigurationService
-    || context.desktopUpdateStateStore || context.desktopTrustService)
-    && await dispatchDesktopConfigurationRequest(request, response, { ...context, principal, url })) return;
-  if (context.desktopWorkspaceAdmissionService
-    && await dispatchDesktopWorkspaceAdmissionRequest(request, response, { ...context, principal, url })) return;
-  if (context.desktopWorkspaceGrantService
-    && await dispatchDesktopWorkspaceGrantRequest(request, response, { ...context, principal, url })) return;
-  // Invariant: supervised clients may renew their scoped capability while execution is setup-required.
-  if (await dispatchDesktopCapabilityRequest(request, response, { ...context, url })) return;
-  guardDesktopSetupRequest({ ...context, principal, url });
-  if (await dispatchDesktopAttachmentUploadRequest(request, response, { ...context, principal, url })) return;
+  if (await dispatchIntegrationBrowserRegistrationRequest(request, response, { ...context, principal, url })) return;
+  // ADR 0075: the settings-hub families (configuration hub, workspace admission/grant,
+  // gateway/web/mcp settings, package and update actions, installation, compatibility,
+  // hooks, trust, invocation, environment, provider observation) and the native setup
+  // status/activate endpoints were wired only by the retired GUI service process and its
+  // setup runtime, which alone injected their backing services. The NNO child never
+  // served them, so the routes are removed rather than shipped dead.
+  if (await dispatchIntegrationAttachmentUploadRequest(request, response, { ...context, principal, url })) return;
   if (await dispatchProviderRequest(request, response, { ...context, principal, url })) return;
-  if (await dispatchDesktopHarnessRequest(request, response, { ...context, principal, url })) return;
-  if (await dispatchDesktopOperatorRequest(request, response, { ...context, principal, url,
-    desktopSessionResolver: context.desktopSessionResolver ?? context.desktopEngineHost?.resolveChildSession?.bind(context.desktopEngineHost) })) return;
+  if (await dispatchIntegrationHarnessRequest(request, response, { ...context, principal, url })) return;
+  if (await dispatchIntegrationOperatorRequest(request, response, { ...context, principal, url,
+    integrationSessionResolver: context.integrationSessionResolver ?? context.integrationEngineHost?.resolveChildSession?.bind(context.integrationEngineHost) })) return;
   if (await dispatchSecretBrokerRequest(request, response, { ...context, principal, url })) return;
   return send(response, 404, failure('not_found', 'integration endpoint not found'));
-}
-
-function withDesktopEngineHost(context) {
-  const host = context.desktopRuntime.getHost();
-  return { ...context, desktopEngineHost: host, desktopWorkspaceRoot: host?.workspaceRoot };
 }
 
 const CONNECTION_ROUTE = /^\/v1\/connections(?:\/([^/]+))?(?:\/(discover|test))?$/u;
@@ -187,7 +130,7 @@ export async function dispatchProviderRequest(request, response, context) {
       throw new ContractError('provider_request_invalid', 'route request contains invalid fields');
     }
     const configured = await context.providerStore.setPrimaryRoute(body.provider_id, body.model);
-    return send(response, 200, { configured_primary_route: configured, runtime_route: context.desktopEngineHost?.desktopModel ?? null });
+    return send(response, 200, { configured_primary_route: configured, runtime_route: context.integrationEngineHost?.integrationModel ?? null });
   }
   const match = PROVIDER_ROUTE.exec(context.url.pathname);
   if (!match) return false;
@@ -197,8 +140,8 @@ export async function dispatchProviderRequest(request, response, context) {
   assertProviderStore(providerStore);
   if (request.method === 'GET' && !id) {
     requireIntegrationPermission(principal, 'provider.read');
-    return send(response, 200, { ...await providerStore.inventory(context.desktopEngineHost?.providerRoutingPending),
-      runtime_route: context.desktopEngineHost?.desktopModel ?? null });
+    return send(response, 200, { ...await providerStore.inventory(context.integrationEngineHost?.providerRoutingPending),
+      runtime_route: context.integrationEngineHost?.integrationModel ?? null });
   }
   if (request.method === 'GET' && id && !action) {
     requireIntegrationPermission(principal, 'provider.read');
@@ -243,7 +186,7 @@ async function dispatchSubagentRoute(request, response, context) {
     throw new ContractError('provider_store_unavailable', 'provider route management is unavailable');
   }
   if (request.method === 'GET') return send(response, 200, {
-    configured_route: await providerStore.subagentRoute(), runtime_route: context.desktopEngineHost?.desktopAgentInventory?.route ?? null,
+    configured_route: await providerStore.subagentRoute(), runtime_route: context.integrationEngineHost?.integrationAgentInventory?.route ?? null,
   });
   const body = await readJsonBody(request);
   if (!body || typeof body !== 'object' || Array.isArray(body)
@@ -251,7 +194,7 @@ async function dispatchSubagentRoute(request, response, context) {
     throw new ContractError('provider_request_invalid', 'route request contains invalid fields');
   }
   const configured = await providerStore.setSubagentRoute(body.provider_id, body.model);
-  return send(response, 200, { configured_route: configured, runtime_route: context.desktopEngineHost?.desktopAgentInventory?.route ?? null });
+  return send(response, 200, { configured_route: configured, runtime_route: context.integrationEngineHost?.integrationAgentInventory?.route ?? null });
 }
 
 function requireProviderProfileWrite(principal) {
@@ -262,10 +205,10 @@ function requireProviderProfileWrite(principal) {
 async function dispatchProviderActivation(request, response, context) {
   if (request.method !== 'POST') return send(response, 405, failure('method_not_allowed', 'method is not supported for this endpoint'));
   requireIntegrationPermission(context.principal, 'provider.route.activate');
-  if (typeof context.desktopEngineHost?.activateProviderRoute !== 'function') {
-    throw new ContractError('desktop_engine_unavailable', 'desktop provider activation is unavailable');
+  if (typeof context.integrationEngineHost?.activateProviderRoute !== 'function') {
+    throw new ContractError('desktop_engine_unavailable', 'integration provider activation is unavailable');
   }
-  const route = await context.desktopEngineHost.activateProviderRoute();
+  const route = await context.integrationEngineHost.activateProviderRoute();
   return send(response, 200, { runtime_route: route, existing_sessions_unchanged: true });
 }
 

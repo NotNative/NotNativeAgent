@@ -10,8 +10,8 @@
  * - A hosting surface (OpenChamber) displays the page through its own router, so
  *   the conversation drives that pane. Preferred when present, because it is the
  *   page the operator is looking at.
- * - The desktop integration carries a callback URL to its own browser.
- * - With neither — the TUI, or a desktop host — NNA runs its own managed
+ * - The integration integration carries a callback URL to its own browser.
+ * - With neither — the TUI, or a integration host — NNA runs its own managed
  *   Playwright browser, which is the only way to see a page there.
  *
  * Why exclusive rather than additive: offering Playwright beside the hosted pane
@@ -24,7 +24,7 @@
  * fails.
  */
 import { join, dirname } from 'node:path';
-import { desktopBrowserDefinition } from './desktop-browser-tool.js';
+import { integrationBrowserDefinition } from './integration-browser-tool.js';
 import { hostedBrowserDefinition } from './hosted-browser-tool.js';
 import { webBrowseDefinition } from './web-browse-tool.js';
 
@@ -36,10 +36,10 @@ import { webBrowseDefinition } from './web-browse-tool.js';
  *   hostedTransport: object|null, hostedContext?: () => object,
  *   playwright?: object|null, captureRoot?: string}} options
  *   `playwright` carries what the managed browser needs; it is used only when this
- *   conversation has no hosted pane and no desktop callback.
+ *   conversation has no hosted pane and no integration callback.
  */
 export function installBrowserTool({ install, browserRoot, sessionId, surface, hosted,
-  desktopCallback, hostedTransport, hostedContext, playwright }) {
+  integrationCallback, hostedTransport, hostedContext, playwright }) {
   // The pane comes first, and `none` does not exclude it: `none` means this surface
   // has no browser *of its own*, which is exactly why the hosted pane is the one it
   // drives. It excludes every local browser below.
@@ -54,12 +54,12 @@ export function installBrowserTool({ install, browserRoot, sessionId, surface, h
   // available. Playwright exists for the TUI; a surface driven by a hosting pane
   // must never quietly acquire one of its own when that pane is absent.
   if (surface === 'none') return null;
-  const captureRoot = join(dirname(browserRoot), 'desktop-captures', sessionId ?? 'standalone');
+  const captureRoot = join(dirname(browserRoot), 'integration-captures', sessionId ?? 'standalone');
   // Security: a hosted conversation must not fall back to a local browser it was
   // not asked for; the surface chose not to offer one here.
   if (hosted) return null;
-  if (surface === 'desktop' && desktopCallback) {
-    install(desktopBrowserDefinition(desktopCallback, { captureRoot }));
+  if (surface === 'desktop' && integrationCallback) {
+    install(integrationBrowserDefinition(integrationCallback, { captureRoot }));
     return 'desktop';
   }
   // With no surface of its own, NNA's managed browser is the only way to a page.

@@ -364,16 +364,12 @@ test('first run without discovery requires a real terminal', async () => {
 test('version bump synchronizes canonical, runtime, package, and SBOM versions', async () => {
   const root = createScratchSync('nna-version-bump-');
   try {
-    await mkdir(join(root, 'scripts')); await mkdir(join(root, 'src')); await mkdir(join(root, 'desktop'));
+    await mkdir(join(root, 'scripts')); await mkdir(join(root, 'src'));
     for (const path of ['VERSION', 'package.json', 'SBOM.spdx.json']) {
       await copyFile(join(projectRoot, path), join(root, path));
     }
     await copyFile(join(projectRoot, 'src', 'product.js'), join(root, 'src', 'product.js'));
     await copyFile(join(projectRoot, 'scripts', 'bump-version.js'), join(root, 'scripts', 'bump-version.js'));
-    // Why the literal fixtures: the desktop mirror is stamped from these files,
-    // and the parked tree (branch `desktop/parked`) must not be a fixture input.
-    await writeFile(join(root, 'desktop', 'VERSION'), `${(await readFile(join(projectRoot, 'VERSION'), 'utf8')).trim()}\n`, 'utf8');
-    await writeFile(join(root, 'desktop', 'package.json'), JSON.stringify(JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8'))), 'utf8');
     const result = spawnSync(process.execPath, [join(root, 'scripts', 'bump-version.js'), '--date', '20991231', '--iteration', '7'], {
       cwd: root, encoding: 'utf8',
     });
@@ -383,8 +379,6 @@ test('version bump synchronizes canonical, runtime, package, and SBOM versions',
     const sbom = JSON.parse(await readFile(join(root, 'SBOM.spdx.json'), 'utf8'));
     assert.equal(packageJson.version, '20991231.0.7');
     assert.equal(packageJson.nna_version, '20991231-7');
-    assert.equal((await readFile(join(root, 'desktop', 'VERSION'), 'utf8')).trim(), '20991231-7');
-    assert.equal(JSON.parse(await readFile(join(root, 'desktop', 'package.json'), 'utf8')).desktop_version, '20991231-7');
     assert.equal(sbom.packages[0].versionInfo, '20991231-7');
     assert.match(await readFile(join(root, 'src', 'product.js'), 'utf8'), /VERSION = '20991231-7'/u);
   } finally {
@@ -761,8 +755,8 @@ test('AC-DEP-01 SBOM and third-party notices retain dependency transparency', as
 
 test('AC-IMPLP-01/AC-IMPLP-02 automated source and implementation safety gates pass', async () => {
   const packageJson = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8'));
-  // Scoped + serial glob keeps the bare runner inside test/ even with the bundled
-  // desktop/ subtree, and keeps the process-table census tests deterministic.
+  // Serial glob keeps the bare runner inside test/ and keeps tests that spawn
+  // installers and loopback servers deterministic.
   assert.match(packageJson.scripts.check, /^node scripts\/quality-gates\.js && node --test --test-concurrency=1 "test\/\*\.test\.js"$/u);
   const checked = spawnSync(process.execPath, [join(projectRoot, 'scripts', 'quality-gates.js')], {
     cwd: projectRoot, encoding: 'utf8', timeout: 60_000,

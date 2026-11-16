@@ -9,12 +9,11 @@ import { SecretBroker } from '../src/secret-broker.js';
 import { startIntegrationServer } from '../src/integration-server.js';
 import { validateNnoIntegrationActivation } from '../src/nno-integration-activation.js';
 import { ProviderProfileStore } from '../src/provider/profile-store.js';
-import { DesktopEngineHost } from '../src/desktop-engine-host.js';
+import { IntegrationEngineHost } from '../src/integration-engine-host.js';
 import { resolveManifest } from '../src/config.js';
-import { desktopMcpInventory } from '../src/desktop-mcp-inventory.js';
-import { desktopAgentInventory } from '../src/desktop-agent-inventory.js';
+import { integrationMcpInventory } from '../src/integration-mcp-inventory.js';
+import { integrationAgentInventory } from '../src/integration-agent-inventory.js';
 import { ContractError } from '../src/ids.js';
-import { createCapabilityAuthority } from '../src/integration-capability.js';
 import { VERSION } from '../src/product.js';
 
 const TOKEN = 'ephemeral-integration-token-with-at-least-32-characters';
@@ -162,14 +161,14 @@ test('route activation is separately authorized and old sessions keep their mode
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(manifest(root)));
   const submitted = []; let checked = 0;
   const host = {
-    desktopModel: { providerID: 'one', modelID: 'one' },
-    async activateProviderRoute() { this.desktopModel = { providerID: 'two', modelID: 'two' }; return this.desktopModel; },
+    integrationModel: { providerID: 'one', modelID: 'one' },
+    async activateProviderRoute() { this.integrationModel = { providerID: 'two', modelID: 'two' }; return this.integrationModel; },
     get() { return { metadata: { desktop: { configuredModel: { providerID: 'one', modelID: 'one' } } } }; },
     async assertWorkspaceBound() { checked++; },
     submitAsync(_id, command) { submitted.push(command); return { accepted: true }; },
   };
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_activate', desktopEngineHost: host,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_activate', integrationEngineHost: host,
     providerStore: new ProviderProfileStore({ configRoot }), port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
@@ -214,7 +213,7 @@ test('integration principal rejects stale and role-only authority', async () => 
   } finally { await service.close(); }
 });
 
-test('provider inventory separates configured primary from the running desktop route', async () => {
+test('provider inventory separates configured primary from the running integration route', async () => {
   const root = createScratchSync('nna-provider-route-drift-');
   const configRoot = join(root, 'config');
   await mkdir(configRoot, { recursive: true });
@@ -223,7 +222,7 @@ test('provider inventory separates configured primary from the running desktop r
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(document));
   const service = await startIntegrationServer({
     activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-    desktopEngineHost: { desktopModel: { providerID: 'one', modelID: 'one' } },
+    integrationEngineHost: { integrationModel: { providerID: 'one', modelID: 'one' } },
     providerStore: new ProviderProfileStore({ configRoot }),
     broker: new SecretBroker({ vaultPath: join(root, 'vault.json'), keyPath: join(root, 'key.json') }), port: 0,
   });
@@ -244,8 +243,8 @@ test('provider inventory separates configured primary from the running desktop r
   } finally { await service.close(); }
 });
 
-test('desktop capability projection fails closed without a steering grant', async () => {
-  const root = createScratchSync('nna-desktop-integration-');
+test('integration capability projection fails closed without a steering grant', async () => {
+  const root = createScratchSync('nna-integration-');
   const configRoot = join(root, 'config');
   await mkdir(configRoot, { recursive: true });
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(manifest(root)));
@@ -253,7 +252,7 @@ test('desktop capability projection fails closed without a steering grant', asyn
     activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
     providerStore: new ProviderProfileStore({ configRoot }),
     broker: new SecretBroker({ vaultPath: join(root, 'vault.json'), keyPath: join(root, 'key.json') }),
-    desktopEngineHost: { resolveChildSession: async (sessionId) => {
+    integrationEngineHost: { resolveChildSession: async (sessionId) => {
       if (sessionId === 'ses_live') return { sessionId, revision: 1, availability: 'ungranted', steerSubagent: false };
       if (sessionId === 'ses_granted') return {
         sessionId, revision: 2, availability: 'granted', steerSubagent: true,
@@ -280,8 +279,8 @@ test('desktop capability projection fails closed without a steering grant', asyn
   } finally { await service.close(); }
 });
 
-test('desktop MCP inventory projects configured state without destinations or credentials', async () => {
-  const root = createScratchSync('nna-desktop-mcp-');
+test('integration MCP inventory projects configured state without destinations or credentials', async () => {
+  const root = createScratchSync('nna-integration-mcp-');
   const configRoot = join(root, 'config');
   await mkdir(configRoot, { recursive: true });
   const input = { ...manifest(root), mcp_servers: [{
@@ -289,10 +288,10 @@ test('desktop MCP inventory projects configured state without destinations or cr
     endpoint: 'https://mcp.example/private?api_key=SECRET_QUERY', credential_env: 'SECRET_ENV',
   }] };
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(input));
-  const inventory = desktopMcpInventory(resolveManifest(input));
+  const inventory = integrationMcpInventory(resolveManifest(input));
   const service = await startIntegrationServer({
     activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-    desktopEngineHost: { desktopMcpInventory: inventory },
+    integrationEngineHost: { integrationMcpInventory: inventory },
     providerStore: new ProviderProfileStore({ configRoot }),
     broker: new SecretBroker({ vaultPath: join(root, 'vault.json'), keyPath: join(root, 'key.json') }), port: 0,
   });
@@ -309,14 +308,14 @@ test('desktop MCP inventory projects configured state without destinations or cr
   } finally { await service.close(); }
 });
 
-test('desktop skills inventory is read-only and omits source paths and bodies', async () => {
-  const root = createScratchSync('nna-desktop-skills-');
+test('integration skills inventory is read-only and omits source paths and bodies', async () => {
+  const root = createScratchSync('nna-integration-skills-');
   const configRoot = join(root, 'config');
   await mkdir(configRoot, { recursive: true });
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(manifest(root)));
   const service = await startIntegrationServer({
     activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-    desktopEngineHost: { readDesktopSkillsInventory: async () => ({ version: 1, state: 'discovered', skills: [
+    integrationEngineHost: { readIntegrationSkillsInventory: async () => ({ version: 1, state: 'discovered', skills: [
       { id: 'review', version: '1', description: 'Review code', invocation: 'both' },
     ] }) },
     providerStore: new ProviderProfileStore({ configRoot }),
@@ -331,14 +330,14 @@ test('desktop skills inventory is read-only and omits source paths and bodies', 
   } finally { await service.close(); }
 });
 
-test('desktop command catalog maps the skills inventory honestly and refuses execution', async () => {
-  const root = createScratchSync('nna-desktop-commands-');
+test('integration command catalog maps the skills inventory honestly and refuses execution', async () => {
+  const root = createScratchSync('nna-integration-commands-');
   const configRoot = join(root, 'config');
   await mkdir(configRoot, { recursive: true });
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(manifest(root)));
   const service = await startIntegrationServer({
     activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-    desktopEngineHost: { readDesktopSkillsInventory: async () => ({ version: 1, state: 'discovered', skills: [
+    integrationEngineHost: { readIntegrationSkillsInventory: async () => ({ version: 1, state: 'discovered', skills: [
       { id: 'review', version: '1', description: 'Review code', invocation: 'both' },
       { id: 'prepare', version: '2', description: 'Agent-only prep', invocation: 'agent' },
     ] }) },
@@ -354,7 +353,7 @@ test('desktop command catalog maps the skills inventory honestly and refuses exe
     // An empty inventory yields an empty catalog, not fake entries.
     const empty = await startIntegrationServer({
       activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-      desktopEngineHost: { readDesktopSkillsInventory: async () => ({ version: 1, state: 'discovered', skills: [] }) },
+      integrationEngineHost: { readIntegrationSkillsInventory: async () => ({ version: 1, state: 'discovered', skills: [] }) },
       providerStore: new ProviderProfileStore({ configRoot }),
       broker: new SecretBroker({ vaultPath: join(root, 'vault.json'), keyPath: join(root, 'key.json') }), port: 0,
     });
@@ -367,7 +366,7 @@ test('desktop command catalog maps the skills inventory honestly and refuses exe
     // An unavailable inventory fails with the registered skills code, not a fabricated catalog.
     const broken = await startIntegrationServer({
       activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-      desktopEngineHost: {}, providerStore: new ProviderProfileStore({ configRoot }), port: 0,
+      integrationEngineHost: {}, providerStore: new ProviderProfileStore({ configRoot }), port: 0,
     });
     const brokenBase = `http://127.0.0.1:${broken.address.port}`;
     try { assert.equal((await request(brokenBase, '/command', principal(['desktop.read']))).status, 503); }
@@ -375,15 +374,15 @@ test('desktop command catalog maps the skills inventory honestly and refuses exe
   } finally { await service.close(); }
 });
 
-test('desktop agent inventory exposes built-in roles and the running delegation route without grants', async () => {
-  const root = createScratchSync('nna-desktop-agents-');
+test('integration agent inventory exposes built-in roles and the running delegation route without grants', async () => {
+  const root = createScratchSync('nna-integration-agents-');
   const configRoot = join(root, 'config');
   await mkdir(configRoot, { recursive: true });
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(manifest(root)));
-  const inventory = desktopAgentInventory(resolveManifest(manifest(root)));
+  const inventory = integrationAgentInventory(resolveManifest(manifest(root)));
   const service = await startIntegrationServer({
     activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-    desktopEngineHost: { desktopAgentInventory: inventory },
+    integrationEngineHost: { integrationAgentInventory: inventory },
     providerStore: new ProviderProfileStore({ configRoot }), port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
@@ -405,10 +404,10 @@ test('subagent route edits are authorized, durable, and separate from running de
   await mkdir(configRoot, { recursive: true });
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(manifest(root)));
   const store = new ProviderProfileStore({ configRoot });
-  const host = { desktopAgentInventory: { route: { providerID: 'one', modelID: 'one' } } };
+  const host = { integrationAgentInventory: { route: { providerID: 'one', modelID: 'one' } } };
   const service = await startIntegrationServer({
     activation: await activation(root), token: TOKEN, instanceId: 'nna_test',
-    desktopEngineHost: host, providerStore: store, port: 0,
+    integrationEngineHost: host, providerStore: store, port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
   try {
@@ -439,17 +438,17 @@ test('subagent route edits are authorized, durable, and separate from running de
   } finally { await service.close(); }
 });
 
-test('desktop goals persist with id-guarded writes and never grant arbitrary metadata updates', async () => {
-  const root = createScratchSync('nna-desktop-goal-');
+test('integration goals persist with id-guarded writes and never grant arbitrary metadata updates', async () => {
+  const root = createScratchSync('nna-integration-goal-');
   const catalogPath = join(root, 'catalog.json');
-  const makeHost = () => new DesktopEngineHost({ catalogPath, createEngine: async () => ({
+  const makeHost = () => new IntegrationEngineHost({ catalogPath, createEngine: async () => ({
     config: { workspaceRoot: root, routes: { primary: { providerId: 'one', model: 'one' } } },
     transcript: [], async initialize() {}, async shutdown() {},
   }) });
   const host = makeHost();
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host,
-    desktopWorkspaceRoot: root, port: 0,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host,
+    integrationWorkspaceRoot: root, port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
   const owner = principal(['desktop.read', 'desktop.session.create', 'desktop.goal.manage']);
@@ -516,9 +515,9 @@ test('desktop goals persist with id-guarded writes and never grant arbitrary met
   } finally { await restored.shutdown(); }
 });
 
-test('desktop goal revision remains unchanged when catalog persistence fails', async () => {
+test('integration goal revision remains unchanged when catalog persistence fails', async () => {
   let rejectWrites = false;
-  const host = new DesktopEngineHost({ catalogPath: 'test-goal-catalog', createEngine: async () => ({
+  const host = new IntegrationEngineHost({ catalogPath: 'test-goal-catalog', createEngine: async () => ({
     config: { routes: { primary: { providerId: 'one', model: 'one' } } }, transcript: [],
     async initialize() {}, async shutdown() {},
   }), persistCatalog: async () => { if (rejectWrites) throw new Error('catalog write failed'); } });
@@ -540,14 +539,14 @@ test('desktop goal revision remains unchanged when catalog persistence fails', a
   await host.shutdown();
 });
 
-test('desktop harness session routes bind creation to the complete principal workspace grant', async () => {
-  const root = createScratchSync('nna-desktop-harness-');
+test('integration harness session routes bind creation to the complete principal workspace grant', async () => {
+  const root = createScratchSync('nna-integration-harness-');
   const configRoot = join(root, 'config');
   await mkdir(configRoot, { recursive: true });
   await writeFile(join(configRoot, 'manifest.json'), JSON.stringify(manifest(root)));
   const factoryOptions = [];
   const engines = [];
-  const desktopEngineHost = new DesktopEngineHost({ createEngine: async (options) => {
+  const integrationEngineHost = new IntegrationEngineHost({ createEngine: async (options) => {
     factoryOptions.push(options);
     const engine = { config: { executionManifest: null, attachments: { enabled: true, maxBytes: 1_000_000 } }, active: null, transcript: [],
       async initialize() {}, async submit(command) { this.lastSubmission = command; },
@@ -555,9 +554,9 @@ test('desktop harness session routes bind creation to the complete principal wor
     engines.push(engine);
     return engine;
   } });
-  desktopEngineHost.desktopModel = { providerID: 'primary', modelID: 'test' };
+  integrationEngineHost.integrationModel = { providerID: 'primary', modelID: 'test' };
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost, desktopWorkspaceRoot: root,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost, integrationWorkspaceRoot: root,
     dataPaths: { root: join(root, 'nna-data'), config: join(root, 'nna-data', 'config') },
     broker: new SecretBroker({ vaultPath: join(root, 'vault.json'), keyPath: join(root, 'key.json') }), port: 0,
   });
@@ -605,7 +604,7 @@ test('desktop harness session routes bind creation to the complete principal wor
       { type: 'message', role: 'user', content: 'Inspect this' },
       { type: 'message', role: 'assistant', content: 'Private finding' },
     ], steer: async () => ({ accepted: true }) };
-    const stopChild = desktopEngineHost.childSessions.register('agent_coder_http', created.value.id,
+    const stopChild = integrationEngineHost.childSessions.register('agent_coder_http', created.value.id,
       { subjectId: 'u_test', workspaceIds: ['w_one', 'w_two'] }, childEngine, { type: 'coder' });
     assert.deepEqual((await request(base, '/session', owner)).value.map((session) => session.id), [created.value.id, 'agent_coder_http']);
     assert.deepEqual((await request(base, '/session?roots=true', owner)).value.map((session) => session.id), [created.value.id]);
@@ -628,7 +627,7 @@ test('desktop harness session routes bind creation to the complete principal wor
     assert.deepEqual(olderPage.value.map((message) => message.parts[0].text), ['Inspect this']);
     assert.equal(olderPage.nextCursor, null);
     assert.equal((await request(base, '/session/agent_coder_http/message?limit=1&before=not-a-message', owner)).status, 400);
-    assert.equal((await request(base, '/session/agent_coder_http/message?limit=1&before=desktop-live-boundary%3Abm90LWEtbWVzc2FnZQ', owner)).status, 400);
+    assert.equal((await request(base, '/session/agent_coder_http/message?limit=1&before=integration-live-boundary%3Abm90LWEtbWVzc2FnZQ', owner)).status, 400);
     assert.equal((await request(base, '/session/agent_coder_http/message?limit=1&before=a&before=b', owner)).status, 400);
     assert.equal((await request(base, '/session/agent_coder_http/message?before=agent_coder_http%3Amessage%3A1', owner)).status, 400);
     for (const limit of ['0', '201', 'NaN', '1.5', '1&limit=2']) {
@@ -640,12 +639,12 @@ test('desktop harness session routes bind creation to the complete principal wor
     assert.equal((await request(base, '/session/agent_coder_http/message', partialReader)).status, 404);
     assert.equal((await request(base, '/session/agent_coder_http/activity', partialReader)).status, 404);
     assert.equal((await request(base, `/session/${created.value.id}/children`, partialReader)).status, 404);
-    desktopEngineHost.childSessions.observeOutput('agent_coder_http', {
+    integrationEngineHost.childSessions.observeOutput('agent_coder_http', {
       type: 'stream_delta', session_id: 'agent_coder_http', turn_id: 'turn_live', text: 'Finalizing',
     });
     const livePage = await request(base, '/session/agent_coder_http/message?limit=1', owner);
     assert.equal(livePage.value[0].info.id, 'agent_coder_http:live');
-    assert.match(livePage.nextCursor, /^desktop-live-boundary:/u);
+    assert.match(livePage.nextCursor, /^integration-live-boundary:/u);
     childEngine.transcript.push({ type: 'message', role: 'assistant', content: 'Finalized' });
     stopChild();
     const afterLivePage = await request(base, `/session/agent_coder_http/message?limit=1&before=${encodeURIComponent(livePage.nextCursor)}`, owner);
@@ -714,7 +713,7 @@ test('desktop harness session routes bind creation to the complete principal wor
     });
     assert.equal(wrongAgent.status, 400);
     assert.equal(wrongAgent.value.error.code, 'desktop_agent_override_unsupported');
-    // CTL-DATA: desktop's variant (effort) and delivery (steer|queue) fields must fail
+    // CTL-DATA: integration's variant (effort) and delivery (steer|queue) fields must fail
     // loudly here — NNA cannot apply either, so the boundary rejects instead of dropping.
     const variantPrompt = await request(base, `/session/${created.value.id}/prompt_async`, principal(['desktop.session.submit'], { workspace_ids: ['w_one', 'w_two'] }), {
       method: 'POST', body: { variant: 'high', parts: [{ type: 'text', text: 'effort override' }] },
@@ -778,15 +777,15 @@ test('desktop harness session routes bind creation to the complete principal wor
   } finally { await service.close(); }
 });
 
-test('desktop goal audit endpoint requires goal-management permission and forwards a scoped request', async () => {
-  const root = createScratchSync('nna-desktop-audit-route-');
+test('integration goal audit endpoint requires goal-management permission and forwards a scoped request', async () => {
+  const root = createScratchSync('nna-integration-audit-route-');
   const calls = [];
   const host = { async auditGoal(sessionId, actor, body) {
     calls.push({ sessionId, actor, body });
     return { text: '{"verdict":"continue","note":"More work"}', providerID: 'local', modelID: 'model-x' };
   } };
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host, port: 0,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host, port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
   const path = '/v1/desktop/sessions/session_test/goal-audit';
@@ -809,15 +808,15 @@ test('desktop goal audit endpoint requires goal-management permission and forwar
   } finally { await service.close(); }
 });
 
-test('desktop walkthrough endpoint requires its own generation permission and forwards a scoped digest', async () => {
-  const root = createScratchSync('nna-desktop-walkthrough-route-');
+test('integration walkthrough endpoint requires its own generation permission and forwards a scoped digest', async () => {
+  const root = createScratchSync('nna-integration-walkthrough-route-');
   const calls = [];
   const host = { async generateWalkthrough(sessionId, actor, body) {
     calls.push({ sessionId, actor, body });
     return { text: '{"chapters":[]}', providerID: 'local', modelID: 'small', revision: body.revision };
   } };
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host, port: 0,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host, port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
   const path = '/v1/desktop/sessions/session_test/walkthrough';
@@ -839,9 +838,9 @@ test('desktop walkthrough endpoint requires its own generation permission and fo
 });
 
 test('notification text requires its dedicated grant and forwards authenticated session scope', async () => {
-  const root = createScratchSync('nna-desktop-notification-route-'); const calls = [];
+  const root = createScratchSync('nna-integration-notification-route-'); const calls = [];
   const host = { async generateNotification(sessionId, actor, body) { calls.push({ sessionId, actor, body }); return { text: '{"title":"T","body":"B"}' }; } };
-  const service = await startIntegrationServer({ activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host, port: 0 });
+  const service = await startIntegrationServer({ activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host, port: 0 });
   const base = `http://127.0.0.1:${service.address.port}`; const path = '/v1/desktop/sessions/session_test/notification-text';
   const body = { kind: 'completion', title: 'Finished', body: 'Done', assistantText: 'Checked' };
   try {
@@ -856,9 +855,9 @@ test('notification text requires its dedicated grant and forwards authenticated 
 });
 
 test('assist generation requires its dedicated grant and forwards authenticated session scope', async () => {
-  const root = createScratchSync('nna-desktop-assist-route-'); const calls = [];
+  const root = createScratchSync('nna-integration-assist-route-'); const calls = [];
   const host = { async generateAssist(sessionId, actor, body) { calls.push({ sessionId, actor, body }); return { text: 'ok', providerID: 'local', modelID: 'small' }; } };
-  const service = await startIntegrationServer({ activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host, port: 0 });
+  const service = await startIntegrationServer({ activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host, port: 0 });
   const base = `http://127.0.0.1:${service.address.port}`; const path = '/v1/desktop/sessions/session_test/assist';
   const body = { prompt: 'summarize this' };
   try {
@@ -872,82 +871,6 @@ test('assist generation requires its dedicated grant and forwards authenticated 
     host.generateAssist = async () => { throw new ContractError('desktop_assist_busy', 'busy'); };
     assert.equal((await request(base, path, principal(['desktop.session.assist']), { method: 'POST', body })).status, 409);
   } finally { await service.close(); }
-});
-
-test('capability renewal endpoint renews within grace and fails closed', async () => {
-  const root = createScratchSync('nna-integration-');
-  let tick = 1_000_000;
-  const authority = createCapabilityAuthority({
-    generation: 'gen_supervised',
-    principal: { subject_id: 'desktop-service:nna_test', platform_role: 'service',
-      permissions: ['harness.proxy'], workspace_ids: [], group_ids: [] },
-    ttlMs: 600_000, graceMs: 60_000, skewMs: 30_000, now: () => tick,
-  });
-  const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', port: 0,
-    capabilityAuthority: authority,
-    desktopRuntime: { getHost: () => null, snapshot: () => ({ service_state: 'setup_required', execution_state: 'unavailable' }) },
-  });
-  const base = `http://127.0.0.1:${service.address.port}`;
-  const renew = async (capability, method = 'POST', header = capability) => {
-    const response = await fetch(`${base}/v1/desktop/capability/renew`, {
-      method, redirect: 'error', headers: { authorization: `Bearer ${TOKEN}`,
-        'x-nna-principal': Buffer.from(JSON.stringify(principal(['harness.proxy']))).toString('base64url'),
-        ...(header ? { 'x-nna-service-capability': header } : {}),
-        ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) },
-      body: method === 'POST' ? JSON.stringify({ capability }) : undefined,
-    });
-    const text = await response.text();
-    return { status: response.status, value: text ? JSON.parse(text) : undefined };
-  };
-  try {
-    const fresh = authority.issue();
-    // Enforcement: without a live capability even the bearer token is refused.
-    const unauthenticated = await renew(fresh, 'POST', null);
-    assert.equal(unauthenticated.status, 401);
-    assert.equal(unauthenticated.value.error.code, 'capability_invalid');
-    const renewed = await renew(fresh);
-    assert.equal(renewed.status, 200);
-    assert.equal(authority.verify(renewed.value.capability).subject_id, 'desktop-service:nna_test');
-    const blockedExecution = await fetch(`${base}/session`, { headers: {
-      authorization: `Bearer ${TOKEN}`, 'x-nna-service-capability': fresh,
-      'x-nna-principal': Buffer.from(JSON.stringify(principal(['desktop.read']))).toString('base64url'),
-    } });
-    assert.equal(blockedExecution.status, 503);
-    assert.equal((await blockedExecution.json()).error.code, 'desktop_setup_required');
-    // The endpoint never accepts caller-shaped authority: a tampered token fails closed.
-    const [payload, signature] = fresh.split('.');
-    const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url')), permissions: ['*'] }))
-      .toString('base64url');
-    assert.equal((await renew(`${forged}.${signature}`)).status, 401);
-    // GET is not renewal.
-    assert.equal((await renew(fresh, 'GET')).status, 405);
-    // Grace is for renewal only; the same expired capability cannot execute.
-    tick += 630_000;
-    const graceExecution = await fetch(`${base}/session`, { headers: {
-      authorization: `Bearer ${TOKEN}`, 'x-nna-service-capability': fresh,
-      'x-nna-principal': Buffer.from(JSON.stringify(principal(['desktop.read']))).toString('base64url'),
-    } });
-    assert.equal(graceExecution.status, 401);
-    assert.equal((await graceExecution.json()).error.code, 'capability_expired');
-    assert.equal((await renew(fresh, 'GET')).status, 401);
-    const inGraceRenewal = await renew(fresh);
-    assert.equal(inGraceRenewal.status, 200);
-    assert.equal(authority.verify(inGraceRenewal.value.capability).subject_id, 'desktop-service:nna_test');
-    // Both presented capabilities are checked independently; grace does not
-    // let a valid header launder a forged body or bypass the static bearer.
-    assert.equal((await renew(`${forged}.${signature}`, 'POST', fresh)).status, 401);
-    const withoutBearer = await fetch(`${base}/v1/desktop/capability/renew`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-nna-service-capability': fresh },
-      body: JSON.stringify({ capability: fresh }),
-    });
-    assert.equal(withoutBearer.status, 401);
-    // Beyond grace the service must fail closed instead of extending authority.
-    tick += 70_000;
-    const expired = await renew(fresh);
-    assert.equal(expired.status, 401);
-    assert.equal(expired.value.error.code, 'capability_expired');
-  } finally { await service.close(); await rm(root, { recursive: true, force: true }); }
 });
 
 test('the secret delete route honors the derived-reference delete guard', async () => {
@@ -980,7 +903,7 @@ test('the secret delete route honors the derived-reference delete guard', async 
 });
 
 test('native fork seeds a new session from the parent journal prefix', async () => {
-  const root = createScratchSync('nna-desktop-fork-');
+  const root = createScratchSync('nna-integration-fork-');
   const catalogPath = join(root, 'catalog.json');
   const ingests = [];
   const makeEngine = () => ({
@@ -996,13 +919,13 @@ test('native fork seeds a new session from the parent journal prefix', async () 
     ],
     async initialize() {}, async shutdown() {},
   });
-  const host = new DesktopEngineHost({ catalogPath, createEngine: async (options) => {
+  const host = new IntegrationEngineHost({ catalogPath, createEngine: async (options) => {
     ingests.push(options.forkIngest ?? null);
     return makeEngine();
   } });
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host,
-    desktopWorkspaceRoot: root, port: 0,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host,
+    integrationWorkspaceRoot: root, port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
   const owner = principal(['desktop.read', 'desktop.session.create']);
@@ -1032,7 +955,7 @@ test('native fork seeds a new session from the parent journal prefix', async () 
 });
 
 test('per-session model routes ride session creation and fork (F9 step 1)', async () => {
-  const root = createScratchSync('nna-desktop-route-');
+  const root = createScratchSync('nna-integration-route-');
   const catalogPath = join(root, 'catalog.json');
   const engineOptions = [];
   const makeEngine = () => ({
@@ -1046,13 +969,13 @@ test('per-session model routes ride session creation and fork (F9 step 1)', asyn
     ],
     async initialize() {}, async shutdown() {},
   });
-  const host = new DesktopEngineHost({ catalogPath, createEngine: async (options) => {
+  const host = new IntegrationEngineHost({ catalogPath, createEngine: async (options) => {
     engineOptions.push(options);
     return makeEngine();
   } });
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host,
-    desktopWorkspaceRoot: root, port: 0,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host,
+    integrationWorkspaceRoot: root, port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
   const owner = principal(['desktop.read', 'desktop.session.create']);
@@ -1074,7 +997,7 @@ test('per-session model routes ride session creation and fork (F9 step 1)', asyn
 });
 
 test('native revert and unrevert ride the harness routes with journal-backed replay', async () => {
-  const root = createScratchSync('nna-desktop-revert-');
+  const root = createScratchSync('nna-integration-revert-');
   const catalogPath = join(root, 'catalog.json');
   const engines = [];
   const makeEngine = () => {
@@ -1101,14 +1024,14 @@ test('native revert and unrevert ride the harness routes with journal-backed rep
     };
     return engine;
   };
-  const host = new DesktopEngineHost({ catalogPath, createEngine: async (options) => {
+  const host = new IntegrationEngineHost({ catalogPath, createEngine: async (options) => {
     const engine = makeEngine();
     engines.push(engine);
     return engine;
   } });
   const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', desktopEngineHost: host,
-    desktopWorkspaceRoot: root, port: 0,
+    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', integrationEngineHost: host,
+    integrationWorkspaceRoot: root, port: 0,
   });
   const base = `http://127.0.0.1:${service.address.port}`;
   const owner = principal(['desktop.read', 'desktop.session.create', 'desktop.session.submit']);
@@ -1157,22 +1080,6 @@ test('native revert and unrevert ride the harness routes with journal-backed rep
     const unavailableUndo = await request(base, `/session/${fresh}/unrevert`, owner, { method: 'POST' });
     assert.equal(unavailableUndo.status, 503);
     assert.equal(unavailableUndo.value.error.code, 'desktop_revert_unavailable');
-  } finally { await service.close(); await rm(root, { recursive: true, force: true }); }
-});
-
-test('the renewal endpoint is absent without a configured authority', async () => {
-  const root = createScratchSync('nna-integration-');
-  const service = await startIntegrationServer({
-    activation: await activation(root), token: TOKEN, instanceId: 'nna_test', port: 0,
-  });
-  const base = `http://127.0.0.1:${service.address.port}`;
-  try {
-    const response = await fetch(`${base}/v1/desktop/capability/renew`, {
-      method: 'POST', redirect: 'error', headers: { authorization: `Bearer ${TOKEN}`,
-        'x-nna-principal': Buffer.from(JSON.stringify(principal(['harness.proxy']))).toString('base64url'),
-        'content-type': 'application/json' }, body: JSON.stringify({ capability: 'x.y' }),
-    });
-    assert.equal(response.status, 404);
   } finally { await service.close(); await rm(root, { recursive: true, force: true }); }
 });
 

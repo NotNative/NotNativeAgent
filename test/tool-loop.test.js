@@ -481,9 +481,9 @@ test('failed web fetch continuation requires browser fallback before abandoning 
 
 test('failed web fetch continuation names only the browser registered for the surface', () => {
   const failure = [{ result: { status: 'failed', tool_name: 'web_fetch' } }];
-  const desktop = toolContinuationHint(failure, null, { definition: (name) => name === 'desktop_browser' ? {} : undefined });
-  assert.match(desktop, /desktop_browser with action open/iu);
-  assert.doesNotMatch(desktop, /web_browse/iu);
+  const integration = toolContinuationHint(failure, null, { definition: (name) => name === 'desktop_browser' ? {} : undefined });
+  assert.match(integration, /desktop_browser with action open/iu);
+  assert.doesNotMatch(integration, /web_browse/iu);
   const detached = toolContinuationHint(failure, null, { definition: () => undefined });
   assert.match(detached, /No interactive browser tool is available/iu);
   assert.doesNotMatch(detached, /web_browse|desktop_browser/iu);

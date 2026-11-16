@@ -136,27 +136,33 @@ test('start launches no OpenChamber child even when a launcher is resolvable', a
 });
 
 test('a missing launcher leaves the binding described and the server started', async () => {
-  const paths = await servicePaths();
+  const paths = await servicePaths(); const writes = [];
   const started = await startOpencodeService({}, paths, {
     platform: 'win32', processIdentity: identity(), spawnProcess: () => fakeChild(3210),
     pathValue: 'C:\\nowhere', appData: 'C:\\also-nowhere', environment: {},
+    userEnvironmentWrite: async (pairs) => { writes.push(pairs); },
   });
   assert.equal(started.started, true);
   assert.deepEqual(started.openchamber, { launched: false, reason: 'manual_launch_required' });
   assert.equal(typeof started.environment.OPENCODE_HOST, 'string');
+  // Why the double: the suite must describe the binding, never persist it into
+  // the operator's profile where the host reads it after the test process exits.
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].OPENCODE_HOST, 'http://127.0.0.1:4095');
 });
 
 test('a launcher failure cannot affect a start that never launches', async () => {
-  const paths = await servicePaths();
+  const paths = await servicePaths(); const writes = [];
   const launcher = join(paths.root, 'openchamber.cmd');
   await writeFile(launcher, '', 'utf8');
   const started = await startOpencodeService({}, paths, {
     platform: 'win32', processIdentity: identity(), spawnProcess: () => fakeChild(3210),
-    openchamberPath: launcher, environment: {},
+    openchamberPath: launcher, environment: {}, userEnvironmentWrite: async (pairs) => { writes.push(pairs); },
     launchProcess: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
   });
   assert.equal(started.started, true);
   assert.deepEqual(started.openchamber, { launched: false, reason: 'manual_launch_required' });
+  assert.equal(writes.length, 1);
 });
 
 test('start on an already-running surface launches nothing and re-applies the binding', async () => {

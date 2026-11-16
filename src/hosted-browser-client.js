@@ -94,7 +94,7 @@ export async function resolveHostedBrowserBinding({ environment = process.env, c
  * Where OpenChamber keeps instance state.
  *
  * Why these roots: OpenChamber derives its data root from `OPENCHAMBER_DATA_DIR`
- * or `~/.config/openchamber`, with the Windows desktop profile as the other place
+ * or `~/.config/openchamber`, with the Windows integration profile as the other place
  * a build may keep it. NNA's own data root is unrelated — the products keep
  * separate data — so the roots must come from OpenChamber's own convention.
  */
@@ -131,7 +131,7 @@ export async function findHostedBrowserBinding({ environment = process.env, home
 /**
  * Files OpenChamber rewrites on every start that carry its own origin.
  *
- * Why this is the primary source: a desktop install binds an ephemeral port and
+ * Why this is the primary source: a integration install binds an ephemeral port and
  * publishes it nowhere obvious, but it does write these on each launch — the git
  * credential helper endpoint names the listener, and the instance marker records
  * the port beside it. Reading them is exact, where probing a guessed list is not:
@@ -162,7 +162,7 @@ async function originFromFile(root, source, read) {
  * The origin of a running OpenChamber, found in the files it writes.
  *
  * Why several roots and files: a user may relocate the data root, and a daemon
- * and a desktop install record their port in different places. Any one of them
+ * and a integration install record their port in different places. Any one of them
  * naming a loopback origin is enough; the caller then verifies it answers.
  */
 export async function findHostedBrowserOrigin({ environment = process.env, home = homedir(), read = readFile } = {}) {

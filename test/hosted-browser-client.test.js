@@ -60,7 +60,7 @@ test('a port that answers the control route is usable, and a silent one is not',
 });
 
 test('the running origin is read from the files OpenChamber writes', async () => {
-  // Why this matters: a desktop install binds an ephemeral port. A live instance
+  // Why this matters: a integration install binds an ephemeral port. A live instance
   // was listening on 57123 while every well-known port was closed, so a probe list
   // alone handed the model NNA's own Playwright browser instead of the open pane.
   const root = 'C:/oc';

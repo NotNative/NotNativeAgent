@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, realpath, statfs, open, mkdir, opendir, rename, link, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { ContractError } from '../ids.js';
-import { PRIVATE_ACL_PROGRAM, runPrivateWindowsProgram } from '../desktop-service-private-windows.js';
+import { PRIVATE_ACL_PROGRAM, runPrivateWindowsProgram } from '../integration-service-private-windows.js';
 
 export const MANIFEST_LIMIT = 1024 * 1024;
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');

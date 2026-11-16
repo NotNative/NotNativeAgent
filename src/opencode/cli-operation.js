@@ -17,9 +17,9 @@ import {
 const RUNTIME_LOG_FILE = 'runtime.ndjson';
 
 /**
- * Ports a desktop OpenChamber may be listening on.
+ * Ports a integration OpenChamber may be listening on.
  *
- * Why a fixed list: the desktop application binds an ephemeral port for its own
+ * Why a fixed list: the integration application binds an ephemeral port for its own
  * UI, and it does not write that port anywhere NNA can read. The well-known ports
  * cover a daemon or CLI install, and a caller that knows the port passes it
  * through the environment instead. Probing is bounded — one cheap control call
@@ -60,7 +60,7 @@ async function runManagedService(options, paths, scope, diagnostics) {
   //
   // Why the port probe: OpenChamber does not publish the port it listens on where
   // NNA can read it, so a binding is not always discoverable. Probing the ports a
-  // desktop install uses is what finds the instance actually running, and it is
+  // integration install uses is what finds the instance actually running, and it is
   // bounded: each candidate gets one cheap control call and a short timeout.
   const hostedBrowserTransport = await openHostedBrowserTransport({
     environment: scope.environment ?? process.env,

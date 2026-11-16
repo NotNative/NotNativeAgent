@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { installBrowserTool } from '../src/browser-tool-selection.js';
 
 const base = { browserRoot: 'C:/data/runtime/browser/s1', sessionId: 's1', hosted: false,
-  hostedTransport: null, hostedContext: null, desktopCallback: null };
-const desktopCallback = { url: 'http://127.0.0.1:4172/api/browser-control/request', token: 't'.repeat(43) };
+  hostedTransport: null, hostedContext: null, integrationCallback: null };
+const integrationCallback = { url: 'http://127.0.0.1:4172/api/browser-control/request', token: 't'.repeat(43) };
 const transport = { name: 'openchamber-pane', async send() { return {}; } };
 const playwright = { manager: 'm', root: 'C:/data/runtime/browser/s1', paths: 'p' };
 
@@ -30,8 +30,8 @@ test('with no pane, the managed browser is installed — the TUI case', () => {
   assert.deepEqual(chosen.installed, ['web_browse']);
 });
 
-test('a desktop host drives its own browser and gets no Playwright', () => {
-  const chosen = choose({ surface: 'desktop', desktopCallback, playwright });
+test('a integration host drives its own browser and gets no Playwright', () => {
+  const chosen = choose({ surface: 'desktop', integrationCallback, playwright });
   assert.equal(chosen.kind, 'desktop');
   assert.deepEqual(chosen.installed, ['desktop_browser']);
 });
@@ -51,9 +51,9 @@ test('no surface and no browser capability installs nothing', () => {
 
 test('exactly one browser tool is ever installed', () => {
   const surfaces = [
-    { surface: 'playwright', hostedTransport: transport, playwright, desktopCallback },
-    { surface: 'playwright', playwright, desktopCallback },
-    { surface: 'desktop', desktopCallback, playwright },
+    { surface: 'playwright', hostedTransport: transport, playwright, integrationCallback },
+    { surface: 'playwright', playwright, integrationCallback },
+    { surface: 'desktop', integrationCallback, playwright },
     { surface: 'playwright', hosted: true, playwright },
     { surface: 'desktop' },
     { surface: 'none', hostedTransport: transport, playwright },

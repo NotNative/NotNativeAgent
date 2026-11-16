@@ -11,13 +11,12 @@ const oldVersion = '20260101-1', version = '20260101-2', sha = 'c'.repeat(40);
 async function fixture(t, failure) {
   const root = await mkdtemp(join(tmpdir(), 'nna-update-install-')); t.after(() => rm(root, { recursive: true, force: true }));
   const install = join(root, 'install'), payload = join(install, 'installed'), source = join(root, 'source', 'candidate');
-  await mkdir(payload, { recursive: true }); await mkdir(join(source, 'desktop'), { recursive: true });
+  await mkdir(payload, { recursive: true }); await mkdir(source, { recursive: true });
   const marker = { product: 'NotNativeAgent', install_root: install, data_root: join(root, 'data'), node: process.execPath, version: oldVersion, incarnation_id: '00000000-0000-4000-8000-000000000001' };
   const markerPath = join(install, 'install.json'); await writeFile(markerPath, JSON.stringify(marker));
   await writeFile(join(payload, 'VERSION'), oldVersion);
   for (const [name, text] of Object.entries({ VERSION: version, 'package.json': JSON.stringify({ name: 'not-native-agent', nna_version: version }),
-    'install.ps1': '# fixture', 'install.sh': '# fixture', 'desktop/VERSION': version,
-    'desktop/package.json': JSON.stringify({ desktop_version: version }), 'desktop/install.cmd': '@echo off' })) await writeFile(join(source, name), text);
+    'install.ps1': '# fixture', 'install.sh': '# fixture' })) await writeFile(join(source, name), text);
   const archive = join(root, 'release.tar.gz');
   const packed = spawnSync('tar', ['-czf', archive, '-C', join(root, 'source'), 'candidate'], { windowsHide: true }); assert.equal(packed.status, 0);
   const requests = []; let installs = 0;
@@ -25,7 +24,6 @@ async function fixture(t, failure) {
     if (command === 'tar') {
       const result = spawnSync(command, args, { encoding: 'utf8', windowsHide: true }); return { code: result.status, stdout: result.stdout };
     }
-    if (args.includes('desktop')) return { code: 0, stdout: 'null' };
     if (args.includes('--version')) return { code: 0, stdout: failure === 'verification' ? oldVersion : await readFile(join(payload, 'VERSION'), 'utf8') };
     installs++;
     await writeFile(join(payload, 'VERSION'), version); await writeFile(markerPath, JSON.stringify({ ...marker, version: failure === 'descriptor' ? oldVersion : version,

@@ -8,7 +8,7 @@ import { sseFrame, sseClose } from './protocol.js';
 
 const REPLAY_LIMIT = 2048;
 const REPLAY_BYTES_LIMIT = 16 * 1024 * 1024;
-// desktop considers an idle event stream stale after 30 seconds. A comment frame
+// integration considers an idle event stream stale after 30 seconds. A comment frame
 // keeps the transport alive without creating a replayable event or cursor.
 const HEARTBEAT_INTERVAL_MS = 10_000;
 // Why a capacity ceiling rather than the write result: `res.write()` answers

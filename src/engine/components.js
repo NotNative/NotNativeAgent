@@ -5,7 +5,7 @@ import { McpManager } from '../mcp-manager.js';
 import { ModelRouter } from '../provider/router.js';
 import { InteractivePermissionBroker } from '../permission-broker.js';
 import { QuestionBroker } from '../question-broker.js';
-import { desktopQuestionBroker } from '../desktop-questions.js';
+import { integrationQuestionBroker } from '../integration-questions.js';
 import { ProviderRunner } from '../provider/runner.js';
 import { RoutedSemanticReviewer } from '../provider/model-reviewer.js';
 import { ReviewerLedger } from '../persistence/reviewer-ledger.js';
@@ -14,7 +14,7 @@ import { MandatoryReviewer } from '../reviewer.js';
 import { mandatoryReviewEventTimeout, ToolGovernor } from '../tools/governor.js';
 import { ToolLoop } from '../tools/loop.js';
 import { ToolRegistry } from '../tool-registry.js';
-import { desktopToolWorkspaceIdentityCheck } from '../desktop-workspace-binding.js';
+import { integrationToolWorkspaceIdentityCheck } from '../integration-workspace-binding.js';
 import { FairScheduler } from '../provider/fair-scheduler.js';
 import { userDataPaths } from '../product.js';
 import { HookRuntime } from '../hook-runtime.js';
@@ -117,7 +117,7 @@ function installExtensions(engine, options) {
 }
 
 function boundedToolSurface(engine, options) {
-  // Security: selected desktop sessions must not inherit the Console's host-wide file paths.
+  // Security: selected integration sessions must not inherit the Console's host-wide file paths.
   return engine.config.executionManifest !== null || options.surface === 'desktop' || options.surface === 'desktop_subagent';
 }
 
@@ -128,7 +128,7 @@ function installCapabilities(engine, options, storeRoot, hooks) {
     hostSkills: engine.config.skills, allowedTools: engine.config.executionManifest?.allowedTools,
     roots: options.skillRoots ?? (engine.dataPaths.skills ? [{ scope: 'user', path: engine.dataPaths.skills }] : []) });
   engine.tools = new ToolRegistry(engine.config.workspaceRoot, {
-    workspaceIdentityCheck: desktopToolWorkspaceIdentityCheck(engine, options.workspaceBinding, options.workspaceBindingResolver),
+    workspaceIdentityCheck: integrationToolWorkspaceIdentityCheck(engine, options.workspaceBinding, options.workspaceBindingResolver),
     browserSurface: browserSurfaceFor(options),
     hostedBrowserTransport: options.hostedBrowserTransport ?? null,
     ...(options.hostedBrowserContext ? { hostedBrowserContext: options.hostedBrowserContext } : {}),
@@ -140,7 +140,7 @@ function installCapabilities(engine, options, storeRoot, hooks) {
     webSearchConfigPath: options.webSearchConfigPath ?? engine.dataPaths.webSearchConfig ?? userDataPaths().webSearchConfig,
     webSearchClient: options.webSearchClient,
     webFetchConfigPath: options.webFetchConfigPath ?? engine.dataPaths.webFetchConfig ?? userDataPaths().webFetchConfig,
-    ...browserToolOptions(engine, options, imageObserver), desktopBrowserCallback: options.surface === 'desktop' && engine.subagentDepth === 0 ? options.desktopBrowserCallback : null, desktopAgentToolCallback: options.surface === 'desktop' && engine.subagentDepth === 0 ? options.desktopAgentToolCallback : null,
+    ...browserToolOptions(engine, options, imageObserver), integrationBrowserCallback: options.surface === 'desktop' && engine.subagentDepth === 0 ? options.integrationBrowserCallback : null, integrationAgentToolCallback: options.surface === 'desktop' && engine.subagentDepth === 0 ? options.integrationAgentToolCallback : null,
     lspConfigPath: options.lspConfigPath,
     lspSpawnProcess: options.lspSpawnProcess,
     skillRegistry: engine.skills,
@@ -190,7 +190,7 @@ function installConversationWork(engine, options, hooks) {
 }
 
 function workspaceControl(engine) {
-  // desktop's native principal is bound to one configured workspace.
+  // integration's native principal is bound to one configured workspace.
   if (engine.config.executionManifest !== null || ['desktop', 'desktop_subagent'].includes(engine.surface)) return null;
   return { change: (path) => engine.changeWorkspace(path) };
 }
@@ -370,7 +370,7 @@ function permissionBroker(engine, options) {
 function questionBroker(engine, options) {
   if (options.questionBroker === false) return null;
   if (options.questionBroker) return options.questionBroker;
-  if (engine.surface === 'desktop') return desktopQuestionBroker(engine);
+  if (engine.surface === 'desktop') return integrationQuestionBroker(engine);
   if (engine.surface !== 'interactive_tui') return null;
   return new QuestionBroker({ output: engine.output });
 }

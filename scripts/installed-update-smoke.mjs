@@ -73,8 +73,8 @@ async function main() {
 }
 
 async function preservedFiles(dataRoot) {
-  const files = ['config/desktop-launch.json', 'config/provider-credentials.json', 'config/mcp-credentials.json',
-    'config/trusted-workspaces.json', 'config/desktop-service.json'];
+  const files = ['config/provider-credentials.json', 'config/mcp-credentials.json',
+    'config/trusted-workspaces.json'];
   return Object.fromEntries(await Promise.all(files.map(async file => {
     try { return [file, createHash('sha256').update(await readFile(join(dataRoot, file))).digest('hex')]; }
     catch (error) { if (error.code === 'ENOENT') return [file, null]; throw error; }

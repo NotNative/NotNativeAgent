@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveManifest } from '../src/config.js';
 import { recoverJournal } from '../src/store.js';
-import { runDesktopSessionRevert, runDesktopSessionUnrevert, settleDesktopTimelinesForShutdown } from '../src/session-revert.js';
+import { runIntegrationSessionRevert, runIntegrationSessionUnrevert, settleIntegrationTimelinesForShutdown } from '../src/session-revert.js';
 import { TypedSessionEngine as SessionEngine } from './typed-provider-fixture.js';
 
 const principal = { subjectId: 'u_test', platformRole: 'operator', permissions: ['desktop.session.submit'], workspaceIds: [],
@@ -15,9 +15,9 @@ const principal = { subjectId: 'u_test', platformRole: 'operator', permissions: 
 test('revert and unrevert require a durable session journal', async () => {
   const context = { sessionId: 'ephemeral', liveTurn: null,
     engine: { store: null, active: null, transcript: [] } };
-  await assert.rejects(() => runDesktopSessionRevert(context, { messageID: 'ephemeral:message:0' }),
+  await assert.rejects(() => runIntegrationSessionRevert(context, { messageID: 'ephemeral:message:0' }),
     (error) => error.code === 'desktop_revert_unavailable');
-  await assert.rejects(() => runDesktopSessionUnrevert(context),
+  await assert.rejects(() => runIntegrationSessionUnrevert(context),
     (error) => error.code === 'desktop_revert_unavailable');
 });
 
@@ -35,11 +35,11 @@ test('a pending revert excludes other timeline operations and releases its latch
     store: { async readRecords() { enterRead(); await blocked; return { records }; },
       async append(type, payload) { appended.push({ type, payload }); } },
   } };
-  const first = runDesktopSessionRevert(context, { messageID: 'race:message:0' });
+  const first = runIntegrationSessionRevert(context, { messageID: 'race:message:0' });
   await entered;
-  await assert.rejects(() => runDesktopSessionRevert(context, { messageID: 'race:message:0' }),
+  await assert.rejects(() => runIntegrationSessionRevert(context, { messageID: 'race:message:0' }),
     (error) => error.code === 'desktop_revert_busy');
-  await assert.rejects(() => runDesktopSessionUnrevert(context), (error) => error.code === 'desktop_revert_busy');
+  await assert.rejects(() => runIntegrationSessionUnrevert(context), (error) => error.code === 'desktop_revert_busy');
   assert.deepEqual(appended, []);
   releaseRead();
   await first;
@@ -49,7 +49,7 @@ test('a pending revert excludes other timeline operations and releases its latch
 
 test('shutdown wait is bounded when a journal read never settles', async () => {
   const context = { timelineMutation: new Promise(() => {}) };
-  await assert.rejects(() => settleDesktopTimelinesForShutdown([context], 1),
+  await assert.rejects(() => settleIntegrationTimelinesForShutdown([context], 1),
     (error) => error.code === 'desktop_revert_busy');
   assert.equal(context.timelineShutdown, true);
   assert.equal(context.closing, true);
@@ -66,13 +66,13 @@ test('revert replay failures do not append a marker', async () => {
       async append(type) { appended.push(type); },
     },
   } };
-  await assert.rejects(() => runDesktopSessionRevert(context, { messageID: 'invalid:message:0' }),
+  await assert.rejects(() => runIntegrationSessionRevert(context, { messageID: 'invalid:message:0' }),
     (error) => error.code === 'session_history_invalid');
   assert.deepEqual(appended, []);
   assert.deepEqual(context.engine.transcript, [user]);
   assert.equal(context.timelineMutation, false);
   records.push({ type: 'revert_point', payload: { reverted_turn_ids: ['turn-1'] } });
-  await assert.rejects(() => runDesktopSessionUnrevert(context),
+  await assert.rejects(() => runIntegrationSessionUnrevert(context),
     (error) => error.code === 'session_history_invalid');
   assert.deepEqual(appended, []);
   assert.equal(context.timelineMutation, false);
@@ -88,12 +88,12 @@ test('an uncertain marker append leaves the live session unavailable until recov
       async append() { throw new Error('flush uncertain after write'); },
     },
   } };
-  await assert.rejects(() => runDesktopSessionRevert(context, { messageID: 'uncertain:message:0' }),
+  await assert.rejects(() => runIntegrationSessionRevert(context, { messageID: 'uncertain:message:0' }),
     /flush uncertain after write/u);
   assert.equal(context.closing, true);
   assert.equal(context.timelineMutation, false);
   assert.deepEqual(context.engine.transcript, [user]);
-  await assert.rejects(() => runDesktopSessionRevert(context, { messageID: 'uncertain:message:0' }),
+  await assert.rejects(() => runIntegrationSessionRevert(context, { messageID: 'uncertain:message:0' }),
     (error) => error.code === 'desktop_revert_busy');
 });
 
@@ -107,7 +107,7 @@ test('unrevert replaces a large transcript without spreading it into call argume
       async append() {},
     },
   } };
-  await runDesktopSessionUnrevert(context);
+  await runIntegrationSessionUnrevert(context);
   assert.equal(context.engine.transcript.length, 200_000);
   assert.equal(context.engine.transcript[0], user);
   assert.equal(context.timelineMutation, false);
@@ -135,7 +135,7 @@ test('native revert hides the boundary turn onward, restarts clean, and unrevert
     assert.equal(assistantCount, 2);
     // Revert to the first turn's user message: everything from that turn on is hidden.
     const boundaryIndex = engine.transcript.findIndex((r) => r.type === 'message' && r.role === 'user');
-    const result = await runDesktopSessionRevert({ sessionId: 'rev1', engine, liveTurn: null }, {
+    const result = await runIntegrationSessionRevert({ sessionId: 'rev1', engine, liveTurn: null }, {
       messageID: `rev1:message:${boundaryIndex}` });
     assert.deepEqual(result.reverted_turn_ids.length, 2);
     assert.equal(engine.transcript.filter((r) => r.type === 'message').length, 0);
@@ -146,12 +146,12 @@ test('native revert hides the boundary turn onward, restarts clean, and unrevert
     assert.deepEqual(engine.transcript.filter((r) => r.type === 'message' && r.role === 'user').map((r) => r.content),
       ['after revert']);
     // The journal kept everything; unrevert replays the hidden turns back.
-    await runDesktopSessionUnrevert({ sessionId: 'rev1', engine, liveTurn: null });
+    await runIntegrationSessionUnrevert({ sessionId: 'rev1', engine, liveTurn: null });
     assert.equal(engine.latestTurnOutcome.request_id, 'r3');
     assert.deepEqual(engine.transcript.filter((r) => r.type === 'message' && r.role === 'user').map((r) => r.content),
       ['first', 'second', 'after revert']);
     // A consumed revert point cannot be unreverted again.
-    await assert.rejects(() => runDesktopSessionUnrevert({ sessionId: 'rev1', engine, liveTurn: null }),
+    await assert.rejects(() => runIntegrationSessionUnrevert({ sessionId: 'rev1', engine, liveTurn: null }),
       (error) => error.code === 'desktop_revert_none');
     // Restart: replay honors the final state (revert point then cleared marker).
     await close('shutdown');
@@ -188,21 +188,21 @@ test('stacked revert cycles unwrap innermost-first and each unrevert closes one 
     await engine.submit({ request_id: 'r1', content: 'first' }, principal);
     await engine.submit({ request_id: 'r2', content: 'second' }, principal);
     const b1 = engine.transcript.findIndex((r) => r.type === 'message' && r.role === 'user');
-    await runDesktopSessionRevert(context, { messageID: `rev3:message:${b1}` });
+    await runIntegrationSessionRevert(context, { messageID: `rev3:message:${b1}` });
     await engine.submit({ request_id: 'r3', content: 'third' }, principal);
     const b2 = engine.transcript.findIndex((r) => r.type === 'message' && r.role === 'user');
-    await runDesktopSessionRevert(context, { messageID: `rev3:message:${b2}` });
+    await runIntegrationSessionRevert(context, { messageID: `rev3:message:${b2}` });
     assert.equal(engine.transcript.filter((r) => r.type === 'message').length, 0);
     // First unrevert closes the innermost cycle: 'third' returns, the outer cut stays.
-    await runDesktopSessionUnrevert(context);
+    await runIntegrationSessionUnrevert(context);
     assert.deepEqual(engine.transcript.filter((r) => r.type === 'message' && r.role === 'user').map((r) => r.content),
       ['third']);
     // Second unrevert closes the outer cycle: everything returns.
-    await runDesktopSessionUnrevert(context);
+    await runIntegrationSessionUnrevert(context);
     assert.deepEqual(engine.transcript.filter((r) => r.type === 'message' && r.role === 'user').map((r) => r.content),
       ['first', 'second', 'third']);
     // Both cycles consumed: further unrevert is a 409.
-    await assert.rejects(() => runDesktopSessionUnrevert(context), (error) => error.code === 'desktop_revert_none');
+    await assert.rejects(() => runIntegrationSessionUnrevert(context), (error) => error.code === 'desktop_revert_none');
     await engine.shutdown({ request_id: 'shutdown', type: 'shutdown' });
     closed = true;
     const resumed = new SessionEngine(options);
@@ -232,7 +232,7 @@ test('a fork from a session with an active revert does not inherit revert marker
     await engine.submit({ request_id: 'r1', content: 'first' }, principal);
     await engine.submit({ request_id: 'r2', content: 'second' }, principal);
     const b1 = engine.transcript.findIndex((r) => r.type === 'message' && r.role === 'user');
-    await runDesktopSessionRevert({ sessionId: 'rev4', engine, liveTurn: null }, { messageID: `rev4:message:${b1}` });
+    await runIntegrationSessionRevert({ sessionId: 'rev4', engine, liveTurn: null }, { messageID: `rev4:message:${b1}` });
     const { records } = await engine.store.readRecords();
     // Fork at the FIRST turn's outcome — the prefix spans the revert marker region.
     const firstTurnId = records.find((r) => r.type === 'message')?.payload.turnId;
@@ -261,7 +261,7 @@ test('a persisted revert point survives restart before unrevert', async () => {
   await engine.store.append('compaction_snapshot', { records: engine.transcript, fact });
   engine.transcript.push(fact);
   const boundaryIndex = engine.transcript.findIndex((r) => r.type === 'message' && r.role === 'user');
-  await runDesktopSessionRevert({ sessionId: 'rev2', engine, liveTurn: null }, { messageID: `rev2:message:${boundaryIndex}` });
+  await runIntegrationSessionRevert({ sessionId: 'rev2', engine, liveTurn: null }, { messageID: `rev2:message:${boundaryIndex}` });
   assert.equal(engine.transcript.some((item) => item.type === 'compaction'), false);
   await engine.shutdown({ request_id: 'shutdown', type: 'shutdown' });
   const resumed = new SessionEngine(options);
@@ -271,7 +271,7 @@ test('a persisted revert point survives restart before unrevert', async () => {
     assert.equal(resumed.transcript.filter((r) => r.type === 'message').length, 0);
     assert.equal(resumed.transcript.some((item) => item.type === 'compaction'), false);
     // unrevert after restart restores both turns.
-    await runDesktopSessionUnrevert({ sessionId: 'rev2', engine: resumed, liveTurn: null });
+    await runIntegrationSessionUnrevert({ sessionId: 'rev2', engine: resumed, liveTurn: null });
     assert.deepEqual(resumed.transcript.filter((r) => r.type === 'message' && r.role === 'user').map((r) => r.content),
       ['one', 'two']);
     await resumed.shutdown({ request_id: 'shutdown-2', type: 'shutdown' });

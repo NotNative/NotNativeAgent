@@ -1267,10 +1267,10 @@ test('external browser processes are denied before semantic review in favor of m
   assert.equal(semanticCalls, 0);
 });
 
-test('desktop external browser denial points to the desktop browser capability', async () => {
-  const reviewer = new MandatoryReviewer({ ledger: new ReviewerLedger({ durable: false, sessionId: 'desktop-external-browser' }) });
+test('integration external browser denial points to the integration browser capability', async () => {
+  const reviewer = new MandatoryReviewer({ ledger: new ReviewerLedger({ durable: false, sessionId: 'integration-external-browser' }) });
   const request = {
-    ...readRequest('desktop-external-browser'), toolName: 'shell_run',
+    ...readRequest('integration-external-browser'), toolName: 'shell_run',
     args: { shell: 'powershell', script: '& chrome.exe --headless page.html' },
     resolved: { path: 'D:/workspace', reviewComplexity: 'simple_shell', reliabilitySignals: ['external_browser'] },
   };

@@ -67,7 +67,7 @@ export class SessionEngine {
     this.sessionId = sessionId;
     this.sessionLineage = validateSessionLineage(options.sessionLineage, this.sessionId); this.forkIngest = forkIngestContract(options.forkIngest); this.consoleId = options.consoleId || null;
     // Compatibility: hosted, gateway, and headless surfaces pass no Console identity; they claim no tab-pool labels.
-    this.desktopSessionRegistry = options.desktopSessionRegistry ?? null; this.dataPaths = resolveUserDataPaths(options.dataPaths); this.subagentDepth = options.subagentDepth ?? 0;
+    this.integrationSessionRegistry = options.integrationSessionRegistry ?? null; this.dataPaths = resolveUserDataPaths(options.dataPaths); this.subagentDepth = options.subagentDepth ?? 0;
     this.subagentOptions = {
       providerFactory: options.providerFactory, semanticReviewer: options.semanticReviewer, secretBroker: options.secretBroker,
       memoryAdapter: options.memoryAdapter, mcpTransportFactory: options.mcpTransportFactory,

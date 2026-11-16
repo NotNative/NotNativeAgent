@@ -39,7 +39,7 @@ import { advanceFromAuthoredState, mutationEvidence, transactionalSnapshot,
 import { telegramNotificationDefinition } from './notifications/telegram.js';
 import { sessionHistoryDefinitions } from './session-history-tools.js';
 import { systemTimeDefinition } from './tools/system-time.js';
-import { desktopMemoryDefinition } from './desktop-memory-tool.js';
+import { integrationMemoryDefinition } from './integration-memory-tool.js';
 import { installBrowserTool } from './browser-tool-selection.js';
 import { workspaceChangeDefinition } from './tools/workspace.js';
 import { turnFinishDefinition } from './tools/turn-completion.js';
@@ -95,8 +95,8 @@ export class ToolRegistry {
     this.telegramNotifications = options.telegramNotifications; this.activeTurnId = options.activeTurnId; this.sessionHistory = options.sessionHistory;
     this.terminalControl = options.terminalControl;
     this.questionBroker = options.questionBroker ?? null;
-    this.desktopBrowserCallback = options.desktopBrowserCallback ?? null; this.desktopAgentToolCallback = options.desktopAgentToolCallback ?? null;
-    // Separate from the desktop callback: a hosting surface shows the page through
+    this.integrationBrowserCallback = options.integrationBrowserCallback ?? null; this.integrationAgentToolCallback = options.integrationAgentToolCallback ?? null;
+    // Separate from the integration callback: a hosting surface shows the page through
     // its own router, so it needs a transport rather than a callback URL, and a
     // conversation may have both a local browser and a hosted pane.
     this.hostedBrowserTransport = options.hostedBrowserTransport ?? null;
@@ -134,10 +134,10 @@ export class ToolRegistry {
     if (this.telegramNotifications) this.#install(telegramNotificationDefinition(this.telegramNotifications, this.activeTurnId));
     for (const definition of sessionHistoryDefinitions(this.sessionHistory)) this.#install(definition);
     this.#install(systemTimeDefinition());
-    if (this.browserSurface === 'desktop' && this.desktopAgentToolCallback && !this.hosted) this.#install(desktopMemoryDefinition(this.desktopAgentToolCallback, { contextDirectory: () => this.paths.root }));
+    if (this.browserSurface === 'desktop' && this.integrationAgentToolCallback && !this.hosted) this.#install(integrationMemoryDefinition(this.integrationAgentToolCallback, { contextDirectory: () => this.paths.root }));
     installBrowserTool({ install: (definition) => this.#install(definition), browserRoot: this.browserRoot, sessionId: this.sessionId ?? null,
       surface: this.browserSurface, hosted: this.hosted, hostedTransport: this.hostedBrowserTransport,
-      hostedContext: this.hostedBrowserContext, desktopCallback: this.browserSurface === 'desktop' ? this.desktopBrowserCallback : null,
+      hostedContext: this.hostedBrowserContext, integrationCallback: this.browserSurface === 'desktop' ? this.integrationBrowserCallback : null,
       playwright: !this.hosted && this.browserSurface === 'playwright' ? registryPlaywrightOptions(this) : null });
     if (!this.hosted && this.workspaceControl) this.#install(workspaceChangeDefinition(this.paths, this.workspaceControl));
   }

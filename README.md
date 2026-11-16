@@ -18,14 +18,15 @@ native-platform, and live-server release validation remains pending; see
 ## Desktop GUI surface: retired
 
 The desktop GUI surface is retired. Its operator commands (`nna desktop ...`), installed-package
-contract, and activation/install/supervision machinery are removed. The embedded
-`desktop`-named integration backend that hosted it stays on main, tested: it serves the
-authenticated `nna integration serve` child for NNO hosted operation under the unchanged
-[NNO contract](docs/NNO_INTEGRATION.md). For embedding NNA in a host application, use the
+contract, and activation/install/supervision machinery are removed. The integration backend that
+hosted it stays on main, tested: its `integration-*` modules serve the authenticated
+`nna integration serve` child for NNO hosted operation under the unchanged
+[NNO contract](docs/NNO_INTEGRATION.md). Its route paths, permission scopes, and error codes still
+carry the historic `desktop` spelling because clients depend on them; the implementation names do
+not. For embedding NNA in a host application, use the
 [OpenCode surface](docs/OPENCODE_PROTOCOL.md), which replaced the GUI surface. See
-[ADR 0075](docs/architecture/0075-desktop-gui-surface-retirement.md);
-[ADR 0073](docs/architecture/0073-desktop-surface-identity.md) still governs the retained
-backend's naming.
+[ADR 0075](docs/architecture/0075-desktop-gui-surface-retirement.md) and
+[ADR 0076](docs/architecture/0076-integration-naming-for-retained-backend.md).
 
 ## Getting started
 

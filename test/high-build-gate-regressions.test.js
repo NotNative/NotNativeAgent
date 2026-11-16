@@ -96,7 +96,7 @@ test('release scan prunes excluded trees before traversal', async () => {
       throw new Error(`excluded directory was traversed: ${directory}`);
     },
     join: posix.join, relative: posix.relative, root: '/root',
-    RELEASE_EXCLUDED_PREFIXES: ['node_modules/', 'desktop/'],
+    RELEASE_EXCLUDED_PREFIXES: ['node_modules/', 'integration/'],
     RELEASE_INCLUDED_ROOT_FILES: new Set(), RELEASE_INCLUDED_PREFIXES: ['src/'],
   });
   assert.deepEqual(Array.from(await collect('/root')), ['/root/src/product.js']);

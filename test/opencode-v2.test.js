@@ -1066,7 +1066,7 @@ test('the form routes answer an empty list when nothing is pending', { timeout: 
 test('prompts arriving together all admit instead of blaming a model selection', { timeout: 40_000 }, async (t) => {
   // Why: every prompt re-binds the provider selection first, and that briefly
   // marks the session as selecting. Two clients arriving in the same tick — two
-  // tabs, or the desktop and a phone — made the loser answer 409 "Wait for the
+  // tabs, or the integration and a phone — made the loser answer 409 "Wait for the
   // session to become idle before changing its model", a selection it never asked
   // for. Prompts queue rather than reject, so concurrent admissions take turns.
   const { json, request } = await fixtureServer(t, { config: resolveManifest({ persistence: 'durable', provider: {

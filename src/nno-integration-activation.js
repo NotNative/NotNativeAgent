@@ -14,9 +14,11 @@ const DEFAULT_DEPLOYMENT_ID = 'hosted';
 const validated = new WeakSet();
 const localValidated = new WeakSet();
 
-// Security: this local activation is constructed only inside NNA, never from caller data.
-export function createDesktopLocalIntegrationActivation() {
-  const activation = Object.freeze({ installRoot: null, manifestPath: null, protocol: INTEGRATION_PROTOCOL, deploymentId: 'desktop-local' });
+// Security: activations are proof-of-possession objects constructed only inside NNA
+// (WeakSet membership), never from caller data. The GUI-local factory became the plain
+// local activation with ADR 0075; the NNO child still uses validateNnoIntegrationActivation.
+export function createLocalIntegrationActivation() {
+  const activation = Object.freeze({ installRoot: null, manifestPath: null, protocol: INTEGRATION_PROTOCOL, deploymentId: 'integration-local' });
   localValidated.add(activation);
   return activation;
 }

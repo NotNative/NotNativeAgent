@@ -34,7 +34,7 @@ function diagnoseTurnDefinition(contextProvider) {
         selector: { type: 'string', enum: ['current', 'latest', 'latest_failed', 'list'], description: 'Select the current turn, latest session, latest failed session, or a bounded session list. Defaults to current.' },
         limit: { type: 'integer', minimum: 1, maximum: 64, description: 'Maximum sessions when selector is list. Defaults to 20.' },
         session_id: { type: 'string', minLength: 1, maxLength: 256, description: 'Optional exact durable session id. Do not combine with selector or tab_label.' },
-        tab_label: { type: 'string', minLength: 1, maxLength: 128, description: 'Optional Console tab or Desktop conversation title exactly as the operator sees it. Do not combine with session_id or selector.' },
+        tab_label: { type: 'string', minLength: 1, maxLength: 128, description: 'Optional Console tab or Integration conversation title exactly as the operator sees it. Do not combine with session_id or selector.' },
         turn_id: { type: 'string', minLength: 1, maxLength: 256, description: 'Optional turn id. Defaults to the active or latest turn in the selected session.' },
         turn_offset: { type: 'integer', minimum: 0, maximum: 31, description: 'Select a recent turn by position: 0 is current or latest, 1 is the previous turn, and larger values move further back. Do not combine with turn_id.' },
       },
@@ -80,7 +80,7 @@ async function executeTurnDiagnosis(contextProvider, request, signal) {
     const exact = labels.filter((label) => label.label === request.args.tab_label);
     const candidateIds = new Set(exact.map((label) => label.session_id));
     if (candidateIds.size !== 1) {
-      // Invariant: a tab label resolves to a session only when the Console or Desktop catalog
+      // Invariant: a tab label resolves to a session only when the Console or Integration catalog
       // ties it to exactly one session id. Ambiguity or absence stays a negative observation so
       // the caller can choose another title or an exact session_id instead of guessing.
       return negativeDiagnosis(candidateIds.size === 0 ? 'tab_label_not_found' : 'tab_label_ambiguous', {
@@ -140,7 +140,7 @@ function negativeDiagnosis(observationOutcome, detail) {
 function listSessionsDefinition(contextProvider) {
   return {
     name: 'nna_list_sessions', version: 1,
-    purpose: 'List bounded recent durable NNA sessions, with their operator-facing tab labels, so a different Console run or Desktop conversation can be selected for diagnosis.',
+    purpose: 'List bounded recent durable NNA sessions, with their operator-facing tab labels, so a different Console run or Integration conversation can be selected for diagnosis.',
     sideEffect: 'read_only', scope: 'runtime_diagnostics', cancellation: true, timeoutMs: 10_000,
     inputSchema: {
       type: 'object', additionalProperties: false,
@@ -192,7 +192,7 @@ export async function listDurableSessions(context, limit = DEFAULT_SESSION_LIMIT
     const terminal = [...records].reverse().find((record) => record.type === 'turn_outcome')?.payload ?? null;
     const hosted = header.executionManifest != null;
     const mission = header.mission != null;
-    // Why: a Console tab name or Desktop conversation title is the label the operator
+    // Why: a Console tab name or Integration conversation title is the label the operator
     // describes. Exposing it beside the durable session id lets a diagnostic caller map
     // the user's words to concrete evidence without guessing by timestamp alone.
     const labels = Object.hasOwn(tabLabels, candidate.sessionId) ? tabLabels[candidate.sessionId] : [];
@@ -237,7 +237,7 @@ function tabLabelSources(context) {
     });
   }
   sources.push({
-    role: 'desktop_conversation', kind: 'desktop_catalog', path: join(context.sessionsRoot, 'desktop-contexts.json'),
+    role: 'desktop_conversation', kind: 'desktop_catalog', path: join(context.sessionsRoot, 'integration-contexts.json'),
   });
   return sources;
 }
@@ -255,7 +255,7 @@ async function readTabLabelSource(source, signal) {
   let value;
   try { value = JSON.parse(sourceText); } catch { return []; }
   if (source.kind === 'tab_pool') return tabPoolLabels(value, source.consoleId);
-  if (source.kind === 'desktop_catalog') return desktopCatalogLabels(value);
+  if (source.kind === 'desktop_catalog') return integrationCatalogLabels(value);
   return [];
 }
 
@@ -272,7 +272,7 @@ function tabPoolLabels(value, consoleId) {
   return labels;
 }
 
-function desktopCatalogLabels(value) {
+function integrationCatalogLabels(value) {
   if (!Array.isArray(value)) return [];
   const labels = new Map();
   for (const record of value) {

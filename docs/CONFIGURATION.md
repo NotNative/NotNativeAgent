@@ -498,29 +498,6 @@ than tab-local. Specialist roles with no assigned provider profile inherit Prima
 gateway turns. Full setup and lifecycle behavior are documented in
 [TELEGRAM_GATEWAY.md](TELEGRAM_GATEWAY.md).
 
-The native desktop integration exposes the whole gateway settings family through the
-authenticated configuration routes at `/v1/desktop/configuration/gateway` (read, catalog,
-preview, save, and operation replay). One CAS-protected transaction covers enablement,
-the token environment name, the workspace root, polling bounds, the Telegram token, and
-the authorized user-id allowlist. Normal reads project the token as presence only and
-never disclose its value; the token changes through dedicated replace/clear operations,
-and the allowlist changes through dedicated authorize/revoke operations. Saved values
-apply at the next gateway restart, and receipts record the before/persisted revisions
-with a bounded replay window. The first-party flat request of the earlier polling-timeout
-contract remains a compatibility alias of one polling operation.
-
-The native desktop integration also exposes the WebFetch trust family through the
-authenticated configuration routes at `/v1/desktop/configuration/web-fetch` (read,
-catalog, preview, save, and operation replay). Trust is an authority grant, not a
-presentation preference: the family covers the exact credential-free HTTP(S) origins
-whose private destinations the operator chose to trust. Values canonicalize the same
-way the store normalizes them, reads project the origin list verbatim, and a saved
-change applies at the next WebFetch classification because the destination policy
-reloads the file on every fetch. An absent file reads and previews as the sticky
-defaults, and the first trust save creates it exactly like the `webfetch trust` CLI
-action. Receipts record the before/persisted revisions with a bounded replay window;
-there is no legacy first-party request shape for this family.
-
 When multiple sources are assembled programmatically, lowest-to-highest precedence uses
 recursive object merge and array/scalar replacement. The winning source is recorded per
 canonical effective leaf. Values supplied by the user manifest, trusted project,

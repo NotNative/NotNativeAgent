@@ -62,14 +62,14 @@ export async function runEngineSubagent(engine, input, signal, createEngine, lau
   await recordChildSession(engine, lineage, 'created');
   const parent = { turnId: engine.active?.turnId ?? null, stepId: engine.active?.stepId ?? null };
   const relay = createSubagentProgressRelay(engine, { ...parent, agentId: sessionId, agentType: input.type });
-  const observeDesktop = (operation, action) => observeDesktopChild(engine, sessionId, parent, operation, action);
+  const observeIntegration = (operation, action) => observeIntegrationChild(engine, sessionId, parent, operation, action);
   let child;
-  try { child = createSubagentEngine(engine, input, sessionId, lineage, parent, relay, observeDesktop, createEngine); }
+  try { child = createSubagentEngine(engine, input, sessionId, lineage, parent, relay, observeIntegration, createEngine); }
   catch (error) { await recordChildSession(engine, lineage, 'failed'); throw error; }
-  return executeSubagent(engine, input, signal, child, sessionId, lineage, parent, relay, observeDesktop);
+  return executeSubagent(engine, input, signal, child, sessionId, lineage, parent, relay, observeIntegration);
 }
 
-function createSubagentEngine(engine, input, sessionId, lineage, parent, relay, observeDesktop, createEngine) {
+function createSubagentEngine(engine, input, sessionId, lineage, parent, relay, observeIntegration, createEngine) {
   return createEngine({
     ...engine.subagentOptions, config: subagentConfig(engine.config, input.type), sessionId,
     sessionLineage: lineage, conversationId: engine.telemetry?.conversationId ?? engine.sessionId,
@@ -90,7 +90,7 @@ function createSubagentEngine(engine, input, sessionId, lineage, parent, relay, 
     // another worker thread per launch.
     sharedTelemetry: engine.telemetry,
     output: async (record) => {
-      observeDesktop('output', () => engine.desktopSessionRegistry?.observeOutput?.(sessionId, record));
+      observeIntegration('output', () => engine.integrationSessionRegistry?.observeOutput?.(sessionId, record));
       await relay.accept(record);
       // Child streaming deltas are already represented by the child engine's
       // telemetry. Mirroring every token into the parent produces thousands of
@@ -105,8 +105,8 @@ function createSubagentEngine(engine, input, sessionId, lineage, parent, relay, 
   });
 }
 
-async function executeSubagent(engine, input, signal, child, sessionId, lineage, parent, relay, observeDesktop) {
-  const unregisterDesktop = registerDesktopChild(engine, sessionId, parent, child, input.type);
+async function executeSubagent(engine, input, signal, child, sessionId, lineage, parent, relay, observeIntegration) {
+  const unregisterIntegration = registerIntegrationChild(engine, sessionId, parent, child, input.type);
   let childOutcome = 'failed';
   let cancellation = null;
   const reportCleanupFailure = (operation, error) => reportSubagentCleanup(engine, sessionId, input.type, parent, operation, error);
@@ -121,7 +121,7 @@ async function executeSubagent(engine, input, signal, child, sessionId, lineage,
     await child.initialize();
     if (signal.aborted) throw new ContractError('tool_cancelled', 'sub-agent execution was cancelled');
     await recordChildSession(engine, lineage, 'running');
-    observeDesktop('started', () => engine.desktopSessionRegistry?.observeStarted?.(sessionId));
+    observeIntegration('started', () => engine.integrationSessionRegistry?.observeStarted?.(sessionId));
     const result = await child.submit({ request_id: newId('subagent'), content: input.task }, `derived-subagent:${input.type}`);
     childOutcome = result?.outcome ?? 'completed';
     await relay.returned(result);
@@ -131,7 +131,7 @@ async function executeSubagent(engine, input, signal, child, sessionId, lineage,
     await relay.failed(error);
     throw error;
   } finally {
-    observeDesktop('completed', () => unregisterDesktop?.(childOutcome));
+    observeIntegration('completed', () => unregisterIntegration?.(childOutcome));
     signal.removeEventListener('abort', cancel);
     if (cancellation) await cancellation.catch(() => undefined);
     try {
@@ -143,7 +143,7 @@ async function executeSubagent(engine, input, signal, child, sessionId, lineage,
   }
 }
 
-function observeDesktopChild(engine, sessionId, parent, operation, action) {
+function observeIntegrationChild(engine, sessionId, parent, operation, action) {
   try { action(); }
   catch (error) {
     try { engine.telemetry?.record('desktop.session_observation', 'failed', { agent_id: sessionId,
@@ -160,10 +160,10 @@ function reportSubagentCleanup(engine, sessionId, type, parent, operation, error
   }, { turnId: parent.turnId, stepId: parent.stepId, outcome: 'failed' });
 }
 
-function registerDesktopChild(engine, sessionId, parent, child, type) {
-  try { return engine.desktopSessionRegistry?.register(sessionId, engine.sessionId, engine.active?.principal, child, { type }) ?? null; }
+function registerIntegrationChild(engine, sessionId, parent, child, type) {
+  try { return engine.integrationSessionRegistry?.register(sessionId, engine.sessionId, engine.active?.principal, child, { type }) ?? null; }
   catch (error) {
-    // desktop observation is optional; a saturated or unavailable GUI registry must not prevent core delegated work.
+    // integration observation is optional; a saturated or unavailable GUI registry must not prevent core delegated work.
     engine.telemetry?.record('desktop.session_registration', 'failed', { agent_id: sessionId,
       error_code: typeof error?.code === 'string' ? error.code : 'desktop_session_registration_failed' },
     { turnId: parent.turnId, stepId: parent.stepId, outcome: 'failed' });

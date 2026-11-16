@@ -115,7 +115,7 @@ test('sub-agent capacity above the scheduler ceiling remains usable', async () =
   assert.equal(telemetry[0][2].reported_capacity, 32);
 });
 
-test('sub-agent runtime forwards child lifecycle and output to the desktop registry', async () => {
+test('sub-agent runtime forwards child lifecycle and output to the integration registry', async () => {
   const observed = [];
   let childOptions;
   const parent = {
@@ -128,7 +128,7 @@ test('sub-agent runtime forwards child lifecycle and output to the desktop regis
     // on the produced options below.
     skills: { shared: true }, extensions: { shared: true },
     reviewer: { semanticReviewer: { shared: true } },
-    desktopSessionRegistry: {
+    integrationSessionRegistry: {
       register(id, parentId, principal, child) {
         observed.push(['registered', id, parentId, principal.subjectId]);
         assert.equal(child.config.routes.primary.providerId, 'worker');
@@ -167,7 +167,7 @@ test('sub-agent runtime forwards child lifecycle and output to the desktop regis
   ]);
 });
 
-test('optional desktop observation failures cannot fail or skip cleanup of delegated work', async () => {
+test('optional integration observation failures cannot fail or skip cleanup of delegated work', async () => {
   const diagnostics = [];
   let shutdown = false;
   const parent = {
@@ -176,7 +176,7 @@ test('optional desktop observation failures cannot fail or skip cleanup of deleg
       principal: { subjectId: 'operator', workspaceIds: ['workspace'] } },
     output: async () => undefined,
     telemetry: { record: (kind, status, detail) => diagnostics.push([kind, status, detail.operation]) },
-    desktopSessionRegistry: {
+    integrationSessionRegistry: {
       register() { return () => { throw new Error('display registry unregister failed'); }; },
       observeStarted() { throw new Error('display registry start failed'); },
       observeOutput() { throw new Error('display registry output failed'); },

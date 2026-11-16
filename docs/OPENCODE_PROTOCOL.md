@@ -60,7 +60,7 @@ find where the running turn began, so the marker is what makes turn duration and
 post-restart adoption correct. A prompt drained by an operator stop also carries
 its marker: it settled without running, but it still bounds a turn.
 
-Legacy routes remain available. The separate desktop native integration is not
+Legacy routes remain available. The separate NNO integration surface is not
 relabelled as OpenCode v2.
 
 ## Supported operations
@@ -477,10 +477,11 @@ carried a completed tool row.
 
 That is a deliberate choice rather than an oversight, and its consequence should
 be stated plainly: **NNA's reviewer governance does not engage for a session
-driven from OpenChamber.** The engine still holds the posture and the desktop
-surface still reviews, but a GUI session runs tools unattended. An operator who
-wants approval prompts should drive the same work from NNA's desktop surface,
-where the mode is selectable (`default`, `auto-review`, `unattended`).
+driven from OpenChamber.** The engine still holds the posture and every tool
+call still crosses the reviewer, but an auto-review session never pauses for
+approval. An operator who wants approval prompts should drive the same work
+from NNA's TUI, where the posture is selectable (Prompt, Auto-review,
+Unattended).
 
 The routes stay implemented rather than removed: the posture is a session
 property, so a future mode selector has somewhere to land, and the tests exercise

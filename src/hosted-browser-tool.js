@@ -3,7 +3,7 @@
  * The browser tool for a conversation whose page is shown by a hosting surface.
  *
  * Why a separate definition from `desktop_browser`: that one speaks the
- * desktop's callback and its own observation receipt, while this one speaks a
+ * integration's callback and its own observation receipt, while this one speaks a
  * hosting surface's action router. They agree on what the model sees — one
  * action per call, the page's own selectors, an observation before a change —
  * and differ only in the wire, so keeping them apart keeps each readable.
@@ -15,7 +15,7 @@
  * operator's intent before it leaves.
  */
 import { ContractError } from './ids.js';
-import { createObservation } from './desktop-browser-observation.js';
+import { createObservation } from './integration-browser-observation.js';
 
 const MAX_BYTES = 262_144;
 const ACTIONS = ['open', 'snapshot', 'inspect', 'click', 'type', 'select', 'scroll',

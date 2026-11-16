@@ -279,7 +279,7 @@ test('bus can scope a shared workspace to its authenticated principal', () => {
   bus.close();
 });
 
-test('bus requires the complete workspace grant for a multi-workspace desktop event', () => {
+test('bus requires the complete workspace grant for a multi-workspace integration event', () => {
   const bus = createWireEventBus();
   const full = [];
   const partial = [];

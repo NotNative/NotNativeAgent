@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { transactManifest, readManifestSnapshot, withManifestLock, readLockedManifestSnapshot, readManifestOperation, readLockedManifestOperation, transactLockedManifest } from '../src/persistence/manifest-transaction.js';
 import { manifestTarget, serializeManifestBytes } from '../src/persistence/manifest-files.js';
-import { runPrivateWindowsProgram } from '../src/desktop-service-private-windows.js';
+import { runPrivateWindowsProgram } from '../src/integration-service-private-windows.js';
 
 async function fixture(t) {
   const parent = process.platform === 'win32' ? process.env.USERPROFILE : tmpdir();

@@ -324,11 +324,28 @@ async function readUserEnvironment(names, scope) {
   return observed;
 }
 
+/**
+ * Refuse the real Windows environment while a test runner is executing.
+ *
+ * Why: a suite that omits a scope double otherwise writes a binding built from a
+ * scratch credential into the signed-in operator's profile. The binding outlives
+ * the test process and points the host at a port no server answers, so the
+ * damage is a broken host rather than a failed test. Tests must inject the
+ * `powershell`, `startupFolder`, or user-environment reader/writer they mean to
+ * exercise; reaching the machine means the test is wrong, not the environment.
+ */
+function refuseRealEnvironmentUnderTest(scope) {
+  if (scope.powershell || process.env.NODE_TEST_CONTEXT === undefined) return;
+  throw new ContractError('test_environment_isolation_required',
+    'the real Windows user environment and Startup folder are unavailable inside the test runner; inject a scope double');
+}
+
 export async function runPowershell(script, scope = {}, timeoutMs = POWERSHELL_TIMEOUT_MS) {
   if (scope.powershell) {
     const result = await scope.powershell(script, timeoutMs);
     return typeof result === 'string' ? result : result?.stdout ?? '';
   }
+  refuseRealEnvironmentUnderTest(scope);
   const { stdout } = await execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: timeoutMs, windowsHide: true });
   return stdout;
 }

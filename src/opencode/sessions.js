@@ -15,8 +15,8 @@ import { createWireSession } from './wire-session.js';
 import { questionOperations, attachQuestionVoice } from './question-voice.js';
 import { createV2Workspace } from './v2-workspace.js';
 import { apiError, invalid, objectInput, wireId } from './v2-contract.js';
-import { runDesktopSessionRevert, runDesktopSessionUnrevert } from '../session-revert.js';
-import { runDesktopSessionFork } from '../desktop-session-fork.js';
+import { runIntegrationSessionRevert, runIntegrationSessionUnrevert } from '../session-revert.js';
+import { runIntegrationSessionFork } from '../integration-session-fork.js';
 import { compactEngineConversation } from '../engine/context-controls.js';
 import { boundedSelection, configModelRef } from './model-reference.js';
 import { publishAttach } from './session-publish.js';
@@ -293,7 +293,7 @@ async function stageWireRevert(session, body) {
   // turn the operator reverted. A pending entry never reached the provider, so
   // this is a queue withdrawal, not a provider cancellation.
   const withdrawn = session.wireSession.withdrawPending(requestId);
-  const result = await runDesktopSessionRevert(session.timeline, { messageID: requestId });
+  const result = await runIntegrationSessionRevert(session.timeline, { messageID: requestId });
   publishRevert(session, 'session.revert.staged', { sessionID: session.ocId, revert: { messageID } });
   // Compatibility: the response is a `Session.Revert`, whose only required field
   // is `messageID`. The client reads `value.data`, so this must be that shape and
@@ -374,7 +374,7 @@ async function forkWireSession(workspace, options, session, body) {
   if (body?.before != null && !requestId) {
     throw apiError(404, 'MessageNotFoundError', 'Message was not found', { messageID: body.before });
   }
-  const child = await runDesktopSessionFork(session.timeline, {
+  const child = await runIntegrationSessionFork(session.timeline, {
     createContext: async (childId, forkOptions) => createForkedContext(workspace, options, session, childId, forkOptions),
     get: (childId) => {
       const record = workspace.registry.get(childId);
@@ -456,7 +456,7 @@ function turnOperations(workspace, options) {
     compact(ocId, body) { return compactWireSession(requireSession(workspace, ocId), body); },
     async unrevert(ocId) {
       const session = requireSession(workspace, ocId);
-      await runDesktopSessionUnrevert(session.timeline);
+      await runIntegrationSessionUnrevert(session.timeline);
       // Compatibility: the client clears its staged revert on this event.
       publishRevert(session, 'session.revert.cleared', { sessionID: session.ocId });
     },

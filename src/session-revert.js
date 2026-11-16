@@ -9,8 +9,8 @@
 import { ContractError } from './ids.js';
 import { resolveForkBoundary } from './persistence/fork-records.js';
 import { restoreSessionRecords } from './persistence/session-history.js';
-import { beginDesktopTimelineMutation, endDesktopTimelineMutation } from './timeline-mutation.js';
-export { settleDesktopTimelinesForShutdown } from './timeline-mutation.js';
+import { beginIntegrationTimelineMutation, endIntegrationTimelineMutation } from './timeline-mutation.js';
+export { settleIntegrationTimelinesForShutdown } from './timeline-mutation.js';
 
 const LIVE_RECORD_TYPES = new Set(['message', 'tool_request', 'tool_result', 'compaction', 'attachment_fact']);
 
@@ -55,8 +55,8 @@ async function appendTimelineMarker(context, store, type, payload) {
   }
 }
 
-export async function runDesktopSessionRevert(context, body) {
-  const store = beginDesktopTimelineMutation(context, 'revert');
+export async function runIntegrationSessionRevert(context, body) {
+  const store = beginIntegrationTimelineMutation(context, 'revert');
   try {
     const { turnId, messageId } = resolveForkBoundary(context.engine.transcript, context.sessionId, body?.messageID);
     const { records } = await store.readRecords();
@@ -69,11 +69,11 @@ export async function runDesktopSessionRevert(context, body) {
     await appendTimelineMarker(context, store, 'revert_point', payload);
     applyTimeline(context.engine, projection);
     return { reverted_turn_ids: revertedTurns, boundary_message_id: messageId };
-  } finally { endDesktopTimelineMutation(context); }
+  } finally { endIntegrationTimelineMutation(context); }
 }
 
-export async function runDesktopSessionUnrevert(context) {
-  const store = beginDesktopTimelineMutation(context, 'revert');
+export async function runIntegrationSessionUnrevert(context) {
+  const store = beginIntegrationTimelineMutation(context, 'revert');
   try {
     const { records } = await store.readRecords();
     // A cleared marker closes the most recent open revert cycle.
@@ -83,10 +83,10 @@ export async function runDesktopSessionUnrevert(context) {
       else if (record?.type === 'revert_cleared') open.pop();
     }
     const point = open.at(-1);
-    if (!point) throw new ContractError('desktop_revert_none', 'desktop session has no revert point to restore');
+    if (!point) throw new ContractError('desktop_revert_none', 'integration session has no revert point to restore');
     const projection = projectedTranscript(records, { type: 'revert_cleared', payload: {} });
     await appendTimelineMarker(context, store, 'revert_cleared', {});
     applyTimeline(context.engine, projection);
     return { restored_turn_ids: point.payload.reverted_turn_ids };
-  } finally { endDesktopTimelineMutation(context); }
+  } finally { endIntegrationTimelineMutation(context); }
 }

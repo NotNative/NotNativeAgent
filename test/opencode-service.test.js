@@ -8,7 +8,7 @@ import { Buffer } from 'node:buffer';
 import { join } from 'node:path';
 import { SessionLock } from '../src/persistence/session-lock.js';
 import { bindUrl, DEFAULT_OPENCODE_CONFIG, generateOpencodePassword, loadOpenCodeConfig, normalizeOpenCodeConfig, opencodePublicStatus, saveOpenCodeConfig } from '../src/opencode/config.js';
-import { observeUserEnvironment } from '../src/opencode/user-environment.js';
+import { observeUserEnvironment, runPowershell } from '../src/opencode/user-environment.js';
 import { disableOpencodeService, enableOpencodeService, opencodeRuntimeStatus, opencodeServiceStatus, requireServiceRuntime, startOpencodeService, stopOpencodeService } from '../src/opencode/service.js';
 
 const STARTUP_SCRIPT_NAME = 'NotNativeAgent-OpenCode.vbs';
@@ -99,12 +99,20 @@ test('start applies the user-scope binding and reports it; stop clears it', asyn
 });
 
 test('start never launches OpenChamber, because the login script runs it too', async () => {
-  const paths = await servicePaths(); const killed = [];
+  const paths = await servicePaths(); const killed = []; const env = environment();
   const started = await startOpencodeService({}, paths, {
     platform: 'win32', processIdentity: identity(), spawnProcess: spawn(child(3222)),
     pathValue: 'C:\\nowhere', appData: 'C:\\also-nowhere', environment: {}, kill: (...args) => killed.push(args),
+    userEnvironmentWrite: env.write,
   });
   assert.equal(started.started, true);
+  // Why the double: the real user profile is the operator's, not the suite's.
+  // Leaving it written breaks the host that reads it after this process exits.
+  assert.equal(env.writes.length, 1);
+  assert.deepEqual(env.writes[0], {
+    OPENCODE_SKIP_START: 'true', OPENCODE_HOST: 'http://127.0.0.1:4095',
+    OPENCODE_SERVER_PASSWORD: (await loadOpenCodeConfig(paths.opencodeConfig)).password,
+  });
   // Invariant: `enable` runs `opencode start` at sign-in, so a launch here would
   // force the GUI open on every login. The binding stays a description only.
   assert.deepEqual(started.openchamber, { launched: false, reason: 'manual_launch_required' });
@@ -471,4 +479,23 @@ test('login wiring stays Windows-only and runtime readiness requires credentials
   await assert.rejects(disableOpencodeService({}, paths, { platform: 'linux' }), { code: 'opencode_login_wiring_unsupported' });
   assert.throws(() => requireServiceRuntime(normalizeOpenCodeConfig({ enabled: false })), { code: 'opencode_service_unauthenticated' });
   requireServiceRuntime(normalizeOpenCodeConfig({ enabled: false, password: generateOpencodePassword() }));
+});
+
+test('a lifecycle command inside the test runner refuses the real user environment', {
+  // Why: this is the residue that outlived a full-suite run and broke the
+  // operator's host. `start` wrote a binding whose password came from a deleted
+  // scratch config, so the host attached to a port with nothing behind it.
+  skip: process.env.NODE_TEST_CONTEXT === undefined,
+}, async () => {
+  // The default PowerShell path is the only writer for these names; refusing it
+  // is what makes an omitted scope double fail instead of mutating the machine.
+  await assert.rejects(runPowershell('Write-Output unreachable'), { code: 'test_environment_isolation_required' });
+  const observed = await observeUserEnvironment({ platform: 'win32' });
+  assert.equal(observed.error, 'opencode_user_environment_probe_failed');
+  assert.equal(observed.host, null);
+  // And the service reports that refusal rather than pretending the binding landed.
+  const paths = await servicePaths();
+  await assert.rejects(startOpencodeService({}, paths, {
+    platform: 'win32', processIdentity: identity(), spawnProcess: spawn(child(4999)), environment: {},
+  }), { code: 'opencode_user_environment_failed' });
 });

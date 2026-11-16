@@ -7,7 +7,6 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { ContractError } from './ids.js';
 import { pathIdentity } from './path-identity.js';
 import { PRODUCT_NAME, VERSION } from './product.js';
-import { observeUpdatePlatform, verifyUpdatePlatform, verifyDesktopUpdateSource } from './update-platform.js';
 
 export const UPDATE_REPOSITORY = Object.freeze({ owner: 'NotNative', repo: 'NotNativeAgent' });
 export const UPDATE_BRANCH = 'main';
@@ -78,13 +77,11 @@ export async function installAvailableUpdate(options) {
     stageRoot = join(paths.updateRoot, `stage-${process.pid}-${Date.now()}`);
     await mkdir(stageRoot, { recursive: false, mode: 0o700 });
     const sourceRoot = await prepareUpdateSource(stageRoot, availability, options);
-    const before = await observeUpdatePlatform(marker, options.runProcess ?? spawnResult);
-    await verifyDesktopUpdateSource(sourceRoot, availability.latest_version, before);
     backupRoot = await backupInstalledPayload(marker, paths.updateRoot, options.currentVersion ?? VERSION);
     try {
-      await applyPlatformUpdate(sourceRoot, marker, availability.latest_version, before, options.runProcess);
+      await applyPlatformUpdate(sourceRoot, marker, availability.latest_version, options.runProcess);
     } catch (error) {
-      // Invariant: descriptors and desktop registration must not be paired with an older NNA payload.
+      // Invariant: descriptors must not be paired with an older NNA payload.
       error.recovery_root = backupRoot;
       error.repair_source = sourceRoot;
       error.message += `; platform rollback was not attempted. Repair with ${join(sourceRoot, process.platform === 'win32' ? 'install.ps1' : 'install.sh')}`;
@@ -132,10 +129,9 @@ async function backupInstalledPayload(marker, updateRoot, version) {
   return backupRoot;
 }
 
-async function applyPlatformUpdate(sourceRoot, marker, version, before, runProcess) {
+async function applyPlatformUpdate(sourceRoot, marker, version, runProcess) {
   await invokeInstaller(sourceRoot, marker, runProcess);
   await verifyInstalledVersion(marker, version, runProcess);
-  await verifyUpdatePlatform(marker, version, before, runProcess ?? spawnResult);
 }
 
 export function compareVersions(left, right) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../ids.js';
-import { desktopProviderProfileFingerprint } from '../desktop-provider-affinity.js';
+import { integrationProviderProfileFingerprint } from '../integration-provider-affinity.js';
 import { FairScheduler } from './fair-scheduler.js';
 import { cancellableDelay } from './cancellable-delay.js';
 import { fallbackAfterContentFreeCompletion, startProviderHealthMonitor, waitForProviderRecovery } from './completion-recovery.js';
@@ -95,10 +95,10 @@ export class ProviderRunner {
     }
   }
 
-  /** Classifies a failed attempt into the retry plan and publishes the desktop
-   *  retry signal on the live turn. Why: desktop's session-status map needs a real
+  /** Classifies a failed attempt into the retry plan and publishes the integration
+   *  retry signal on the live turn. Why: integration's session-status map needs a real
    *  retry signal during the recovery window; `active` is the engine's live
-   *  turn object (read by desktop-session-registry statuses()) and stays
+   *  turn object (read by integration-session-registry statuses()) and stays
    *  unfinalized here. attempt is the 1-based attempt counter about to run;
    *  message is the genuine provider failure code; next is the epoch-ms of the
    *  pending retry. Invariant: busy and retry never coexist - the registry
@@ -182,7 +182,7 @@ export class ProviderRunner {
       active.logicalRequestId = route.logicalRequestId;
       active.modelName = route.model;
       active.providerResource = route.profile.id;
-      active.providerProfileFingerprint = desktopProviderProfileFingerprint(route.profile);
+      active.providerProfileFingerprint = integrationProviderProfileFingerprint(route.profile);
       // Why here: a route's identity is known here, so the operator's declared ceiling
       // joins the scheduler before any slot is acquired. Idempotent, never widening.
       if (Number.isSafeInteger(route.profile.concurrencyLimit) && route.profile.concurrencyLimit > 0) {
@@ -384,7 +384,7 @@ function initializeAttempt(active, outputLimitTokens = null) {
   active.attemptReasoningOverflow = false;
   active.providerDispatched = false;
   active.providerTerminal = false;
-  // Why: a new attempt leaves the previous retry window, so the desktop retry
+  // Why: a new attempt leaves the previous retry window, so the integration retry
   // signal must not outlive it.
   active.providerRetry = null;
   active.finishReason = null;

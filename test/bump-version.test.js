@@ -13,14 +13,10 @@ async function fixture(sbom = {
 }) {
   const root = await mkdtemp(join(tmpdir(), 'nna-bump-rollback-'));
   await mkdir(join(root, 'src'));
-  await mkdir(join(root, 'desktop'));
   await writeFile(join(root, 'VERSION'), '20260101-1\n', 'utf8');
   await writeFile(join(root, 'package.json'), '{"version":"20260101.0.1","nna_version":"20260101-1"}\n', 'utf8');
   await writeFile(join(root, 'src', 'product.js'), "export const VERSION = '20260101-1';\n", 'utf8');
   await writeFile(join(root, 'SBOM.spdx.json'), `${JSON.stringify(sbom)}\n`, 'utf8');
-  // desktop mirrors the root stamp; the bump rewrites these as part of one synchronized publication
-  await writeFile(join(root, 'desktop', 'VERSION'), '20260101-1\n', 'utf8');
-  await writeFile(join(root, 'desktop', 'package.json'), '{"version":"20260101.0.1","desktop_version":"20260101-1"}\n', 'utf8');
   return root;
 }
 
@@ -240,8 +236,7 @@ test('atomic version publication preserves existing POSIX file modes', { skip: p
 
 test('production atomic writer rolls back published files and releases its lock after a later failure', async () => {
   const root = await fixture();
-  const paths = ['VERSION', 'package.json', join('src', 'product.js'), 'SBOM.spdx.json',
-    join('desktop', 'VERSION'), join('desktop', 'package.json')];
+  const paths = ['VERSION', 'package.json', join('src', 'product.js'), 'SBOM.spdx.json'];
   const before = await Promise.all(paths.map((path) => readFile(join(root, path), 'utf8')));
   let productReads = 0;
   try {
@@ -254,7 +249,7 @@ test('production atomic writer rolls back published files and releases its lock 
       },
     }), /simulated publication check failure/u);
     assert.deepEqual(await Promise.all(paths.map((path) => readFile(join(root, path), 'utf8'))), before);
-    for (const directory of [root, join(root, 'src'), join(root, 'desktop')]) {
+    for (const directory of [root, join(root, 'src')]) {
       assert.deepEqual((await readdir(directory)).filter((name) => name.includes('.nna-bump-')), []);
     }
     await assert.rejects(readFile(join(root, '.nna-version-bump.lock'), 'utf8'), { code: 'ENOENT' });
