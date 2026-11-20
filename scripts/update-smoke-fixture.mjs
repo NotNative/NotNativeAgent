@@ -23,7 +23,7 @@ export async function prepareUpdateFixture(repo, evidence) {
   }
   const version = (await readFile(join(candidate, 'VERSION'), 'utf8')).trim();
   const [date, sequence] = version.split('-'); assert.ok(Number(sequence) > 1);
-  const previous = await bumpVersion(baseline, { date, iteration: Number(sequence) - 1 });
+  const previous = await bumpVersion(baseline, { date, iteration: Number(sequence) - 1, allowLowerVersion: true });
   const archive = join(evidence, 'candidate.tar.gz');
   await execute('tar', ['-czf', archive, '-C', join(evidence, 'candidate'), 'NotNativeAgent'], { windowsHide: true });
   const bytes = await readFile(archive); assert.ok(bytes.length < 64 * 1024 * 1024);

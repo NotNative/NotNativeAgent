@@ -23,6 +23,12 @@ starts at `1` for a new date. Reproducible release automation can provide explic
 node scripts/bump-version.js --date 20260801 --iteration 2
 ```
 
+An explicit stamp must not move the version backwards: a `--date` earlier than the current
+release date, or a `--date` equal to it with an `--iteration` not above the current
+iteration, is refused rather than silently rewriting release artifacts to an older
+identifier. Tooling that deliberately stamps an earlier version (the update fixture builds
+an older baseline) passes `allowLowerVersion: true` when it calls `bumpVersion` directly.
+
 The command synchronizes `VERSION`, the runtime constant, package metadata, and SBOM.
 It deliberately does not rewrite conformance evidence or release hashes. Consequently,
 release gates fail until Windows/Linux testing has been rerun, the conformance record has

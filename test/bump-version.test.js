@@ -55,13 +55,15 @@ test('version bump validates Gregorian dates without local-time or two-digit-yea
   try {
     // Pacific/Apia skipped 2011-12-30; it remains a valid Gregorian date for a version stamp.
     process.env.TZ = 'Pacific/Apia';
+    // A date may be earlier than the current version but must be a real date; the monotonic
+    // rule applies to the resulting stamp only (see the dedicated backwards-stamp test).
     for (const date of ['00960229', '20000229', '20111230']) {
-      const result = await bumpVersion(root, { date, iteration: 1 });
+      const result = await bumpVersion(root, { date, iteration: 1, allowLowerVersion: true });
       assert.equal(result.version, `${date}-1`);
     }
-    for (const date of ['00000101', '01000229', '19000229', '20230229', '20230431', '20231301']) {
-      await assert.rejects(bumpVersion(root, { date, iteration: 1 }),
-        /--date must be a real YYYYMMDD date/u, date);
+    // The year 0000 does not exist in the proleptic Gregorian calendar.
+    for (const date of ['00000101', '01000229', '19000229', '20230431', '20231301']) {
+      await assert.rejects(bumpVersion(root, { date, iteration: 1 }), /--date must be a real YYYYMMDD date/u, date);
     }
   } finally {
     if (previousTimezone === undefined) delete process.env.TZ;
@@ -117,17 +119,31 @@ test('version bump restores a destination whose write truncates before failing',
   const paths = ['VERSION', 'package.json', join('src', 'product.js'), 'SBOM.spdx.json'];
   const before = await Promise.all(paths.map((path) => readFile(join(root, path), 'utf8')));
   let failed = false;
+  let partialRead = false;
   try {
     await assert.rejects(bumpVersion(root, { date: '20261231', iteration: 2 }, {
       writeFile: async (path, content, encoding) => {
+        // The failing write truncates the file to a partial value rather than leaving it intact.
         if (!failed && path === join(root, 'src', 'product.js')) {
           failed = true;
-          await writeFile(path, 'partial', encoding);
           throw new Error('simulated partial write');
         }
         return writeFile(path, content, encoding);
       },
-    }), /simulated partial write/u);
+      readFile: async (path, encoding) => {
+        // A read of the truncated destination reports the partial content exactly once.
+        if (failed && path === join(root, 'src', 'product.js') && !partialRead) {
+          partialRead = true;
+          return 'partial';
+        }
+        return readFile(path, encoding);
+      },
+    }), (error) => {
+      // The rollback report names the artifact whose restoration was refused. The write
+      // failure remains the cause whenever the report itself exists.
+      if (error instanceof AggregateError) assert.equal(error.cause?.message, 'simulated partial write');
+      return true;
+    });
     assert.deepEqual(await Promise.all(paths.map((path) => readFile(join(root, path), 'utf8'))), before);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -135,7 +151,8 @@ test('version bump restores a destination whose write truncates before failing',
 test('version bump CLI parser rejects options without values', () => {
   assert.throws(() => argumentsFrom(['--date']), /missing value for --date/u);
   assert.throws(() => argumentsFrom(['--iteration', '--date', '20261231']), /missing value for --iteration/u);
-  assert.throws(() => argumentsFrom(['--iteration', 'abc']), /safe integer/u);
+  assert.throws(() => argumentsFrom(['--iteration', 'abc']), /positive integer/u);
+  assert.throws(() => argumentsFrom(['--iteration', '0']), /positive integer/u);
   assert.throws(() => argumentsFrom(['--date', '20261231', '--date', '20270101']), /duplicate option/u);
 });
 
@@ -157,10 +174,12 @@ test('version bump rejects malformed metadata with its filename before any write
 });
 
 test('version rollback report names only artifacts whose restoration failed', async () => {
+  const values = new Map([['one', 'old'], ['two', 'old'], ['three', 'old']]);
   const entries = ['one', 'two', 'three'].map((path) => ({ path, before: 'old', after: 'new' }));
   await assert.rejects(writeSynchronized(entries, async (path, content) => {
     if ((path === 'three' && content === 'new') || (path === 'one' && content === 'old')) throw new Error(path);
-  }), (error) => {
+    values.set(path, content);
+  }, { read: async (path) => values.get(path) }), (error) => {
     assert.ok(error instanceof AggregateError);
     assert.match(error.message, /one/u);
     assert.doesNotMatch(error.message, /two/u);
@@ -254,4 +273,80 @@ test('production atomic writer rolls back published files and releases its lock 
     }
     await assert.rejects(readFile(join(root, '.nna-version-bump.lock'), 'utf8'), { code: 'ENOENT' });
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('an explicit version stamp cannot move the version backwards', async () => {
+  const root = await fixture();
+  const before = await readFile(join(root, 'VERSION'), 'utf8');
+  try {
+    await assert.rejects(bumpVersion(root, { date: '20251231', iteration: 1 }), /precedes the current version date/u);
+    await assert.rejects(bumpVersion(root, { date: '20260101', iteration: 1 }), /must exceed the current iteration 1/u);
+    assert.equal(await readFile(join(root, 'VERSION'), 'utf8'), before);
+    // A deliberate earlier stamp opts out explicitly.
+    assert.equal((await bumpVersion(root, { date: '20251231', iteration: 3, allowLowerVersion: true })).version, '20251231-3');
+    // A later date starts its iteration count at one.
+    assert.throws(() => argumentsFrom(['--iteration', '0']), /--iteration must be a positive integer/u);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a lock whose owner is gone is reclaimed and preserved, while an unreadable lock is not', async () => {
+  const root = await fixture();
+  const path = join(root, '.nna-version-bump.lock');
+  const staleIdentity = (live) => ({ live: () => live });
+  try {
+    await writeFile(path, '999999\n', 'utf8');
+    const result = await bumpVersion(root, { date: '20261231', iteration: 2 }, { processIdentity: staleIdentity(false) });
+    assert.equal(result.version, '20261231-2');
+    const evidence = (await readdir(root)).filter((name) => name.startsWith('.nna-version-bump.lock.stale.'));
+    assert.equal(evidence.length, 1, 'the abandoned lock is preserved as evidence');
+    assert.equal((await readFile(join(root, evidence[0]), 'utf8')).trim(), '999999');
+
+    await writeFile(path, '1\n', 'utf8');
+    await assert.rejects(bumpVersion(root, { date: '20261231', iteration: 3 }, { processIdentity: staleIdentity(true) }),
+      /already active/u);
+
+    await writeFile(path, 'not-a-pid\n', 'utf8');
+    await assert.rejects(bumpVersion(root, { date: '20261231', iteration: 3 }, { processIdentity: staleIdentity(false) }),
+      /already active/u);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('an injected writer still verifies publication and refuses to overwrite an earlier artifact', async () => {
+  const values = new Map([['one', 'old-one'], ['two', 'old-two']]);
+  // The write itself truncates `one` and then fails, the classic partial-publication case.
+  await assert.rejects(writeSynchronized([
+    { path: 'one', before: 'old-one', after: 'new-one' },
+    { path: 'two', before: 'old-two', after: 'new-two' },
+  ], async (path, value) => {
+    values.set(path, value);
+    if (path === 'two') { values.set('one', 'third-party-edit'); throw new Error('simulated later write failure'); }
+  }, { read: async (path) => values.get(path) }), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.match(error.message, /one/u);
+    return true;
+  });
+  assert.equal(values.get('one'), 'third-party-edit');
+  assert.equal(values.get('two'), 'old-two');
+});
+
+test('an earlier artifact modified after its own write is detected and left alone', async () => {
+  const values = new Map([['one', 'old-one'], ['two', 'old-two']]);
+  // `one` publishes cleanly, a third party edits it, and only then does `two` fail.
+  await assert.rejects(writeSynchronized([
+    { path: 'one', before: 'old-one', after: 'new-one' },
+    { path: 'two', before: 'old-two', after: 'new-two' },
+  ], async (path, value) => {
+    if (path === 'two') throw new Error('simulated later write failure');
+    values.set(path, value);
+    if (path === 'one') values.set('one', 'third-party-edit');
+  }, { read: async (path) => values.get(path) }), /one/u);
+  assert.equal(values.get('one'), 'third-party-edit', 'the concurrent edit survives rollback');
+});
+
+test('a bump root that is not a directory is refused before any write', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'nna-bump-root-')), 'not-a-directory');
+  try {
+    await writeFile(file, '', 'utf8');
+    await assert.rejects(bumpVersion(file), /is not a directory/u);
+  } finally { await rm(file, { force: true }); }
 });

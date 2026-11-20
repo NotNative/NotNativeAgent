@@ -369,6 +369,8 @@ test('version bump synchronizes canonical, runtime, package, and SBOM versions',
       await copyFile(join(projectRoot, path), join(root, path));
     }
     await copyFile(join(projectRoot, 'src', 'product.js'), join(root, 'src', 'product.js'));
+    await mkdir(join(root, 'src', 'reliability'));
+    await copyFile(join(projectRoot, 'src', 'reliability', 'process-identity.js'), join(root, 'src', 'reliability', 'process-identity.js'));
     await copyFile(join(projectRoot, 'scripts', 'bump-version.js'), join(root, 'scripts', 'bump-version.js'));
     const result = spawnSync(process.execPath, [join(root, 'scripts', 'bump-version.js'), '--date', '20991231', '--iteration', '7'], {
       cwd: root, encoding: 'utf8',
