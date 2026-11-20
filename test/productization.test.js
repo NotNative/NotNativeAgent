@@ -814,6 +814,25 @@ test('resource soak retains both turn and teardown failures', async () => {
     && error.errors[0] === turnFailure && error.errors[1] === shutdownFailure);
 });
 
+test('resource soak rejects an invalid turn count instead of measuring zero turns', async () => {
+  for (const count of [undefined, null, Number.NaN, 0, -1, 2.5, '3']) {
+    let created = 0;
+    await assert.rejects(
+      runSoakTurns(count, () => { created += 1; return {}; }),
+      /resource soak requires a positive integer turn count/u,
+      `count ${String(count)} must be rejected`,
+    );
+    assert.equal(created, 0);
+  }
+  const calls = [];
+  await runSoakTurns(1, () => ({
+    async initialize() { calls.push('initialize'); },
+    async submit() { calls.push('submit'); return { outcome: 'completed' }; },
+    async shutdown() { calls.push('shutdown'); },
+  }));
+  assert.deepEqual(calls, ['initialize', 'submit', 'shutdown']);
+});
+
 test('release sealing excludes gitignored development artifacts', async () => {
   const source = await readFile(join(process.cwd(), 'scripts', 'release-gates.js'), 'utf8');
   assert.match(source, /'docs\/planning\/'/u);

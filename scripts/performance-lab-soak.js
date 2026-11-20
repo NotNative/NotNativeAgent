@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 export async function runSoakTurns(count, createEngine) {
+  // Invariant: a resource-soak measurement requires at least one turn, so an
+  // invalid count must fail rather than report before/after counts over zero turns.
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error(`resource soak requires a positive integer turn count, received ${String(count)}`);
+  }
   for (let index = 0; index < count; index += 1) {
     const engine = createEngine(index);
     let turnFailure;
