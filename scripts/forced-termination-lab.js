@@ -22,12 +22,13 @@ export async function runForcedTerminationLab(options = {}) {
   try {
     const discoveryRoot = join(root, 'discovery');
     await prepare(discoveryRoot);
-    await runChild(['--child', '--root', discoveryRoot, '--target-sequence', '0'], 'completed');
+    // A sequence journals never emit, so the discovery child replays the whole turn without freezing.
+    await runChild(['--child', '--root', discoveryRoot, '--target-sequence', '0'], 'completed', options);
     const discovery = await recoverJournal(journalPath(discoveryRoot));
     const limit = options.maxBoundaries ?? discovery.records.length;
     const boundaries = discovery.records.slice(0, limit).map((item) => ({ sequence: item.sequence, type: item.type }));
     const cases = [];
-    for (const boundary of boundaries) cases.push(await forceAt(root, boundary));
+    for (const boundary of boundaries) cases.push(await forceAt(root, boundary, options));
     return Object.freeze({
       schema_version: 1, product_version: VERSION, measured_at: new Date().toISOString(),
       evidence_kind: 'forced_termination_session_journal', platform: process.platform,
@@ -155,6 +156,9 @@ function config(root) {
 }
 
 async function prepare(root) {
+  // Why: a reused case root must not inherit a previous run's journal or target, or the
+  // discovery sequence line-up and the before/after digest can pass without any work done.
+  await rm(root, { recursive: true, force: true });
   await mkdir(root, { recursive: true });
   await writeFile(join(root, 'target.txt'), 'before', 'utf8');
 }
@@ -239,13 +243,25 @@ function cleanupFailure(error, cleanupError) {
   return failure;
 }
 
-function coded(code) { return Object.assign(new Error(code), { code }); }
-function argument(name) { const index = process.argv.indexOf(name); return index < 0 ? null : process.argv[index + 1]; }
+function coded(code, message = code) { return Object.assign(new Error(message), { code }); }
+function argument(name) { const index = process.argv.indexOf(name); return index < 0 || index + 1 >= process.argv.length ? null : process.argv[index + 1]; }
 
 async function main() {
+  const child = process.argv.includes('--child');
+  const resume = process.argv.includes('--resume');
   const root = argument('--root');
-  if (process.argv.includes('--child')) return childRun(resolve(root), Number(argument('--target-sequence')));
-  if (process.argv.includes('--resume')) return resumeRun(resolve(root));
+  if (root === null || root.startsWith('--')) throw coded('forced_termination_argument_invalid', 'missing or malformed --root');
+  if (child) {
+    const target = argument('--target-sequence');
+    const targetSequence = Number(target);
+    // Why: a NaN target silently never matches a journal record, so the child runs to
+    // completion and the parent reports a misleading child-exit failure instead.
+    if (target === null || !Number.isInteger(targetSequence) || targetSequence < 0) {
+      throw coded('forced_termination_argument_invalid', 'missing or malformed --target-sequence');
+    }
+    return childRun(resolve(root), targetSequence);
+  }
+  if (resume) return resumeRun(resolve(root));
   const report = await runForcedTerminationLab();
   const output = argument('--output'); const encoded = `${JSON.stringify(report, null, 2)}\n`;
   if (output) await writeFile(resolve(output), encoded, { encoding: 'utf8', mode: 0o600 });
@@ -254,5 +270,8 @@ async function main() {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  main().catch((error) => { process.stderr.write(`${error?.code ?? 'forced_termination_lab_failed'}\n`); process.exitCode = 1; });
+  main().catch((error) => {
+    process.stderr.write(`${error?.code ?? 'forced_termination_lab_failed'} ${error?.message ?? ''}\n`);
+    process.exitCode = 1;
+  });
 }
