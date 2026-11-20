@@ -55,6 +55,20 @@ test('benchmark uses its own entry point and actually exercises record eviction'
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('benchmark reports an unretained session rather than a null dereference', async () => {
+  const root = await fixture('benchmark.js', await source('benchmark.js'));
+  try {
+    await mkdir(join(root, 'src', 'experience'));
+    await writeFile(join(root, 'src', 'cli.js'), '');
+    // A projection whose `active()` returns null is legal per its contract.
+    await writeFile(join(root, 'src', 'experience', 'projection.js'), 'export class TuiProjection { addSession() {} apply() {} active() { return null; } }');
+    const result = spawnSync(process.execPath, [join(root, 'scripts', 'benchmark.js')], { cwd: tmpdir(), encoding: 'utf8', timeout: 30000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /did not exercise capacity \(retained 0 of 512\)/u);
+    assert.doesNotMatch(result.stderr, /reading 'records'/u);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('build subprocess failures expose spawn error and signal rather than null diagnostics', async () => {
   for (const script of ['benchmark.js', 'quality-gates.js']) {
     for (const failure of [{ error: { code: 'EACCES', message: 'denied fixture' } }, { signal: 'SIGTERM' }]) {
