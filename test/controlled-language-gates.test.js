@@ -93,14 +93,43 @@ test('regex statements after control conditions and blocks do not hide later ide
     'elseMarker.if(value) / expose; // a property named if is a call, not a condition',
     'const ratio = (left + right) / expose;',
     'const object = {}; const objectRatio = object / expose;',
+    'const property = elseMarker.expose; // a property named expose is not a reference',
   ].join('\n');
-  assert.equal(scanJavaScriptIdentifiers(source).filter((value) => value === 'expose').length, 11);
+  // Ten references in all; the property access on the last line is not one of them.
+  assert.equal(scanJavaScriptIdentifiers(source).filter((value) => value === 'expose').length, 10);
 });
 
 test('line terminators end comments and unterminated block comments fail visibly', () => {
   assert.equal(scanJavaScriptIdentifiers('// ignored\r expose(value);').filter((value) => value === 'expose').length, 1);
   assert.equal(scanJavaScriptIdentifiers('// ignored\u2028 expose(value);').filter((value) => value === 'expose').length, 1);
   assert.throws(() => scanJavaScriptIdentifiers('expose(value); /* unfinished'), /unterminated JavaScript block comment/u);
+});
+
+test('a property named like a deprecated identifier is not counted as the identifier', () => {
+  const source = [
+    'obj.expose(value);',
+    'obj?.expose(value);',
+    'obj.expose[key];',
+    'const shape = { expose: 1 };',
+    'class Holder { expose() {} }',
+    'expose(value);',
+  ].join('\n');
+  assert.equal(scanJavaScriptIdentifiers(source).filter((value) => value === 'expose').length, 1);
+});
+
+test('a member access after a numeric literal is still a property, not a reference', () => {
+  for (const source of ['2..expose();', '1.5.expose();', '1e5.expose();', '0xFF.expose();', '1_000.expose();']) {
+    assert.equal(scanJavaScriptIdentifiers(source).filter((value) => value === 'expose').length, 0, source);
+  }
+  // A fraction and an exponent are consumed whole, so no stray identifier is invented.
+  assert.deepEqual(scanJavaScriptIdentifiers('const value = 1.5e-3;'), ['const', 'value']);
+  assert.deepEqual(scanJavaScriptIdentifiers('const hex = 0xFFn;'), ['const', 'hex']);
+});
+
+test('a destructuring target counts, while an object key and a property do not', () => {
+  // Compatibility: `{ expose }` on the left of `=` names a binding; `{ expose: 1 }` names a property.
+  assert.equal(scanJavaScriptIdentifiers('const { expose } = source;').filter((value) => value === 'expose').length, 1);
+  assert.equal(scanJavaScriptIdentifiers('const { expose: renamed } = source;').filter((value) => value === 'expose').length, 0);
 });
 
 test('deprecated identifier counts ratchet in both directions', () => {

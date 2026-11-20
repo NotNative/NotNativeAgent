@@ -33,8 +33,36 @@ export function validateTerminologyContract(contract) {
   return Object.freeze(errors);
 }
 
+export function endNumericLiteral(source, start) {
+  let index = start;
+  let fraction = false;
+  while (true) {
+    if (/^[0-9]$/u.test(source[index] ?? '')) { index += 1; continue; }
+    if (source[index] === '_' && /^[0-9]$/u.test(source[index + 1] ?? '')) { index += 1; continue; }
+    const part = source[index];
+    if (part === '.' && !fraction && /^[0-9]$/u.test(source[index + 1] ?? '')) { fraction = true; index += 1; continue; }
+    if (part === 'e' || part === 'E') {
+      const signed = source[index + 1] === '+' || source[index + 1] === '-';
+      if (!/^[0-9]$/u.test(source[index + (signed ? 2 : 1)] ?? '')) break;
+      index += signed ? 2 : 1;
+      while (/^[0-9]$/u.test(source[index] ?? '')) index += 1;
+      break;
+    }
+    if (!fraction && part === 'n') index += 1;
+    break;
+  }
+  return index;
+}
+
 export function scanJavaScriptIdentifiers(source) {
   const identifiers = [];
+  // Compatibility: `previousToken` records the `.`/`?.` that precede a member name so the
+  // deprecated-identifier audit counts declarations and references, not property names.
+  let previousToken = null;
+  const keyPositions = [];
+  const tentativeKeys = [];
+  let pendingObjectClose = false;
+  let awaitClassBody = false;
   const templateExpressions = [];
   const parentheses = []; const braces = [];
   let mode = 'code'; let index = 0; let canEndExpression = false;
@@ -72,12 +100,16 @@ export function scanJavaScriptIdentifiers(source) {
     if (character === '/' && next === '/') { mode = 'line-comment'; index += 2; continue; }
     if (character === '/' && next === '*') { mode = 'block-comment'; index += 2; continue; }
     if (character === '/' && !canEndExpression) {
-      index = endRegexLiteral(source, index); canEndExpression = true; statementStart = false; continue;
+      index = endRegexLiteral(source, index); canEndExpression = true; statementStart = false;
+      previousToken = 'regex'; continue;
     }
-    if (character === '/') { canEndExpression = false; statementStart = false; index += next === '=' ? 2 : 1; continue; }
-    if (character === "'") { mode = 'single'; index += 1; continue; }
-    if (character === '"') { mode = 'double'; index += 1; continue; }
-    if (character === '`') { mode = 'template'; index += 1; continue; }
+    if (character === '/') {
+      canEndExpression = false; statementStart = false; index += next === '=' ? 2 : 1;
+      previousToken = 'punctuation'; continue;
+    }
+    if (character === "'") { mode = 'single'; previousToken = 'string'; index += 1; continue; }
+    if (character === '"') { mode = 'double'; previousToken = 'string'; index += 1; continue; }
+    if (character === '`') { mode = 'template'; previousToken = 'template'; index += 1; continue; }
     if (templateExpressions.length > 0 && character === '{') templateExpressions[templateExpressions.length - 1] += 1;
     if (templateExpressions.length > 0 && character === '}') {
       const last = templateExpressions.length - 1;
@@ -89,9 +121,21 @@ export function scanJavaScriptIdentifiers(source) {
       let end = index + 1;
       while (identifierPart(source[end])) end += 1;
       const identifier = source.slice(index, end);
-      identifiers.push(identifier);
+      const isMemberAccess = previousToken === '.' || previousToken === '?.';
+      const isKey = keyPositions.length > 0 && keyPositions[keyPositions.length - 1] === 'key';
+      if (isMemberAccess) {
+        // A property access is never a reference to a binding.
+      } else if (isKey) {
+        // A key is a property name unless the brace is later shown to be a destructuring target
+        // whose shorthand (`{ expose }`) names a binding rather than a renamed property.
+        const renamed = /^\s*:/u.test(source.slice(end, end + 32));
+        tentativeKeys.push({ identifier, braceDepth: braces.length, shorthand: !renamed });
+      } else identifiers.push(identifier);
+      if (isKey) keyPositions[keyPositions.length - 1] = 'value';
+      previousToken = identifier === 'class' ? 'class-keyword' : 'identifier';
+      if (identifier === 'class' && !previousDot) awaitClassBody = true;
       const declarationKeyword = identifier === 'function' || identifier === 'class';
-      if (declarationKeyword && (statementStart || asyncDeclarationPrefix || exportDeclarationPrefix) && !previousDot) {
+      if (declarationKeyword && !previousDot && (statementStart || asyncDeclarationPrefix || exportDeclarationPrefix)) {
         declarationBlockDepth = parentheses.length;
       }
       asyncDeclarationPrefix = identifier === 'async' && (statementStart || exportDeclarationPrefix) && !previousDot;
@@ -104,11 +148,13 @@ export function scanJavaScriptIdentifiers(source) {
       index = end; continue;
     }
     if (/[0-9]/u.test(character)) {
-      let end = index + 1;
-      while (/[A-Za-z0-9_.]/u.test(source[end] ?? '')) end += 1;
+      // Why: a member access written directly after a literal (`2..expose()`) belongs to the
+      // next token; swallowing it into the number would hide the member name from the audit.
+      const end = endNumericLiteral(source, index);
       canEndExpression = true; pendingControlCondition = false; pendingBlockPrefix = false;
       closedControlCondition = false; previousDot = false; statementStart = false;
       asyncDeclarationPrefix = false; exportDeclarationPrefix = false;
+      previousToken = 'number';
       index = end; continue;
     }
     if (character === '(') {
@@ -120,28 +166,70 @@ export function scanJavaScriptIdentifiers(source) {
       statementStart = closedControlCondition;
     } else if (character === '{') {
       const declarationBlock = declarationBlockDepth === parentheses.length;
-      braces.push(closedControlCondition || pendingBlockPrefix || statementStart || declarationBlock);
+      const classBody = awaitClassBody;
+      awaitClassBody = false;
+      // A brace that begins a statement is a block unless it opens a class body, which holds members.
+      const block = !classBody && (closedControlCondition || pendingBlockPrefix || statementStart || declarationBlock);
+      braces.push(block);
       if (declarationBlock) declarationBlockDepth = null;
+      keyPositions.push(block ? null : 'key');
       exportDeclarationPrefix = false;
       canEndExpression = false; closedControlCondition = false; statementStart = true;
     } else if (character === '}') {
       const closedBlock = braces.pop() === true;
+      keyPositions.pop();
+      const keys = tentativeKeys.filter((entry) => entry.braceDepth >= braces.length + 1);
+      // A brace with keys that closes without assignment is an object literal, not a destructuring target.
+      pendingObjectClose = keys.length > 0;
       canEndExpression = !closedBlock;
       closedControlCondition = false; statementStart = closedBlock;
+    } else if (character === ',') {
+      // A comma inside an object literal returns it to its key slot.
+      if (keyPositions.length > 0 && keyPositions[keyPositions.length - 1] !== null) {
+        keyPositions[keyPositions.length - 1] = 'key';
+      }
+      canEndExpression = false; closedControlCondition = false; statementStart = true;
     } else if (character === ']') { canEndExpression = true; closedControlCondition = false; statementStart = false; }
     else if (character === ';') { canEndExpression = false; closedControlCondition = false; statementStart = true; }
     else if (character === '+' && next === '+' || character === '-' && next === '-') {
       pendingControlCondition = false; pendingBlockPrefix = false;
       closedControlCondition = false; previousDot = false; statementStart = false;
       asyncDeclarationPrefix = false; exportDeclarationPrefix = false;
+      previousToken = 'punctuation';
       index += 2; continue;
-    } else if (!/\s/u.test(character) && character !== '.') {
+    } else if (character === '.' && next === '.' && source[index + 2] === '.') {
+      // Spread and rest are their own tokens, so the name that follows is a reference.
+      previousToken = 'punctuation'; index += 3; continue;
+    } else if (character === '?' && next === '.') {
+      previousToken = '?.'; index += 2; continue;
+    } else if (character === '?' && next === '[') {
+      // `obj?.[key]` indexes a property, so the bracket keeps the previous token.
+      index += 1; continue;
+    } else if (character === '=' && next !== '=' && next !== '>') {
+      previousToken = 'equals';
+      // Compatibility: `{ expose } = value` destructures bindings, so shorthand keys are references.
+      if (pendingObjectClose) {
+        pendingObjectClose = false;
+        for (const entry of tentativeKeys) if (entry.shorthand) identifiers.push(entry.identifier);
+        tentativeKeys.length = 0;
+      }
+      canEndExpression = false; closedControlCondition = false; statementStart = false;
+    } else if (character === '[') {
+      // `obj.expose[key]` indexes the property, but no identifier follows the bracket directly,
+      // so the bracket simply ends the member access.
+      canEndExpression = false; closedControlCondition = false; statementStart = false;
+    } else if (character === '.') {
+      previousToken = '.'; index += 1; continue;
+    } else if (!/\s/u.test(character)) {
       canEndExpression = false; closedControlCondition = false; statementStart = false;
     }
     if (!/\s/u.test(character)) {
       pendingControlCondition = false;
       pendingBlockPrefix = false;
+      // Why: a closing brace only destructures if `=` comes next; any other token ends that chance.
+      if (character !== '.' && character !== '?' && character !== '(' && character !== ')' && character !== '{' && character !== '}') pendingObjectClose = false;
       previousDot = character === '.';
+      if (previousToken !== '.' && previousToken !== '?.' && previousToken !== '...') previousToken = 'punctuation';
       if (character !== '(' && character !== ')' && character !== '{' && character !== '}') asyncDeclarationPrefix = false;
       if (character !== '(' && character !== ')' && character !== '{' && character !== '}') exportDeclarationPrefix = false;
     }
