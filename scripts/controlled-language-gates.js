@@ -34,21 +34,29 @@ export function validateTerminologyContract(contract) {
 }
 
 export function endNumericLiteral(source, start) {
-  let index = start;
+  // Why: a radix-prefixed literal is one token. Stopping at `x` handed `xFF` to the identifier
+  // scan, which invented a reference no source contains and desynchronised the member-access
+  // state that decides whether a name after a dot is a property.
+  const prefix = source.slice(start, start + 2);
+  const radix = /^0[xX]/u.test(prefix) ? /[0-9a-fA-F]/u
+    : /^0[bB]/u.test(prefix) ? /[01]/u
+      : /^0[oO]/u.test(prefix) ? /[0-7]/u : null;
+  let index = radix === null ? start : start + 2;
   let fraction = false;
   while (true) {
-    if (/^[0-9]$/u.test(source[index] ?? '')) { index += 1; continue; }
-    if (source[index] === '_' && /^[0-9]$/u.test(source[index + 1] ?? '')) { index += 1; continue; }
-    const part = source[index];
-    if (part === '.' && !fraction && /^[0-9]$/u.test(source[index + 1] ?? '')) { fraction = true; index += 1; continue; }
-    if (part === 'e' || part === 'E') {
+    const character = source[index] ?? '';
+    if (radix === null ? /^[0-9]$/u.test(character) : radix.test(character)) { index += 1; continue; }
+    if (character === '_' && (radix ?? /[0-9]/u).test(source[index + 1] ?? '')) { index += 1; continue; }
+    if (character === 'n' && !fraction) { index += 1; break; }
+    if (radix !== null) break;
+    if (character === '.' && !fraction && /^[0-9]$/u.test(source[index + 1] ?? '')) { fraction = true; index += 1; continue; }
+    if (character === 'e' || character === 'E') {
       const signed = source[index + 1] === '+' || source[index + 1] === '-';
       if (!/^[0-9]$/u.test(source[index + (signed ? 2 : 1)] ?? '')) break;
       index += signed ? 2 : 1;
       while (/^[0-9]$/u.test(source[index] ?? '')) index += 1;
       break;
     }
-    if (!fraction && part === 'n') index += 1;
     break;
   }
   return index;

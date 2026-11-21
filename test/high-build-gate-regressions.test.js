@@ -42,6 +42,25 @@ test('quality function scanner does not identify control statements as functions
   assert.equal(scanner(['function actual() {', ...Array(65).fill(''), '}'])[0].length, 67);
 });
 
+test('quality function scanner measures bodies the old heuristic silently exempted', async () => {
+  const text = await source('quality-gates.js');
+  const scanner = vm.runInNewContext(`${text.slice(text.indexOf('function functionSpans('))}\nfunctionSpans`);
+  const body = Array(61).fill('  value += 1;');
+  // A destructuring parameter used to drive depth to zero on the signature line.
+  // Array.from, not .map: the scanner returns an array from the vm realm, which strict
+  // deep-equality rejects on prototype identity alone.
+  const lengths = (lines) => Array.from(scanner(lines), (span) => span.length);
+  assert.deepEqual(lengths([`const handler = ({ id }) => {`, ...body, '});']), [63]);
+  assert.deepEqual(lengths(['render({ title, body }) {', ...body, '}']), [63]);
+  // A wrapped parameter list used to never match, so the body was never measured.
+  assert.deepEqual(lengths(['async function handle(', '  a,', '  b', ') {', ...body, '}']), [66]);
+  // Braces that live only in comments or template text must not move the span boundary.
+  assert.deepEqual(lengths(['// stray } brace', 'function quiet() {', '  return 1;', '}']), [3]);
+  assert.deepEqual(lengths(['function quoted() {', '  const text = `a { b {`;', '  return text;', '}']), [4]);
+  // A trailing call with an object argument is not a function body.
+  assert.equal(scanner(['record({', '  a: 1,', '});', 'function later() {', '  return 2;', '}']).length, 1);
+});
+
 test('benchmark uses its own entry point and actually exercises record eviction', async () => {
   const root = await fixture('benchmark.js', await source('benchmark.js'));
   try {

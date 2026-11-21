@@ -57,28 +57,36 @@ export async function buildReportedContext(
     throw new ContractError('context_too_large', 'context exceeds conservative token bound');
   }
   if (!options.probe && (engine.surface === INTERACTIVE_SURFACE || engine.emitContextStatus)) {
-    await engine.output({
-      version: '1.0', type: CONTEXT_STATUS_EVENT, session_id: engine.sessionId,
-      turn_id: active.turnId, bytes: active.contextBytes,
-      limit_bytes: limitBytes,
-      estimated_tokens: active.contextTokens,
-      limit_tokens: budget?.effectiveInputTokens ?? null,
-      compression_threshold_tokens: budget?.compressionThresholdTokens ?? null,
-      compression_level_2_threshold_tokens: budget?.compressionLevel2ThresholdTokens ?? null,
-      compression_level_3_threshold_tokens: budget?.compressionLevel3ThresholdTokens ?? null,
-      compaction_threshold_tokens: budget?.thresholdTokens ?? null,
-      compression_threshold: budget?.compressionThreshold ?? null,
-      compression_level_2_threshold: budget?.compressionLevel2Threshold ?? null,
-      compression_level_3_threshold: budget?.compressionLevel3Threshold ?? null,
-      compaction_threshold: budget?.compactionThreshold ?? null,
-      output_reserve_tokens: budget?.outputReserveTokens ?? null,
-      parallel_capacity: budget?.parallelCapacity ?? null,
-      raw_estimated_tokens: rawContextTokens,
-      pressure_tier: projection?.tier ?? 'none',
-      measurement: 'estimated', source: budget?.source ?? 'configured_bytes',
-    });
+    await emitContextStatusEvent(engine, active, { budget, limitBytes, projection, rawContextTokens });
   }
   return context;
+}
+
+// Why: the status event is a reporting projection of a measurement that buildReportedContext
+// already made. Keeping the payload assembly here leaves the report builder about the size
+// the gate asks for, and keeps the event surface in one place.
+async function emitContextStatusEvent(engine, active, measurement) {
+  const { budget, limitBytes, projection, rawContextTokens } = measurement;
+  await engine.output({
+    version: '1.0', type: CONTEXT_STATUS_EVENT, session_id: engine.sessionId,
+    turn_id: active.turnId, bytes: active.contextBytes,
+    limit_bytes: limitBytes,
+    estimated_tokens: active.contextTokens,
+    limit_tokens: budget?.effectiveInputTokens ?? null,
+    compression_threshold_tokens: budget?.compressionThresholdTokens ?? null,
+    compression_level_2_threshold_tokens: budget?.compressionLevel2ThresholdTokens ?? null,
+    compression_level_3_threshold_tokens: budget?.compressionLevel3ThresholdTokens ?? null,
+    compaction_threshold_tokens: budget?.thresholdTokens ?? null,
+    compression_threshold: budget?.compressionThreshold ?? null,
+    compression_level_2_threshold: budget?.compressionLevel2Threshold ?? null,
+    compression_level_3_threshold: budget?.compressionLevel3Threshold ?? null,
+    compaction_threshold: budget?.compactionThreshold ?? null,
+    output_reserve_tokens: budget?.outputReserveTokens ?? null,
+    parallel_capacity: budget?.parallelCapacity ?? null,
+    raw_estimated_tokens: rawContextTokens,
+    pressure_tier: projection?.tier ?? 'none',
+    measurement: 'estimated', source: budget?.source ?? 'configured_bytes',
+  });
 }
 
 export async function emitCurrentContextUsage(engine, active, stepId = active.stepId) {

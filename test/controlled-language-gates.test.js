@@ -124,6 +124,11 @@ test('a member access after a numeric literal is still a property, not a referen
   // A fraction and an exponent are consumed whole, so no stray identifier is invented.
   assert.deepEqual(scanJavaScriptIdentifiers('const value = 1.5e-3;'), ['const', 'value']);
   assert.deepEqual(scanJavaScriptIdentifiers('const hex = 0xFFn;'), ['const', 'hex']);
+  // A radix prefix belongs to the literal; reading it as a name invents a reference.
+  assert.deepEqual(scanJavaScriptIdentifiers('const bits = 0b1010n;'), ['const', 'bits']);
+  assert.deepEqual(scanJavaScriptIdentifiers('const octal = 0o17;'), ['const', 'octal']);
+  assert.deepEqual(scanJavaScriptIdentifiers('const separated = 0xFF_FF;'), ['const', 'separated']);
+  assert.equal(scanJavaScriptIdentifiers('0xFFn.expose();').filter((value) => value === 'expose').length, 0);
 });
 
 test('a destructuring target counts, while an object key and a property do not', () => {
