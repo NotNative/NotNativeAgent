@@ -6,18 +6,24 @@ import { manifestFromConfig } from './provider/route-configuration.js';
 // These bounds comfortably exceed the supported manifest while containing hostile programmatic input.
 const MAX_PROVENANCE_PATHS = 4_096;
 const MAX_PROVENANCE_DEPTH = 16;
+const MAX_CONFIGURATION_SOURCES = 8;
+const LEGACY_PROVIDER_PREFIX = 'providers.0.';
 const RESERVED_CONFIGURATION_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 export function resolveConfiguration(sources, options = {}) {
-  if (!Array.isArray(sources) || sources.length === 0 || sources.length > 8) {
-    throw new ContractError('configuration_sources_invalid', 'configuration requires one to eight ordered sources');
+  if (!Array.isArray(sources) || sources.length === 0 || sources.length > MAX_CONFIGURATION_SOURCES) {
+    throw new ContractError('configuration_sources_invalid', `configuration requires one to ${MAX_CONFIGURATION_SOURCES} ordered sources`);
   }
   let merged = Object.create(null);
   const winners = Object.create(null);
   for (const source of sources) {
-    if (!source || typeof source.name !== 'string' || !isRecord(source.manifest)) {
+    // Why: the name must be non-empty — winningSource() treats a falsy source name as
+    // "no winner", so an empty name would silently downgrade provenance attribution.
+    if (!source || typeof source.name !== 'string' || source.name.length === 0 || !isRecord(source.manifest)) {
       throw new ContractError('configuration_source_invalid', 'configuration source is invalid');
     }
+    // Why: a bounds/cycle assertion, not data flow — merge walks the same graph again
+    // and both passes must fail closed before any source is trusted.
     leafPaths(source.manifest);
     merged = merge(merged, source.manifest, '', source.name, winners);
     recordRouteSelectionWinners(source.manifest, source.name, winners);
@@ -50,8 +56,10 @@ function attributeSecurityRejection(error, winners, audit) {
   if (!['review_floor_violation', 'unknown_security_key'].includes(error?.code)) return;
   const key = error.configurationKey ?? 'unknown';
   const source = winners[key] ?? 'unknown';
-  error.configurationSource = source;
   try {
+    // Why: guarded with the audit — a frozen error object must not turn the attribution
+    // into a TypeError that replaces the rejection the caller needs to classify.
+    error.configurationSource = source;
     audit?.({
       type: 'configuration_security_rejected', outcome: 'failed', code: error.code,
       reason_code: error.code, configuration_key: key, configuration_source: source,
@@ -64,7 +72,7 @@ function attributeSecurityRejection(error, winners, audit) {
 function merge(base, incoming, prefix, source, winners, ancestors = new Set()) {
   if (ancestors.has(incoming)) throw new ContractError('configuration_cycle', 'configuration sources must not contain cycles');
   ancestors.add(incoming);
-  const result = Object.assign(Object.create(null), isRecord(base) ? base : null);
+  const result = Object.assign(Object.create(null), base);
   for (const [key, value] of Object.entries(incoming)) {
     if (RESERVED_CONFIGURATION_KEYS.has(key)) {
       throw new ContractError('configuration_source_invalid', 'configuration source contains a reserved key');
@@ -75,7 +83,12 @@ function merge(base, incoming, prefix, source, winners, ancestors = new Set()) {
       result[key] = merge(isRecord(result[key]) ? result[key] : Object.create(null), value, path, source, winners, ancestors);
     }
     else {
-      result[key] = structuredClone(value);
+      // Why: the historical loader deep-copied whatever leaf it was given, and product
+      // flows rely on that acceptance; the copy stays, but a non-copyable leaf (a
+      // function, a private-field instance) now fails inside the ContractError contract
+      // instead of escaping as a raw DataCloneError the caller cannot classify.
+      try { result[key] = structuredClone(value); }
+      catch { throw new ContractError('configuration_source_invalid', 'configuration source contains a value that cannot be copied'); }
       winners[path] = source;
     }
   }
@@ -93,41 +106,54 @@ function effectiveProvenance(manifest, winners) {
   const result = Object.create(null);
   for (const path of leafPaths(manifest)) {
     result[path] = winningSource(path, winners) ?? 'compiled_default';
-    if (path.startsWith('providers.0.') && !Object.hasOwn(winners, 'providers')) {
-      const alias = `provider.${path.slice('providers.0.'.length)}`;
-      if (Object.hasOwn(winners, alias)) result[alias] = winners[alias];
+    const alias = legacyAlias(path);
+    if (alias && !Object.hasOwn(winners, 'providers')) {
+      // Why: the same ancestor-aware resolver as every other path — a winner recorded
+      // at provider (or provider.limits) still owns this leaf's alias attribution.
+      const source = winningSource(alias, winners);
+      if (source) result[alias] = source;
     }
   }
   return Object.freeze({ ...result });
 }
 
+function legacyAlias(path) {
+  return path.startsWith(LEGACY_PROVIDER_PREFIX)
+    ? `provider.${path.slice(LEGACY_PROVIDER_PREFIX.length)}` : null;
+}
+
+// Why: recursive with one shared ancestor set — the stack walk copied the ancestor set
+// for every visited node, O(nodes × depth) set allocations for each provenance pass.
 function leafPaths(value) {
   const paths = [];
   let nodes = 0;
-  const pending = [{ value, path: '', depth: 0, ancestors: new Set() }];
-  while (pending.length > 0 && paths.length < MAX_PROVENANCE_PATHS) {
-    const item = pending.pop();
+  const ancestors = new Set();
+  const walk = (item, path, depth) => {
     nodes += 1;
-    if (nodes > MAX_PROVENANCE_PATHS) throw new ContractError('configuration_size', 'configuration structure exceeds provenance bound');
-    if (item.depth > MAX_PROVENANCE_DEPTH) throw new ContractError('configuration_depth', 'effective configuration exceeds provenance depth');
-    if (item.value && typeof item.value === 'object' && item.ancestors.has(item.value)) {
-      throw new ContractError('configuration_cycle', 'effective configuration must not contain cycles');
+    if (nodes > MAX_PROVENANCE_PATHS || paths.length >= MAX_PROVENANCE_PATHS) {
+      throw new ContractError('configuration_size', 'configuration structure exceeds provenance bound');
     }
-    const ancestors = new Set(item.ancestors);
-    if (item.value && typeof item.value === 'object') ancestors.add(item.value);
-    if (isRecord(item.value)) {
-      for (const [key, child] of Object.entries(item.value)) pending.push({ value: child, path: joinPath(item.path, key), depth: item.depth + 1, ancestors });
-    } else if (Array.isArray(item.value)) {
-      item.value.forEach((child, index) => pending.push({ value: child, path: joinPath(item.path, index), depth: item.depth + 1, ancestors }));
-    } else paths.push(item.path);
-  }
-  if (pending.length > 0) throw new ContractError('configuration_size', 'effective configuration exceeds provenance bound');
+    if (depth > MAX_PROVENANCE_DEPTH) throw new ContractError('configuration_depth', 'effective configuration exceeds provenance depth');
+    if (item && typeof item === 'object') {
+      if (ancestors.has(item)) throw new ContractError('configuration_cycle', 'effective configuration must not contain cycles');
+      ancestors.add(item);
+      if (isRecord(item)) {
+        for (const [key, child] of Object.entries(item)) walk(child, joinPath(path, key), depth + 1);
+      } else if (Array.isArray(item)) {
+        item.forEach((child, index) => walk(child, joinPath(path, index), depth + 1));
+      }
+      ancestors.delete(item);
+      return;
+    }
+    paths.push(path);
+  };
+  walk(value, '', 0);
   return paths;
 }
 
 function winningSource(path, winners) {
-  const aliases = path.startsWith('providers.0.') && !Object.hasOwn(winners, 'providers')
-    ? [`provider.${path.slice('providers.0.'.length)}`, path] : [path];
+  const alias = legacyAlias(path);
+  const aliases = alias && !Object.hasOwn(winners, 'providers') ? [alias, path] : [path];
   for (const candidate of aliases) {
     const parts = candidate.split('.');
     while (parts.length > 0) {

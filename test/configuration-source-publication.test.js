@@ -153,3 +153,20 @@ test('compatibility backup refuses a hardlink without overwriting its external t
   assert.equal(await readFile(sentinel, 'utf8'), 'keep exact sentinel');
   assert.equal(await readFile(workspace.path, 'utf8'), original);
 });
+
+test('source validation refuses empty names and non-copyable leaves inside the contract', () => {
+  const provider = { endpoint: 'http://127.0.0.1:9/v1', model: 'base', trust_zone: 'loopback' };
+  assert.throws(() => resolveConfiguration([{ name: '', manifest: { provider } }]),
+    { code: 'configuration_source_invalid' });
+  // A leaf structuredClone cannot copy fails as a ContractError, not a DataCloneError.
+  assert.throws(() => resolveConfiguration([{ name: 'user', manifest: { provider, note: () => 'x' } }]),
+    { code: 'configuration_source_invalid' });
+});
+
+test('legacy alias provenance keeps working through the shared resolver', () => {
+  const provider = { endpoint: 'http://127.0.0.1:9/v1', model: 'base', trust_zone: 'loopback' };
+  const resolved = resolveConfiguration([{ name: 'user', manifest: { provider } }, { name: 'project', manifest: {} }]);
+  // The alias attribution flows through the same winningSource walk as every path.
+  assert.equal(resolved.provenance['providers.0.endpoint'], 'user');
+  assert.equal(resolved.provenance['provider.endpoint'], 'user');
+});

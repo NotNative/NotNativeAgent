@@ -19,7 +19,7 @@ export const MANIFEST_KEYS = Object.freeze([
 // are word-boundary aligned so 'preview_max_bytes' or 'interview_mode' stay ordinary
 // warnings while review-, permission-, secret-, credential- and token-flavoured names
 // fail closed everywhere.
-export const SECURITY_KEY_TOKENS = /(?:^|_)(?:review|permission|ledger|revalid|approv|security|sandbox|secret|credential|token)[a-z]*(?:_|$)/iu;
+export const SECURITY_KEY_TOKENS = /(?:^|_)(?:review|permission|ledger|revalid|approv|security|sandbox|secret|credential|token|redact)[a-z]*(?:_|$)/iu;
 
 export const CONFIGURATION_KEYS = Object.freeze({
   manifest: MANIFEST_KEYS,
