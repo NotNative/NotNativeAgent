@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
+import { graphFreshness, isMainModule, renderDocument } from '../scripts/repository-graph.js';
 
 const source = (name) => readFile(new URL(`../scripts/${name}`, import.meta.url), 'utf8');
 
@@ -376,4 +377,111 @@ test('a malformed or duplicated manifest line names itself instead of vanishing'
   await verify();
   assert.match(errors.join(' '), /malformed: this line is not a hash entry/u);
   assert.match(errors.join(' '), /lists the same file twice: src\/a\.js/u);
+});
+
+test('graph freshness survives a CRLF checkout and still refuses content drift', () => {
+  const json = '{"a":1}\n';
+  const document = '# Repository graph';
+  assert.equal(graphFreshness(null, null, json, document), 'bootstrap');
+  // A checkout whose local copy was rewritten with CRLF holds identical content.
+  assert.equal(graphFreshness(json.replaceAll('\n', '\r\n'), `${document}\r\n`, json, `${document}\n`), 'current');
+  assert.equal(graphFreshness(json, document, json, '# Changed'), 'stale');
+  // A partial pair is never silently bootstrapped.
+  assert.equal(graphFreshness(json, null, json, document), 'stale');
+});
+
+test('the graph document refuses edges to undeclared components and states local-only artifacts', () => {
+  const base = {
+    components: [{ id: 'a', label: 'A', module_count: 1 }],
+    entrypoints: [],
+    source_digest: 'sha256:test',
+  };
+  assert.throws(
+    () => renderDocument({ ...base, component_edges: [{ from: 'a', to: 'ghost', import_count: 1, module_count: 1 }] }),
+    /unknown component: a -> ghost/u,
+  );
+  const document = renderDocument({ ...base, component_edges: [] });
+  assert.match(document, /local-only/u);
+  assert.doesNotMatch(document, /committed graph/u);
+});
+
+const graphCompareText = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+
+test('the graph scan refuses a symlinked source instead of dropping it', async () => {
+  const text = await source('repository-graph.js');
+  const collectJavaScript = vm.runInNewContext(`${text.slice(text.indexOf('async function collectJavaScript('), text.indexOf('function resolveImports('))}\ncollectJavaScript`, {
+    readdir: async () => [{ name: 'linked.js', isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true }],
+    join: posix.join, portable: (value) => value, compareText: graphCompareText,
+    SKIPPED_DIRECTORIES: new Set(['node_modules']), MAX_SOURCE_FILES: 10,
+  });
+  await assert.rejects(collectJavaScript('/root/src'), /source entry is a symlink: .*linked\.js/u);
+});
+
+test('the graph scan orders by code point and skips vendored directories', async () => {
+  const text = await source('repository-graph.js');
+  const collectJavaScript = vm.runInNewContext(`${text.slice(text.indexOf('async function collectJavaScript('), text.indexOf('function resolveImports('))}\ncollectJavaScript`, {
+    readdir: async (directory) => {
+      if (directory === '/root/src') return [
+        { name: 'ab.js', isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false },
+        { name: 'a-b.js', isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false },
+        { name: 'node_modules', isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false },
+      ];
+      throw new Error(`vendored tree was walked: ${directory}`);
+    },
+    join: posix.join, portable: (value) => value, compareText: graphCompareText,
+    SKIPPED_DIRECTORIES: new Set(['node_modules']), MAX_SOURCE_FILES: 10,
+  });
+  // Code-point order puts the hyphen before 'b'; ICU collation would put 'ab.js' first.
+  assert.deepEqual(Array.from(await collectJavaScript('/root/src')), ['/root/src/a-b.js', '/root/src/ab.js']);
+});
+
+test('imports inside comments and regex literals cannot become graph edges', async () => {
+  const text = await source('repository-graph.js');
+  const maskComments = vm.runInNewContext(`${text.slice(text.indexOf('function maskComments('), text.indexOf('function classifyModule('))}\nmaskComments`, {}) ;
+  const resolveImports = vm.runInNewContext(`${text.slice(text.indexOf('function resolveImports('), text.indexOf('function aggregateEdges('))}\nresolveImports`, { maskComments, posix });
+  const known = new Set(['src/real.js', 'src/commented.js', 'src/dynamic.js', 'src/noted.js']);
+  const sourceText = [
+    "import './real.js';",
+    "/*\nimport './commented.js';\n*/",
+    "// documented form: import('./noted.js')",
+    "export { x } from './real.js';",
+    "const url = 'not/a//comment'; const load = () => import('./dynamic.js');",
+    'const pattern = /x/u;',
+  ].join('\n');
+  const external = new Set();
+  assert.deepEqual(Array.from(resolveImports(sourceText, 'src/module.js', known, external)), ['src/dynamic.js', 'src/real.js']);
+  assert.deepEqual(Array.from(external), []);
+  // Masking keeps real code intact: an uncommented dynamic import still resolves.
+  assert.match(maskComments(sourceText), /import\('\.\/dynamic\.js'\)/u);
+});
+
+test('module classification refuses paths outside the scanned src tree', async () => {
+  const text = await source('repository-graph.js');
+  const classifyModule = vm.runInNewContext(`${text.slice(text.indexOf('function classifyModule('), text.indexOf('function compareText('))}\nclassifyModule`, {
+    classify: (path) => `classified:${path}`,
+  });
+  assert.equal(classifyModule('src/engine/foo.js'), 'classified:engine/foo.js');
+  assert.throws(() => classifyModule('scripts/elsewhere.js'), /outside the scanned src\/ tree/u);
+});
+
+test('graph artifacts are written beside the target and renamed into place', async () => {
+  const text = await source('repository-graph.js');
+  const writes = [];
+  const renames = [];
+  const writeAtomic = vm.runInNewContext(`${text.slice(text.indexOf('async function writeAtomic('), text.indexOf('export function isMainModule('))}\nwriteAtomic`, {
+    writeFile: async (path, contents) => writes.push([path, contents]),
+    rename: async (from, to) => renames.push([from, to]),
+    process: { pid: 4242 },
+  });
+  await writeAtomic('/root/repository-graph.json', '{"x":1}');
+  assert.deepEqual(Array.from(writes), [['/root/repository-graph.json.4242.tmp', '{"x":1}']]);
+  assert.deepEqual(Array.from(renames), [['/root/repository-graph.json.4242.tmp', '/root/repository-graph.json']]);
+});
+
+test('the graph entry point matches only the real file behind any alias', () => {
+  const self = new URL('../scripts/repository-graph.js', import.meta.url);
+  assert.equal(isMainModule(fileURLToPath(self), self.href), true);
+  assert.equal(isMainModule(fileURLToPath(import.meta.url), self.href), false);
+  assert.equal(isMainModule(undefined, self.href), false);
+  assert.equal(isMainModule('Z:/definitely/missing-graph-entry.js', self.href), false);
 });
