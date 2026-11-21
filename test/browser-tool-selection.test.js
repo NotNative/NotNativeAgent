@@ -30,7 +30,7 @@ test('with no pane, the managed browser is installed — the TUI case', () => {
   assert.deepEqual(chosen.installed, ['web_browse']);
 });
 
-test('a integration host drives its own browser and gets no Playwright', () => {
+test('an integration host drives its own browser and gets no Playwright', () => {
   const chosen = choose({ surface: 'desktop', integrationCallback, playwright });
   assert.equal(chosen.kind, 'desktop');
   assert.deepEqual(chosen.installed, ['desktop_browser']);
@@ -49,11 +49,21 @@ test('no surface and no browser capability installs nothing', () => {
   assert.deepEqual(chosen.installed, []);
 });
 
+test('a desktop surface with no reachable callback gets no headless fallback', () => {
+  // Invariant: a desktop surface is reachable only through its integration callback.
+  // The guard lives in the selector, not in the caller, so no call site can hand a
+  // desktop surface a managed browser it was never given.
+  const chosen = choose({ surface: 'desktop', playwright });
+  assert.equal(chosen.kind, null);
+  assert.deepEqual(chosen.installed, []);
+});
+
 test('exactly one browser tool is ever installed', () => {
   const surfaces = [
     { surface: 'playwright', hostedTransport: transport, playwright, integrationCallback },
     { surface: 'playwright', playwright, integrationCallback },
     { surface: 'desktop', integrationCallback, playwright },
+    { surface: 'desktop', playwright },
     { surface: 'playwright', hosted: true, playwright },
     { surface: 'desktop' },
     { surface: 'none', hostedTransport: transport, playwright },
