@@ -14,6 +14,7 @@ import { discoverLocalProvider, loadStartupManifest } from '../src/onboarding.js
 import { runUninstallCommand } from '../src/uninstall-cli.js';
 import { loadWebSearchConfig } from '../src/web-search-config.js';
 import { manifestTarget } from '../src/persistence/manifest-files.js';
+import { benchmarkInitialization, percentile } from '../scripts/performance-lab.js';
 import { runSoakTurns } from '../scripts/performance-lab-soak.js';
 
 const projectRoot = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/(?:[A-Za-z]:)/u, (value) => value.slice(1))), '..');
@@ -780,8 +781,26 @@ test('AC-PERF-01/AC-PERF-02/AC-PERF-05/AC-PERF-06 performance lab emits every re
   assert.equal(report.stream_projection.events, 2_000);
   assert.equal(report.stream_projection.retained_records, 512);
   assert.equal(report.observer_queue.events, 256);
+  assert.ok(report.observer_queue.dispatch_ms.p95 >= 0);
+  assert.equal(report.observer_queue.scheduled + report.observer_queue.dropped, 256);
   assert.ok(report.detector_and_context.visible_tool_schema_bytes > 0);
   assert.equal(report.resource_soak.turns, 5);
+});
+
+test('performance lab shuts an engine down even when initialization fails', async () => {
+  const calls = [];
+  await assert.rejects(benchmarkInitialization('.', 2, (workspace, sessionId) => ({
+    async initialize() { calls.push(`initialize-${sessionId}`); throw new Error(`initialization failed for ${sessionId}`); },
+    async shutdown(request) { calls.push(`shutdown-${request.request_id}`); },
+  })), /initialization failed for init-0/u);
+  // The run stops at the first failure, but that engine's teardown still happened.
+  assert.deepEqual(calls, ['initialize-init-0', 'shutdown-stop-0']);
+});
+
+test('performance lab reports a null percentile instead of a silently missing metric', () => {
+  assert.equal(percentile([], 0.5), null);
+  assert.equal(percentile([1, 2, 3], 0), 1);
+  assert.equal(percentile([1, 2, 3], 0.99), 3);
 });
 
 test('resource soak rejects failed teardown instead of reporting a completed measurement', async () => {

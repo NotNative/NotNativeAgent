@@ -2,10 +2,9 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveManifest } from '../src/config.js';
 import { SessionEngine } from '../src/engine.js';
 import { EventHub } from '../src/events.js';
@@ -25,14 +24,24 @@ const FIXTURE_ENDPOINT = 'http://127.0.0.1:9/v1'; // Deliberately unreachable, t
 const FIXTURE_MODEL = 'fixture';
 const CLI_PATH = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const PROJECTION_CAPACITY = 512;
+// Why: these four values describe one queueing scenario and only mean something together.
+// The simulated observer stays slower than the dispatch loop, so the bounded background
+// queue saturates; keeping them adjacent prevents a lone edit from voiding that premise.
+const OBSERVER_LATENCY_MS = 2;
+const OBSERVER_TIMEOUT_MS = 1_000;
+const OBSERVER_MAX_OUTPUT_BYTES = 1_024;
+const OBSERVER_QUEUE_CAPACITY = 64;
+const OBSERVER_MAX_CONCURRENT = OBSERVER_QUEUE_CAPACITY;
 
-await main().catch((error) => {
-  process.stderr.write(`performance lab failed: ${error?.message ?? 'unknown error'}\n`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  await main().catch((error) => {
+    process.stderr.write(`performance lab failed: ${error?.message ?? 'unknown error'}\n`);
+    process.exitCode = 1;
+  });
+}
 
 async function main() {
-  const root = await mkdtemp(join(tmpdir(), 'nna-performance-lab-'));
+  const root = await mkdtemp(join(os.tmpdir(), 'nna-performance-lab-'));
   try {
   const report = {
     schema_version: 1, product_version: VERSION, measured_at: new Date().toISOString(),
@@ -60,14 +69,19 @@ function benchmarkHelp(count) {
   }));
 }
 
-async function benchmarkInitialization(workspace, count) {
+export async function benchmarkInitialization(workspace, count, makeEngine = fixtureEngine) {
   const values = [];
   for (let index = 0; index < count; index += 1) {
-    const engine = fixtureEngine(workspace, `init-${index}`);
+    const engine = makeEngine(workspace, `init-${index}`);
     const startTime = performance.now();
-    await engine.initialize();
-    values.push(performance.now() - startTime);
-    await engine.shutdown({ version: '1.0', type: 'shutdown', request_id: `stop-${index}` });
+    // Why: initialize() can reject after opening handles. Shutdown must still run, or the
+    // engine keeps the event loop alive while main()'s finally deletes the root under it.
+    try {
+      await engine.initialize();
+      values.push(performance.now() - startTime);
+    } finally {
+      await engine.shutdown({ version: '1.0', type: 'shutdown', request_id: `stop-${index}` });
+    }
   }
   return summarize(values);
 }
@@ -96,14 +110,14 @@ function benchmarkProjection(count) {
 async function benchmarkObserverQueue(count) {
   // Dispatches are intentionally sequential: this measures foreground forwarding
   // latency while the registered observer itself remains detached/non-blocking.
-  const hub = new EventHub({ maxBackground: 64 });
+  const hub = new EventHub({ maxBackground: OBSERVER_QUEUE_CAPACITY });
   hub.register({
     id: 'lab.slow-observer', category: 'turn', phase: 'active', blocking: false,
-    priority: 0, timeoutMs: 1_000, failurePolicy: 'continue', cancellation: 'detach',
+    priority: 0, timeoutMs: OBSERVER_TIMEOUT_MS, failurePolicy: 'continue', cancellation: 'detach',
     inputContract: 'nna.performance-event/1.0', outputContract: 'nna.performance-result/1.0',
     origin: 'core:performance-lab', trust: 'local_diagnostic',
-    resourceBounds: Object.freeze({ maxOutputBytes: 1_024, maxConcurrent: 64 }),
-  }, async () => new Promise((resolve) => setTimeout(resolve, 2)));
+    resourceBounds: Object.freeze({ maxOutputBytes: OBSERVER_MAX_OUTPUT_BYTES, maxConcurrent: OBSERVER_MAX_CONCURRENT }),
+  }, async () => new Promise((resolvePromise) => setTimeout(resolvePromise, OBSERVER_LATENCY_MS)));
   const latencies = [];
   for (let sequence = 0; sequence < count; sequence += 1) {
     const startTime = performance.now();
@@ -112,7 +126,15 @@ async function benchmarkObserverQueue(count) {
   }
   const beforeDrain = hub.health();
   await hub.close();
-  return { events: count, forwarding_ms: summarize(latencies), before_drain: beforeDrain, after_drain: hub.health() };
+  // Why: a non-blocking observer is only scheduled by dispatch(), which returns once the
+  // background queue accepts it. The queue is bounded and drops newest, so these percentiles
+  // are scheduling latency, not observer completion latency; dropped says how many events
+  // never reached the observer at all. Reporting both keeps the label honest.
+  return {
+    events: count, dispatch_ms: summarize(latencies),
+    scheduled: count - beforeDrain.dropped, dropped: beforeDrain.dropped,
+    before_drain: beforeDrain, after_drain: hub.health(),
+  };
 }
 
 async function benchmarkDetectorAndContext(workspace, isQuick) {
@@ -124,8 +146,15 @@ async function benchmarkDetectorAndContext(workspace, isQuick) {
     return { inputs: size, elapsed_ms: performance.now() - startTime, retained: supervisor.exhaustion().progress_fingerprints };
   });
   const registry = new ToolRegistry(workspace);
-  await registry.initialize();
-  const visible = registry.providerDefinitions('');
+  let visible;
+  try {
+    await registry.initialize();
+    visible = registry.providerDefinitions('');
+  } finally {
+    // Why: the registry owns the web_browse manager; leaking its handles here also skews the
+    // resource_soak baseline, which is sampled immediately after this step.
+    await registry.close();
+  }
   return { detector, visible_tool_count: visible.length, visible_tool_schema_bytes: Buffer.byteLength(JSON.stringify(visible)) };
 }
 
@@ -164,8 +193,12 @@ function summarize(values) {
   return { samples: sorted.length, p50: percentile(sorted, 0.5), p95: percentile(sorted, 0.95), p99: percentile(sorted, 0.99) };
 }
 
-function percentile(sorted, fraction) {
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
+export function percentile(sorted, fraction) {
+  // Why: a zero-sample run must surface as a null metric, not an out-of-bounds read that
+  // JSON.stringify drops, which would silently emit a report with missing percentiles.
+  if (sorted.length === 0) return null;
+  const index = Math.ceil(sorted.length * fraction) - 1;
+  return sorted[Math.max(0, Math.min(sorted.length - 1, index))];
 }
 
 function resourceCounts() {
@@ -179,8 +212,9 @@ function resourceDelta(before, after) {
 }
 
 function environment() {
+  const cpus = os.cpus();
   return {
     node: process.version, platform: process.platform, release: os.release(), arch: process.arch,
-    cpu_model: os.cpus()[0]?.model ?? 'unknown', cpu_count: os.cpus().length, memory_bytes: os.totalmem(),
+    cpu_model: cpus[0]?.model ?? 'unknown', cpu_count: cpus.length, memory_bytes: os.totalmem(),
   };
 }
