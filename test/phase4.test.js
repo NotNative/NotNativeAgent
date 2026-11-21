@@ -872,3 +872,29 @@ test('AC-PLUG-02 failed engine initialization still revokes active extensions', 
   assert.equal(closed, true);
   assert.equal(registry.inspect('owned.ext').state, 'disabled');
 });
+
+test('attachment removal is refused while the admission turn is active', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-attachment-gate-'));
+  const image = join(root, 'sample.png');
+  await writeFile(image, Buffer.from('89504e470d0a1a0a00', 'hex'));
+  const statuses = [];
+  let release;
+  const gate = new Promise((settled) => { release = settled; });
+  const engine = new SessionEngine({
+    config: base(root), attachmentRoot: join(root, '.managed'),
+    providerFactory: () => ({ async *stream() { await gate; yield { type: 'text', text: 'seen' }; yield { type: 'terminal', finishReason: 'stop' }; } }),
+    output: async (event) => { if (event.type === 'attachment_status') statuses.push(event); },
+  });
+  await engine.initialize();
+  const turn = engine.submit({
+    request_id: 'gate-submit', content: 'Inspect this image',
+    attachments: [{ path: image, mime_type: 'image/png' }],
+  }, 'operator');
+  while (!statuses.some((item) => item.state === 'staged')) await new Promise((tick) => setTimeout(tick, 5));
+  // Invariant: the engine gate, not a manager mutex, serializes removal against admission.
+  await assert.rejects(engine.removeAttachment({ request_id: 'gate-remove', attachment_id: 'whatever' }), { code: 'attachment_busy' });
+  release();
+  const result = await turn;
+  assert.equal(result.outcome, 'completed');
+  await engine.shutdown({ request_id: 'gate-shutdown' });
+});

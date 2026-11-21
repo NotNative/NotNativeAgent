@@ -14,7 +14,14 @@ const MAX_TEXT_BYTES = 64 * 1024;
 const MAX_OBSERVATION_BYTES = 131_072;
 const MAX_OBSERVATION_EVENTS = 65_536;
 const OBSERVATION_OUTPUT_TOKENS = 8192;
+// Why: the user context handed to the vision route is a budget, not an accident of the
+// template string; keeping it named makes the truncation auditable and testable.
+const OBSERVATION_CONTEXT_CHARS = 4_096;
 
+// Invariant: transitions for one attachment id are serialized by the engine gate, not by a
+// per-id lock here: prepare/retry run only inside the single active turn, removeAttachment
+// is refused while a turn is active (attachment_busy), and shutdown is bounded. A second
+// concurrent driver of this class must reproduce that serialization.
 export class AttachmentManager {
   #items = new Map();
 
@@ -25,6 +32,7 @@ export class AttachmentManager {
     this.persist = options.persist;
     this.status = options.status ?? (async () => undefined);
     this.removeFile = options.removeFile ?? unlink;
+    this.writeFile = options.writeFile ?? writeFile;
     this.cleanupOnClose = options.cleanupOnClose === true;
     this.resolveUpload = options.resolveUpload ?? null;
   }
@@ -127,7 +135,17 @@ export class AttachmentManager {
     const managedName = managedCopyName(sourceName, id);
     const managedPath = join(directory, managedName);
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    await writeFile(managedPath, bytes, { flag: 'wx', mode: 0o600 });
+    try {
+      await this.writeFile(managedPath, bytes, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      // Why: no fact exists yet, so neither prepare() rollback nor close() will ever visit
+      // this directory; without undoing the partial write here the 0o700 directory (and any
+      // truncated file inside it) is undeletable litter in the session store. The path was
+      // composed by this call from the session root, so direct removal is safe.
+      await unlink(managedPath).catch(() => undefined);
+      await rmdir(directory).catch(() => undefined);
+      throw error;
+    }
     const fact = freezeFact({
       type: 'attachment_fact', id, state: 'staged', mimeType: input.mime_type, sourceName,
       size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
@@ -156,7 +174,7 @@ export class AttachmentManager {
       await this.status(fact);
       if (!this.config.retain) {
         try { await this.#removeManaged(item); }
-        catch (error) { return this.#recordCleanupFailure(fact, error, true); }
+        catch (error) { return this.#recordCleanupFailure(fact, error); }
       }
       return fact;
     } catch (error) {
@@ -186,10 +204,10 @@ export class AttachmentManager {
     }
   }
 
-  async #recordCleanupFailure(item, error, analyzed) {
+  async #recordCleanupFailure(item, error) {
     const fact = freezeFact({
       ...item, state: 'cleanup_failed', reason: 'attachment_cleanup_failed',
-      guidance: `The image was ${analyzed ? '' : 'not '}analyzed, but its managed copy could not be removed. Resolve the filesystem error, then retry removal.`,
+      guidance: 'The attachment was analyzed, but its managed copy could not be removed. Resolve the filesystem error, then retry removal.',
       cleanupError: error.code ?? 'filesystem_error', decidedAt: new Date().toISOString(),
     });
     this.#items.set(item.id, fact);
@@ -234,8 +252,13 @@ export class AttachmentManager {
       if (error.code === 'ENOENT') return false;
       throw error;
     }
-    // Security: a final-file link can escape an otherwise owned directory on read.
-    if (!file.isFile() || file.isSymbolicLink()) {
+    // Security: a final-file link can escape an otherwise owned directory on read. The
+    // link case is named first: with lstat, isFile() is already false for a symlink, so a
+    // combined condition would leave the guard's intent to short-circuit accident.
+    if (file.isSymbolicLink()) {
+      throw new ContractError('attachment_source_changed', 'managed attachment is a symlink');
+    }
+    if (!file.isFile()) {
       throw new ContractError('attachment_source_changed', 'managed attachment is not a regular file');
     }
     return true;
@@ -317,13 +340,21 @@ export class AttachmentObservationRouter {
 async function observeWith(router, resolution, role, item, prompt, signal, recordTokenReceipt, receiptOwner) {
   if (signal?.aborted) throw new ContractError('attachment_cancelled', 'attachment admission was cancelled', true);
   const bytes = await readFile(item.managedPath);
+  // Security: the lstat check before this read cannot detect a swap to a different regular
+  // file; the bytes handed to the route must hash to what staging recorded. observeText()
+  // enforces the same guarantee for the text family.
+  if (createHash('sha256').update(bytes).digest('hex') !== item.sha256) {
+    throw new ContractError('attachment_source_changed', 'managed image attachment changed before admission');
+  }
   if (signal?.aborted) throw new ContractError('attachment_cancelled', 'attachment admission was cancelled', true);
   const request = {
     model: resolution.model, temperature: 0,
     maxOutputTokens: Math.min(OBSERVATION_OUTPUT_TOKENS, resolution.maxOutputTokens ?? OBSERVATION_OUTPUT_TOKENS),
     ...routeReasoningFields(resolution),
     messages: [{ role: 'user', content: [
-      { type: 'text', text: `Observe this image for the primary agent. User context: ${prompt.slice(0, 4096)}` },
+      // Why: a non-string prompt is treated as no context rather than coerced; 'undefined'
+      // must never reach the route as observation context.
+      { type: 'text', text: `Observe this image for the primary agent. User context: ${typeof prompt === 'string' ? prompt.slice(0, OBSERVATION_CONTEXT_CHARS) : ''}` },
       { type: 'image_url', image_url: { url: `data:${item.mimeType};base64,${bytes.toString('base64')}` } },
     ] }],
     tools: [],
@@ -340,13 +371,18 @@ async function observeWith(router, resolution, role, item, prompt, signal, recor
     accounting.reasonCode = error?.code ?? 'attachment_observation_failed';
     throw error;
   } finally {
-    await recordTokenReceipt?.({
-      request, context: request.messages, route: resolution, role: `vision_${role}`, attemptId,
-      receiptOwner,
-      outcome: accounting.outcome, reasonCode: accounting.reasonCode,
-      usage: accounting.usage, outputBytes: accounting.outputBytes,
-      durationMs: Number(process.hrtime.bigint() - started) / 1_000_000,
-    });
+    // Invariant: token receipting is telemetry and never decides the admission; a failing
+    // receipt must neither replace a successful observation nor mask the provider error
+    // whose code classifies retryable versus rejected.
+    try {
+      await recordTokenReceipt?.({
+        request, context: request.messages, route: resolution, role: `vision_${role}`, attemptId,
+        receiptOwner,
+        outcome: accounting.outcome, reasonCode: accounting.reasonCode,
+        usage: accounting.usage, outputBytes: accounting.outputBytes,
+        durationMs: Number(process.hrtime.bigint() - started) / 1_000_000,
+      });
+    } catch { /* the receipt is lost; the admission outcome is not */ }
   }
 }
 
@@ -404,7 +440,7 @@ function appendObservation(event, collected, accounting) {
   })) {
     throw new ContractError('attachment_observation_truncated', 'vision output stopped before the observation completed');
   }
-  if (event.type === 'text') collected.text += event.text;
+  if (event.type === 'text') collected.text += event.text ?? '';
   else if (event.type === 'usage') accounting.usage = event.usage;
 }
 
@@ -441,13 +477,27 @@ export function validateAttachmentBytes(bytes, mime) {
   verifyMagic(bytes, mime);
 }
 
+// Why: a lookup table keeps each MIME family's magic auditable in one place and pins the
+// bytes a container actually requires: WEBP without a RIFF header is a four-byte collision
+// away from arbitrary content, GIF without its version field is three bytes of coincidence,
+// and SOI alone would admit any FF-D8 pair rather than a JPEG marker sequence.
+const MAGIC_CHECKS = new Map([
+  ['image/png', (bytes) => bytes.length >= 8
+    && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))],
+  ['image/jpeg', (bytes) => bytes.length >= 3
+    && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff],
+  ['image/gif', (bytes) => bytes.length >= 6
+    && ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString('latin1'))],
+  ['image/webp', (bytes) => bytes.length >= 12
+    && bytes.subarray(0, 4).toString('latin1') === 'RIFF'
+    && bytes.subarray(8, 12).toString('latin1') === 'WEBP'],
+]);
+
 function verifyMagic(bytes, mime) {
   if (mime === TEXT_TYPE) { decodeText(bytes); return; }
-  const valid = mime === 'image/png' ? bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
-    : mime === 'image/jpeg' ? bytes[0] === 0xff && bytes[1] === 0xd8
-      : mime === 'image/gif' ? bytes.subarray(0, 3).toString() === 'GIF'
-        : bytes.subarray(8, 12).toString() === 'WEBP';
-  if (!valid) throw new ContractError('attachment_integrity_invalid', 'attachment bytes do not match declared MIME type');
+  if (!MAGIC_CHECKS.get(mime)?.(bytes)) {
+    throw new ContractError('attachment_integrity_invalid', 'attachment bytes do not match declared MIME type');
+  }
 }
 
 function decodeText(bytes) {
