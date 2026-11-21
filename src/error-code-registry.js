@@ -438,6 +438,10 @@ export function registeredFailureDomain(code) {
   return typeof code === 'string' ? FAILURE_CODE_DOMAINS.get(code) ?? null : null;
 }
 
+// Why: one owned spelling of the fallback code; several modules compare against this
+// literal to map status codes, and a drift in one copy silently changes the mapping.
+export const INTERNAL_FAILURE_CODE = 'internal_failure';
+
 export function isRegisteredFailureCode(code) {
   return typeof code === 'string' && FAILURE_CODE_DOMAINS.has(code);
 }
