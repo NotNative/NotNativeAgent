@@ -4,8 +4,16 @@ import { ContractError } from './ids.js';
 const literal = (value) => ({ kind: 'literal', value });
 const inherited = (source) => ({ kind: 'inherited', source });
 const computed = (resolver) => ({ kind: 'computed', resolver });
+// Why: named, so a rule table entry referencing an unknown resolver fails at load
+// instead of at whatever call site happens to resolve it.
+const COMPUTED_RESOLVERS = new Set(['compression_plus_three_sevenths_span', 'compression_plus_six_sevenths_span']);
+const UNSET_POLICIES = new Set(['unset', 'disabled', 'value', 'reject']);
+const RULE_OPTIONS = new Set(['null', 'zero', 'canonicalZero', 'effectiveZero', 'classification', 'compatibility', 'aliases', 'dependencies']);
 
-export const CONFIGURATION_RULES = Object.freeze(Object.fromEntries([
+const RULE_ENTRIES = [
+  // Compatibility: the dependency names a manifest path, not a rule key — the primary
+  // deadline alias lives at routes.primary.deadline_ms in stored documents and has no
+  // rule of its own; it is deliberately not resolvable through this table.
   integer('provider_timeout_ms', 1_800_000, 100, 86_400_000, { zero: 'disabled', dependencies: ['routes.primary.deadline_ms'] }),
   integer('first_token_timeout_ms', 600_000, 100, 86_400_000, { zero: 'disabled', compatibility: 'legacy_stream_timeouts' }),
   integer('idle_timeout_ms', 300_000, 100, 86_400_000, { zero: 'disabled', compatibility: 'legacy_stream_timeouts' }),
@@ -31,6 +39,9 @@ export const CONFIGURATION_RULES = Object.freeze(Object.fromEntries([
   // Why a per-provider ceiling: the operator's hard bound on a route's
   // concurrency; the shared scheduler caps every other capacity source with it.
   integer('providers[*].concurrency_limit', null, 1, 16, { aliases: ['provider.concurrency_limit'], null: 'unset', zero: 'reject' }),
+  // Compatibility: these aliases name another live rule's canonical path on purpose —
+  // a stored selection record stores the same setting under the selection path, and
+  // the equivalence (not a legacy spelling) is what makes one stored value serve both.
   integer('model_selections[*].context_limit_bytes', null, 65_536, 16_777_216, { aliases: ['providers[*].context_limit_bytes'] }),
   integer('model_selections[*].output_limit_tokens', null, 1, 1_048_576, { aliases: ['providers[*].output_limit_tokens'] }),
   integer('routes.{role}.context_limit_bytes', null, 65_536, 16_777_216, { dependencies: ['providers[*].context_limit_bytes'] }),
@@ -55,11 +66,43 @@ export const CONFIGURATION_RULES = Object.freeze(Object.fromEntries([
   integer('mission.bounds.max_turns', 1, 1, 1_000_000, { classification: 'authority_grant' }),
   integer('mission.bounds.max_tool_calls', 256, 0, 1_000_000, { classification: 'authority_grant' }),
   integer('mission.bounds.max_duration_ms', 3_600_000, 1_000, 604_800_000, { classification: 'authority_grant' }),
-].map((rule) => [rule.path, rule])));
+].map((rule) => [rule.path, rule]);
+export const CONFIGURATION_RULES = Object.freeze(Object.fromEntries(RULE_ENTRIES));
+
+// Why: cross-references are validated after the table exists, so a typo in an
+// inherited source or a computed resolver fails at load, not at an arbitrary call site.
+for (const descriptor of Object.values(CONFIGURATION_RULES)) {
+  if (descriptor.default.kind === 'inherited' && !Object.hasOwn(CONFIGURATION_RULES, descriptor.default.source)) {
+    throw new ContractError('configuration_rule_invalid', `configuration rule ${descriptor.path} inherits from unknown rule ${descriptor.default.source}`);
+  }
+  if (descriptor.default.kind === 'computed' && !COMPUTED_RESOLVERS.has(descriptor.default.resolver)) {
+    throw new ContractError('configuration_rule_invalid', `configuration rule ${descriptor.path} declares unknown computed resolver ${descriptor.default.resolver}`);
+  }
+}
 
 function integer(path, fallback, minimum, maximum, options) { return rule(path, 'integer', fallback, minimum, maximum, options); }
 function number(path, fallback, minimum, maximum, options) { return rule(path, 'number', fallback, minimum, maximum, options); }
 function rule(path, type, fallback, minimum, maximum, options = {}) {
+  for (const key of Object.keys(options)) {
+    if (!RULE_OPTIONS.has(key)) throw new ContractError('configuration_rule_invalid', `configuration rule ${path} declares unknown option ${key}`);
+  }
+  if (options.null !== undefined && !UNSET_POLICIES.has(options.null)) {
+    throw new ContractError('configuration_rule_invalid', `configuration rule ${path} declares an invalid null policy`);
+  }
+  if (options.zero !== undefined && !UNSET_POLICIES.has(options.zero)) {
+    throw new ContractError('configuration_rule_invalid', `configuration rule ${path} declares an invalid zero policy`);
+  }
+  if (options.classification !== undefined && typeof options.classification !== 'string') {
+    throw new ContractError('configuration_rule_invalid', `configuration rule ${path} declares an invalid classification`);
+  }
+  if (options.compatibility !== undefined && typeof options.compatibility !== 'string') {
+    throw new ContractError('configuration_rule_invalid', `configuration rule ${path} declares an invalid compatibility note`);
+  }
+  for (const list of ['aliases', 'dependencies']) {
+    if (options[list] !== undefined && (!Array.isArray(options[list]) || options[list].some((item) => typeof item !== 'string'))) {
+      throw new ContractError('configuration_rule_invalid', `configuration rule ${path} declares invalid ${list}`);
+    }
+  }
   validateRuleBounds(path, type, fallback, minimum, maximum);
   return Object.freeze({ path, type, minimum, maximum, validator: type === 'integer' ? 'boundedInteger' : 'boundedNumber',
     default: Object.freeze(fallback !== null && typeof fallback === 'object' ? fallback : literal(fallback)),
@@ -78,9 +121,10 @@ function validateRuleBounds(path, type, fallback, minimum, maximum) {
     throw new ContractError('configuration_rule_invalid', `configuration rule ${path} has invalid bounds`);
   }
   // Invariant: null means no native default; inherited and computed values
-  // resolve at their call sites. Numeric literals must fit their own ranges.
-  if (fallback !== null && (typeof fallback !== 'object' || fallback === undefined)
-    && (!validBound(fallback) || fallback < minimum || fallback > maximum)) {
+  // resolve at their call sites. Numeric literals must fit their own ranges;
+  // inherited and computed default objects are cross-validated after the table loads.
+  if (fallback === null || typeof fallback === 'object') return;
+  if (!validBound(fallback) || fallback < minimum || fallback > maximum) {
     throw new ContractError('configuration_rule_invalid', `configuration rule ${path} has an invalid default`);
   }
 }
@@ -90,9 +134,23 @@ export function resolveConfigurationScalar(key, value, ...fallbackOverride) {
   const descriptor = CONFIGURATION_RULES[key];
   if (descriptor.unset.null === 'unset' && value === null) return null;
   if (value === 0 && ['unset', 'disabled'].includes(descriptor.unset.zero)) return null;
+  // Why the ternary is not a no-op: on this branch value is 0, and the arms differ only
+  // for negative zero — canonicalZero rules normalise -0 to 0, others keep it signed.
   if (value === 0 && descriptor.unset.zero === 'value') return descriptor.canonicalZero ? 0 : value;
-  const fallback = fallbackOverride.length ? fallbackOverride[0] : descriptor.default.value;
-  if (value === undefined && fallbackOverride.length) {
+  // Why: the override is what was actually supplied. An explicit undefined third
+  // argument is the same as no override, so the native-default requirement still
+  // fires instead of letting undefined masquerade as a resolved value; an explicit
+  // null override stays meaningful (config-bounds resolves nullable defaults with it).
+  const override = fallbackOverride.length ? fallbackOverride[0] : undefined;
+  const hasOverride = override !== undefined;
+  const fallback = hasOverride ? override : descriptor.default.value;
+  if (value === undefined && hasOverride) {
+    // Why: a null override resolves a nullable rule to null, matching its native
+    // no-default shape; a rule with a real default may not inherit null past its bounds.
+    if (fallback === null) {
+      if (descriptor.default.value === null) return null;
+      throw new ContractError('invalid_limit', `inherited limit must satisfy ${key} bounds ${descriptor.minimum} to ${descriptor.maximum}`);
+    }
     // Why: an inherited fallback arrives from another rule whose bounds may be wider
     // than this one; it must satisfy the target rule's own bounds, not bypass them.
     if (typeof fallback !== 'number' || !Number.isFinite(fallback)
@@ -102,7 +160,7 @@ export function resolveConfigurationScalar(key, value, ...fallbackOverride) {
     }
     return fallback;
   }
-  if (value === undefined && !fallbackOverride.length && descriptor.default.kind !== 'literal') {
+  if (value === undefined && !hasOverride && descriptor.default.kind !== 'literal') {
     throw new ContractError('configuration_rule_default_required', 'configuration scalar requires its native computed or inherited default');
   }
   return (descriptor.type === 'integer' ? boundedInteger : boundedNumber)(value, fallback, descriptor.minimum, descriptor.maximum);

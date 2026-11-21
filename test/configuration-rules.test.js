@@ -110,3 +110,16 @@ test('manifest numeric validators cannot silently introduce parallel literal bou
     for (const match of source.matchAll(/scalar\(\s*'([^']+)'/gu)) assert.ok(CONFIGURATION_RULES[match[1]], match[1]);
   }
 });
+
+test('an explicit undefined override is no override, and an explicit null override stays meaningful', async () => {
+  const { resolveConfigurationScalar } = await import('../src/configuration-rules.js');
+  // An undefined third argument must not smuggle undefined through as a resolved value.
+  assert.throws(() => resolveConfigurationScalar('mcp_servers[*].connect_timeout_ms', undefined, undefined),
+    { code: 'configuration_rule_default_required' });
+  // The inherited default is still resolved when the caller supplies one.
+  assert.equal(resolveConfigurationScalar('mcp_servers[*].connect_timeout_ms', undefined, 4_500), 4_500);
+  // A null override resolves only a nullable rule; a rule with a real default refuses it.
+  assert.throws(() => resolveConfigurationScalar('provider_timeout_ms', undefined, null), { code: 'invalid_limit' });
+  assert.equal(resolveConfigurationScalar('recovery.turn_wall_clock_ms', undefined, null), null);
+  assert.equal(resolveConfigurationScalar('recovery.turn_wall_clock_ms', undefined), null);
+});
