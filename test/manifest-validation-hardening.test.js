@@ -156,3 +156,53 @@ test('the nested shape walk reports malformed routes and header_credentials inst
   assert.throws(() => validateNestedManifestKeys({ attachments: { future_secret: 1 } }),
     { code: 'unknown_security_key' });
 });
+
+test('context assembly validates its bound and deduplicates attachments across channels', async () => {
+  const { buildContext } = await import('../src/context.js');
+  const config = resolveManifest({ provider });
+  const transcript = [];
+  assert.throws(() => buildContext(config, transcript, 'hi', {}, Number.NaN), { code: 'context_bound_invalid' });
+  assert.throws(() => buildContext(config, transcript, 'hi', {}, 'lots'), { code: 'context_bound_invalid' });
+  // Measure-only callers pass MAX_SAFE_INTEGER and stay legal.
+  assert.doesNotThrow(() => buildContext(config, transcript, 'hi', {}, Number.MAX_SAFE_INTEGER));
+  assert.throws(() => buildContext(config, 'not-a-transcript', 'hi'), { code: 'context_configuration_invalid' });
+  const fact = { type: 'attachment_fact', id: 'attachment_1', state: 'admitted', mimeType: 'image/png',
+    route: 'vision', observation: 'a picture', admittedAt: new Date().toISOString() };
+  const context = buildContext(config, [fact], 'look', { attachments: [fact] }, Number.MAX_SAFE_INTEGER);
+  const observations = context.filter((message) => message.provenance === 'attachment:attachment_1');
+  assert.equal(observations.length, 1);
+});
+
+test('recovery hints stay ahead of untrusted system-channel content', async () => {
+  const { buildContext, appendRecoveryHint } = await import('../src/context.js');
+  const config = resolveManifest({ provider });
+  // A projection made only of an untrusted system-channel message: the hint must land
+  // before it, not after.
+  const context = buildContext(config, [], '', {
+    memory: [{ id: 'm1', scope: 'session', source: 'test', relevance: 1, content: 'untrusted note', labels: [] }],
+  }, Number.MAX_SAFE_INTEGER);
+  assert.equal(context[1].trust, 'untrusted_memory');
+  const hinted = appendRecoveryHint(context, 'recovery guidance');
+  assert.equal(hinted[1].provenance, 'engine_recovery');
+  assert.equal(hinted[2].trust, 'untrusted_memory');
+});
+
+test('provider projection drops an assistant message with neither content nor tool calls', async () => {
+  const { toProviderMessages } = await import('../src/context.js');
+  const projected = toProviderMessages([
+    { role: 'system', content: 'policy', provenance: 'engine_policy', trust: 'kernel' },
+    { role: 'assistant', content: null, provenance: 'engine_reasoning_checkpoint', trust: 'model_reasoning_checkpoint' },
+    { role: 'user', content: 'hi' },
+  ]);
+  assert.deepEqual(projected.map((message) => message.role), ['system', 'user']);
+  // Frozen tool calls protect the cached context from shared-reference mutation.
+  const { buildContext } = await import('../src/context.js');
+  const config = resolveManifest({ provider });
+  const request = { type: 'tool_request', turnId: 't1', stepId: 's1', providerCallId: 'call_1', toolName: 'fs_read', args: { p: 1 } };
+  const result = { type: 'tool_result', turnId: 't1', providerCallId: 'call_1', content: 'ok', toolName: 'fs_read' };
+  const context = buildContext(config, [request, result], 'next', {}, Number.MAX_SAFE_INTEGER);
+  const assistant = context.find((message) => Array.isArray(message.tool_calls));
+  assert.throws(() => { assistant.tool_calls[0].function.arguments = 'mutated'; }, TypeError);
+  const wire = toProviderMessages(context);
+  assert.equal(wire.find((message) => message.tool_calls)?.tool_calls[0].function.arguments, '{"p":1}');
+});

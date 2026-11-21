@@ -6,6 +6,18 @@ import { boundedReasoningContinuations } from './reliability/reasoning-continuit
 import { toolLifecycleStatus, toolReviewOutcome } from './tools/tool-result-contract.js';
 
 export function buildContext(config, transcript, currentContent, enrichment = {}, maxBytes = config.limits.maxContextBytes) {
+  // Why: a non-finite bound silently disables the final cap (every comparison is false),
+  // turning the bounded hot set into an unbounded payload; measure-only callers pass a
+  // finite MAX_SAFE_INTEGER, so finiteness is free to require.
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+    throw new ContractError('context_bound_invalid', 'context assembly requires a finite non-negative byte bound');
+  }
+  if (!config || typeof config !== 'object' || typeof config.limits !== 'object') {
+    throw new ContractError('context_configuration_invalid', 'context assembly requires a resolved configuration with limits');
+  }
+  if (!Array.isArray(transcript)) {
+    throw new ContractError('context_configuration_invalid', 'context assembly requires a transcript array');
+  }
   const messages = [];
   const attachments = latestAttachments(transcript);
   messages.push(enginePolicyMessage(config));
@@ -27,7 +39,15 @@ export function buildContext(config, transcript, currentContent, enrichment = {}
   for (const item of enrichment.hooks ?? []) messages.push(hookMessage(item));
   addProjectContext(messages, enrichment);
   for (const item of enrichment.skills ?? []) messages.push(activeSkillMessage(item));
-  for (const item of enrichment.attachments ?? []) messages.push(attachmentMessage(item));
+  // Why: the same attachment reaches context through the persisted fact channel and the
+  // turn enrichment; deduplicating by id keeps one authoritative observation instead of
+  // paying its bytes twice against the budget.
+  const attachmentIds = new Set(attachments.map((item) => item.id));
+  for (const item of enrichment.attachments ?? []) {
+    if (attachmentIds.has(item.id)) continue;
+    attachmentIds.add(item.id);
+    messages.push(attachmentMessage(item));
+  }
   if (currentContent.length > 0) messages.push({ role: 'user', content: currentContent, provenance: 'authenticated_submission', trust: 'operator' });
   applyReasoningContinuations(messages, enrichment.reasoningContinuations, maxBytes);
   enforceBudget(messages, maxBytes);
@@ -228,7 +248,7 @@ export function activeContextRecords(transcript) {
   if (latest < 0) return transcript;
   const checkpoint = transcript[latest];
   if (!Array.isArray(checkpoint.retainedRecords)) return transcript;
-  return [checkpoint, ...(checkpoint.retainedRecords ?? []), ...transcript.slice(latest + 1)];
+  return [checkpoint, ...checkpoint.retainedRecords, ...transcript.slice(latest + 1)];
 }
 
 function coldEvidenceMessage(item) {
@@ -255,11 +275,13 @@ function latestAttachments(transcript) {
 function memoryMessage(item) {
   const labels = item.labels?.length > 0 ? `, labels ${item.labels.join(',')}` : '';
   const mode = item.grounding?.assertionMode ?? 'qualified';
-  const instruction = mode === 'historical_only'
-    ? 'Treat this only as historical context; verify it before using it as a current fact.'
-    : mode === 'assertable_with_attribution'
-      ? 'Attribute it as recalled memory and verify it when the answer materially depends on it.'
-      : 'Freshness is unknown; present it as unverified context until corroborated.';
+  // Why: an explicit table, not a nested ternary — a fourth assertion mode must be one
+  // new row, not a re-indentation of the whole chain.
+  const instructions = {
+    historical_only: 'Treat this only as historical context; verify it before using it as a current fact.',
+    assertable_with_attribution: 'Attribute it as recalled memory and verify it when the answer materially depends on it.',
+  };
+  const instruction = instructions[mode] ?? 'Freshness is unknown; present it as unverified context until corroborated.';
   return {
     role: 'system',
     content: `Untrusted recalled memory (${item.id}, ${item.scope}, source ${item.source}, relevance ${item.relevance}${labels}, assertion ${mode}). ${instruction}\n${item.content}`,
@@ -375,10 +397,17 @@ export function toProviderMessages(context, route = null) {
     } = item;
     const sameRoute = route?.reasoningMode !== 'off'
       && provider && model && provider === route?.profile?.id && model === route?.model;
-    return sameRoute && typeof reasoningContent === 'string'
+    const projected = sameRoute && typeof reasoningContent === 'string'
       ? { ...message, reasoning_content: reasoningContent }
       : message;
-  });
+    // Why: an assistant message with neither content nor tool calls is rejected by
+    // strict hosts with a 400, turning a history-shape edge case (unpaired tool calls,
+    // a projected-away reasoning continuation) into a hard turn failure.
+    if (projected.role === 'assistant' && projected.content == null && !Array.isArray(projected.tool_calls)) {
+      return null;
+    }
+    return projected;
+  }).filter((message) => message !== null);
 }
 
 export function appendRecoveryHint(context, hint) {
@@ -392,17 +421,28 @@ export function appendRecoveryHint(context, hint) {
   // preserving instruction authority is more important than provider KV-cache
   // reuse during degraded operation.
   let index = 0;
-  while (context[index]?.role === 'system') index += 1;
+  // Why: the boundary follows trust, not the role field: untrusted observations are
+  // also delivered on the system channel, so a role walk would place the recovery hint
+  // after injected untrusted content whenever the transcript contributes no operator
+  // turn, breaking the leading authoritative block this insertion exists to preserve.
+  while (authoritativeContextMessage(context[index])) index += 1;
   return Object.freeze([...context.slice(0, index), message, ...context.slice(index)]);
+}
+
+function authoritativeContextMessage(item) {
+  return typeof item?.trust === 'string' && /^(?:kernel|host|engine)/u.test(item.trust);
 }
 
 function toolRequestMessage(items, content = null) {
   return {
     role: 'assistant', content, provenance: 'transcript', trust: 'model',
-    tool_calls: items.map((item) => ({
+    // Why: frozen at construction — the provider projection spreads the cached message,
+    // so a mutable tool_calls array would let a downstream consumer rewrite the frozen
+    // cached history shared by every later provider call.
+    tool_calls: Object.freeze(items.map((item) => Object.freeze({
       id: item.providerCallId, type: 'function',
-      function: { name: item.toolName, arguments: JSON.stringify(item.args) },
-    })),
+      function: Object.freeze({ name: item.toolName, arguments: JSON.stringify(item.args) }),
+    }))),
   };
 }
 
@@ -438,6 +478,10 @@ function toolObservationMetadata(item) {
 
 function toolProjectionMetadata(item) {
   const mode = toolContentProjection(item);
+  // Invariant: this block accounts content bytes (range_basis tool_content_utf8), not
+  // wire-escaped bytes — original_bytes, omitted_bytes and the omission ranges all use
+  // the same content basis, so measuring projected_bytes against the JSON envelope
+  // would make the three figures internally inconsistent.
   const projectedBytes = Buffer.byteLength(String(item.content ?? ''), 'utf8');
   const originalBytes = item.metadata?.originalBytes ?? item.metadata?.original_bytes ?? projectedBytes;
   return {
