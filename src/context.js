@@ -403,7 +403,8 @@ export function toProviderMessages(context, route = null) {
     // Why: an assistant message with neither content nor tool calls is rejected by
     // strict hosts with a 400, turning a history-shape edge case (unpaired tool calls,
     // a projected-away reasoning continuation) into a hard turn failure.
-    if (projected.role === 'assistant' && projected.content == null && !Array.isArray(projected.tool_calls)) {
+    if (projected.role === 'assistant' && projected.content == null && !Array.isArray(projected.tool_calls)
+      && projected.reasoning_content === undefined) {
       return null;
     }
     return projected;
