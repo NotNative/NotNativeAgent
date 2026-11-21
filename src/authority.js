@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError, newId } from './ids.js';
 import { credentialReference } from './credential-bindings.js';
+import { deepFreeze } from './values.js';
 
 const AUTHORITY_STATEMENT_KINDS = new Set(['statement', 'instruction', 'clarification', 'restriction']);
+const MAX_IDENTITY_CHARS = 256;
+const IDENTITY_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/u;
+
+function boundedIdentity(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_IDENTITY_CHARS
+    && value.trim().length > 0 && !IDENTITY_CONTROL_CHARACTERS.test(value);
+}
 
 export class AuthorityRecord {
   #id = newId('auth');
@@ -20,6 +28,11 @@ export class AuthorityRecord {
       throw new ContractError('authority_statement_kind_invalid', 'authenticated authority statement kind is invalid');
     }
     const turnId = options.turnId === undefined ? undefined : this.#assertTurnId(options.turnId);
+    // Why: the journal write path must satisfy the same contract recovery enforces
+    // (typeof string), or an accepted record would wedge restart with authority_journal_invalid.
+    if (typeof content !== 'string') {
+      throw new ContractError('authority_intent_invalid', 'authenticated authority statement must be text');
+    }
     const owned = ownedOrigin(origin, true);
     this.#version += 1;
     if (kind === 'restriction') this.#restrictionVersion += 1;
@@ -75,17 +88,30 @@ export class AuthorityRecord {
     const missionTurns = new Map();
     const missionToolCalls = new Map();
     const missionStartedAt = new Map();
+    // Why: usage is aggregated per mission instance, and the revocation id separates
+    // instances: a mission revoked and re-armed under the same missionId must not inherit
+    // the previous instance's turns, tool calls, or duration anchor.
+    const instanceRevocations = new Map();
     for (const record of missionUsage) {
       const toolCalls = record?.toolCalls ?? 0;
       const startedAt = record?.startedAt
         ?? Date.parse(record?.authorizedAt ?? record?.reservedAt ?? '');
-      if (!record || typeof record.missionId !== 'string' || !Number.isSafeInteger(record.turns) || record.turns < 1
-        || !Number.isSafeInteger(toolCalls) || toolCalls < 0 || !Number.isFinite(startedAt)) {
+      const revocation = record?.revocationId ?? null;
+      if (!record || !boundedIdentity(record.missionId) || !Number.isSafeInteger(record.turns) || record.turns < 1
+        || !Number.isSafeInteger(toolCalls) || toolCalls < 0 || !Number.isFinite(startedAt)
+        || !(revocation === null || typeof revocation === 'string')) {
         throw new ContractError('authority_journal_invalid', 'mission budget recovery record is invalid');
       }
-      missionTurns.set(record.missionId, Math.max(missionTurns.get(record.missionId) ?? 0, record.turns));
-      missionToolCalls.set(record.missionId, Math.max(missionToolCalls.get(record.missionId) ?? 0, toolCalls));
-      missionStartedAt.set(record.missionId, Math.min(missionStartedAt.get(record.missionId) ?? startedAt, startedAt));
+      if (instanceRevocations.has(record.missionId) && instanceRevocations.get(record.missionId) !== revocation) {
+        missionTurns.set(record.missionId, record.turns);
+        missionToolCalls.set(record.missionId, toolCalls);
+        missionStartedAt.set(record.missionId, startedAt);
+      } else {
+        missionTurns.set(record.missionId, Math.max(missionTurns.get(record.missionId) ?? 0, record.turns));
+        missionToolCalls.set(record.missionId, Math.max(missionToolCalls.get(record.missionId) ?? 0, toolCalls));
+        missionStartedAt.set(record.missionId, Math.min(missionStartedAt.get(record.missionId) ?? startedAt, startedAt));
+      }
+      instanceRevocations.set(record.missionId, revocation);
     }
     if (lineage) this.#id = lineage;
     this.#complete = options.conversationComplete ?? true;
@@ -98,27 +124,16 @@ export class AuthorityRecord {
   }
 
   clearConversation() {
+    // Invariant: mission budgets deliberately survive a conversation reset — a mission
+    // envelope outlives conversations, and its accumulated usage is the only defense
+    // against re-arming to escape an exhausted budget. Retention is bounded by recovery's
+    // record window rather than pruned here.
     this.#id = newId('auth'); this.#version = 0; this.#restrictionVersion = 0; this.#intent = []; this.#complete = true;
   }
 
   snapshot(config) {
-    const mission = config.mission ? { ...structuredClone(config.mission), usage: this.missionUsage(config.mission.id) } : null;
-    const now = Date.now();
-    const notBefore = mission ? Date.parse(mission.schedule?.notBefore ?? '') : null;
-    const expiresAt = mission ? Date.parse(mission.expiresAt ?? '') : null;
-    if (mission && (!Number.isFinite(notBefore) || !Number.isFinite(expiresAt))) {
-      throw new ContractError('mission_time_invalid', 'mission authority requires valid activation and expiration timestamps');
-    }
-    if (mission && notBefore > now) {
-      throw new ContractError('mission_not_started', 'mission authority is not active yet');
-    }
-    if (mission && expiresAt <= now) {
-      throw new ContractError('mission_expired', 'mission authority has expired and must be renewed by the authenticated host');
-    }
-    if (mission && mission.usage.startedAt !== null
-      && now - mission.usage.startedAt >= mission.bounds.maxDurationMs) {
-      throw new ContractError('mission_duration_limit', 'mission duration budget is exhausted');
-    }
+    const mission = config.mission ? this.#missionSnapshot(config.mission) : null;
+    if (mission) this.#assertMissionWindow(mission, mission.usage);
     return Object.freeze({
       id: this.#id,
       version: this.#version,
@@ -132,10 +147,35 @@ export class AuthorityRecord {
     });
   }
 
+  // Why: the mission envelope is handed to the engine as active.authority.mission and read
+  // by every budget check afterwards; a shallow freeze would leave bounds, schedule,
+  // termination and credentialRefs mutable to any consumer holding the snapshot.
+  #missionSnapshot(envelope) {
+    const clone = structuredClone(envelope);
+    clone.usage = this.missionUsage(envelope.id);
+    return deepFreeze(clone);
+  }
+
+  #assertMissionWindow(mission, usage) {
+    const now = Date.now();
+    const notBefore = Date.parse(mission.schedule?.notBefore ?? '');
+    const expiresAt = Date.parse(mission.expiresAt ?? '');
+    if (!Number.isFinite(notBefore) || !Number.isFinite(expiresAt)) {
+      throw new ContractError('mission_time_invalid', 'mission authority requires valid activation and expiration timestamps');
+    }
+    if (notBefore > now) throw new ContractError('mission_not_started', 'mission authority is not active yet');
+    if (expiresAt <= now) {
+      throw new ContractError('mission_expired', 'mission authority has expired and must be renewed by the authenticated host');
+    }
+    if (usage.startedAt !== null && now - usage.startedAt >= mission.bounds.maxDurationMs) {
+      throw new ContractError('mission_duration_limit', 'mission duration budget is exhausted');
+    }
+  }
+
   authorizeTurn(config) {
     const mission = config.mission;
     if (mission) {
-      this.snapshot(config);
+      this.#assertMissionWindow(mission, this.missionUsage(mission.id));
       const primaryProviderId = config.routes?.primary?.providerId;
       const profile = primaryProviderId ? config.connectionRecords?.[primaryProviderId] : null;
       const credential = credentialReference(profile?.credential);
@@ -169,6 +209,9 @@ export class AuthorityRecord {
   }
 
   rollbackMissionToolCalls(id, count) {
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new ContractError('mission_rollback_invalid', 'mission tool rollback count is invalid');
+    }
     const prior = this.#missionToolCalls.get(id) ?? 0;
     if (count > prior) throw new ContractError('mission_rollback_invalid', 'mission tool rollback exceeds use');
     this.#missionToolCalls.set(id, prior - count);
@@ -179,13 +222,15 @@ export class AuthorityRecord {
     if (turns <= 0) throw new ContractError('mission_rollback_invalid', 'mission turn rollback has no matching use');
     if (turns === 1) {
       this.#missionTurns.delete(id);
-      this.#missionStartedAt.delete(id);
+      // Why: the duration anchor survives while tool calls remain, so a failed turn's
+      // rollback cannot re-baseline the mission clock and stretch its duration budget.
+      if ((this.#missionToolCalls.get(id) ?? 0) === 0) this.#missionStartedAt.delete(id);
     } else this.#missionTurns.set(id, turns - 1);
   }
 }
 
 function validRestoredOrigin(value) {
-  if (typeof value === 'string') return true;
+  if (typeof value === 'string') return boundedIdentity(value);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   // Security: NNO principals carry the complete envelope; integration session hosts can
   // supply a smaller authenticated principal. Recovery accepts only owned fields.
@@ -206,7 +251,12 @@ function validRestoredOrigin(value) {
 }
 
 function ownedOrigin(origin, allowDate = false) {
-  if (typeof origin === 'string') return origin;
+  if (typeof origin === 'string') {
+    if (!validRestoredOrigin(origin)) {
+      throw new ContractError('authority_origin_invalid', 'authenticated authority origin is invalid');
+    }
+    return origin;
+  }
   if (origin && typeof origin === 'object' && Reflect.ownKeys(origin).length !== Object.keys(origin).length) {
     throw new ContractError('authority_origin_invalid', 'authenticated authority origin is invalid');
   }
@@ -231,10 +281,20 @@ function ownedOrigin(origin, allowDate = false) {
 export function assertMissionBudget(active, additionalToolCalls = 0) {
   const mission = active.authority?.mission;
   if (!mission) return;
-  if (Date.now() - (mission.usage?.startedAt ?? active.startedAt) >= mission.bounds.maxDurationMs) {
+  // Why: NaN operands make every budget comparison false, so a missing anchor would
+  // silently disable the budget instead of failing closed.
+  const startedAt = mission.usage?.startedAt ?? active.startedAt;
+  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) {
+    throw new ContractError('mission_duration_limit', 'mission duration budget has no usable time anchor');
+  }
+  if (Date.now() - startedAt >= mission.bounds.maxDurationMs) {
     throw new ContractError('mission_duration_limit', 'mission duration budget is exhausted');
   }
-  if ((mission.usage?.toolCalls ?? active.toolCalls) + additionalToolCalls > mission.bounds.maxToolCalls) {
+  const toolCalls = mission.usage?.toolCalls ?? active.toolCalls;
+  if (!Number.isSafeInteger(toolCalls)) {
+    throw new ContractError('mission_tool_limit', 'mission tool-call budget has no usable usage anchor');
+  }
+  if (toolCalls + additionalToolCalls > mission.bounds.maxToolCalls) {
     throw new ContractError('mission_tool_limit', 'mission tool-call budget is exhausted');
   }
 }
@@ -242,8 +302,12 @@ export function assertMissionBudget(active, additionalToolCalls = 0) {
 export function missionConditionFailure(active, condition, cause = null) {
   const mission = active.authority?.mission;
   if (!mission) return null;
-  const terminal = mission.termination.terminateOn.includes(condition);
-  const suspended = mission.termination.suspendOn.includes(condition);
+  // Why: this runs inside failure classification; a malformed envelope must fall through
+  // to the genuine failure, not replace it with a TypeError.
+  const termination = mission.termination;
+  if (!termination || !Array.isArray(termination.terminateOn) || !Array.isArray(termination.suspendOn)) return null;
+  const terminal = termination.terminateOn.includes(condition);
+  const suspended = termination.suspendOn.includes(condition);
   if (!terminal && !suspended) return null;
   const error = new ContractError(
     terminal ? 'mission_terminated' : 'mission_suspended',
@@ -259,19 +323,30 @@ export function missionConditionFailure(active, condition, cause = null) {
 export function armMissionDeadline(active) {
   const mission = active.authority?.mission;
   if (!mission) return;
-  const durationAt = mission.usage.startedAt + mission.bounds.maxDurationMs;
+  // Why: snapshot() tolerates a null duration anchor for a mission that has not spent a
+  // turn yet; treating null as epoch would abort the turn with a bogus mission_duration_limit.
+  // With no anchor only the envelope expiration bounds the turn.
+  const startedAt = mission.usage?.startedAt;
+  const durationAt = Number.isFinite(startedAt) ? startedAt + mission.bounds.maxDurationMs : Number.POSITIVE_INFINITY;
   const expirationAt = Date.parse(mission.expiresAt);
   const expiresFirst = expirationAt <= durationAt;
   const deadline = expiresFirst ? expirationAt : durationAt;
   const code = expiresFirst ? 'mission_expired' : 'mission_duration_limit';
   const message = expiresFirst ? 'mission authority expired during active work' : 'mission duration budget expired during active work';
   const expire = () => {
-    active.missionFailure = new ContractError(code, message);
-    active.controller.abort();
+    const failure = new ContractError(code, message);
+    active.missionFailure = failure;
+    active.missionTimer = null;
+    // Why: the abort carries its reason, so cancellation handlers can classify the
+    // deadline expiry without reading mutable turn state.
+    active.controller.abort(failure);
   };
   const remaining = deadline - Date.now();
   if (remaining <= 0) { expire(); throw active.missionFailure; }
   active.missionTimer = setTimeout(expire, remaining);
+  // Why: the timer must not hold the process open past turn settlement; finalization
+  // clears it, and an unref'd timer cannot block shutdown on its own.
+  active.missionTimer.unref?.();
 }
 
 export function missionFailureForError(active, error) {
@@ -287,7 +362,12 @@ export function missionFailureForError(active, error) {
 export async function persistAuthenticatedIntent(authority, content, origin, persist, options = {}) {
   const intent = authority.addAuthenticatedIntent(content, origin, options);
   try { await persist(intent); }
-  catch (error) { authority.rollbackAuthenticatedIntent(intent.sequence); throw error; }
+  catch (error) {
+    // Why: a concurrent commit can invalidate the rollback; its failure must ride as the
+    // cause of the genuine persistence error, never replace it.
+    try { authority.rollbackAuthenticatedIntent(intent.sequence); } catch (rollback) { error.cause = rollback; }
+    throw error;
+  }
   return intent;
 }
 
@@ -300,7 +380,10 @@ export async function authorizeAndPersistTurn(authority, config, persist) {
     ...usage, authorizedAt: new Date().toISOString(),
   });
   try { await persist(record); }
-  catch (error) { authority.rollbackMissionTurn(config.mission.id); throw error; }
+  catch (error) {
+    try { authority.rollbackMissionTurn(config.mission.id); } catch (rollback) { error.cause = rollback; }
+    throw error;
+  }
   return snapshot;
 }
 
@@ -312,6 +395,9 @@ export async function reserveAndPersistMissionTools(authority, config, count, pe
     ...authority.missionUsage(config.mission.id), reservedAt: new Date().toISOString(),
   });
   try { await persist(record); }
-  catch (error) { authority.rollbackMissionToolCalls(config.mission.id, count); throw error; }
+  catch (error) {
+    try { authority.rollbackMissionToolCalls(config.mission.id, count); } catch (rollback) { error.cause = rollback; }
+    throw error;
+  }
   return authority.snapshot(config);
 }

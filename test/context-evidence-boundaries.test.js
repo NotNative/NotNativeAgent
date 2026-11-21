@@ -5,6 +5,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AttachmentObservationRouter } from '../src/attachments.js';
+import { createHash } from 'node:crypto';
 import { createToolContextReceipt } from '../src/tools/context-receipt.js';
 import { projectDuplicateToolResults } from '../src/reliability/duplicate-results.js';
 import { buildContext } from '../src/context.js';
@@ -143,7 +144,9 @@ test('receipt references recover exact tool results without confusing request re
 test('vision streaming bounds bytes before collection and cancels oversized output', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-observation-bound-'));
   const managedPath = join(root, 'image.png');
-  await writeFile(managedPath, Buffer.from('89504e470d0a1a0a', 'hex'));
+  const imageBytes = Buffer.from('89504e470d0a1a0a', 'hex');
+  await writeFile(managedPath, imageBytes);
+  const sha256 = createHash('sha256').update(imageBytes).digest('hex');
   const route = { profile: { id: 'fixture' }, model: 'fixture', deadlineMs: 1000, maxOutputTokens: 1024 };
   for (const [text, terminal, code] of [
     ['💜'.repeat(40_000), 'stop', 'attachment_observation_too_large'],
@@ -157,7 +160,7 @@ test('vision streaming bounds bytes before collection and cancels oversized outp
       finally { closed = true; }
     } };
     const observer = new AttachmentObservationRouter({ config: { version: 1 }, resolve: () => route, provider: () => provider });
-    await assert.rejects(observer.observe({ managedPath, mimeType: 'image/png' }, 'inspect', new AbortController().signal), { code });
+    await assert.rejects(observer.observe({ managedPath, mimeType: 'image/png', sha256 }, 'inspect', new AbortController().signal), { code });
     assert.equal(signal.aborted, true);
     assert.equal(closed, true);
   }
@@ -166,7 +169,8 @@ test('vision streaming bounds bytes before collection and cancels oversized outp
 test('a single model that refuses images reports no vision-capable model instead of retrying', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-observation-no-vision-'));
   const managedPath = join(root, 'image.png');
-  await writeFile(managedPath, Buffer.from('89504e470d0a1a0a', 'hex'));
+  const refusedBytes = Buffer.from('89504e470d0a1a0a', 'hex');
+  await writeFile(managedPath, refusedBytes);
   // The vision role and the primary role resolve to the same single selection.
   const route = { profile: { id: 'only-model' }, model: 'only-model', deadlineMs: 1000, maxOutputTokens: 1024 };
   let calls = 0;
@@ -175,7 +179,8 @@ test('a single model that refuses images reports no vision-capable model instead
     throw Object.assign(new Error('image input unsupported'), { code: 'provider_image_unsupported' });
   } };
   const observer = new AttachmentObservationRouter({ config: { version: 1 }, resolve: () => route, provider: () => provider });
-  await assert.rejects(observer.observe({ managedPath, mimeType: 'image/png' }, 'inspect', new AbortController().signal), {
+  await assert.rejects(observer.observe({ managedPath, mimeType: 'image/png',
+    sha256: createHash('sha256').update(refusedBytes).digest('hex') }, 'inspect', new AbortController().signal), {
     code: 'no_eligible_vision_route',
     message: /no vision-capable model is configured/u,
   });

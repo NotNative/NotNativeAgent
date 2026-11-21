@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AuthorityRecord, assertMissionBudget, authorizeAndPersistTurn, missionConditionFailure, reserveAndPersistMissionTools } from '../src/authority.js';
+import { AuthorityRecord, armMissionDeadline, assertMissionBudget, authorizeAndPersistTurn, missionConditionFailure, persistAuthenticatedIntent, reserveAndPersistMissionTools } from '../src/authority.js';
 import { resolveManifest } from '../src/config.js';
 import { assertResumeProvenance } from '../src/persistence/session-provenance.js';
 import { assertRuntimeConfigurationCompatible } from '../src/runtime-config.js';
@@ -370,4 +370,118 @@ test('host identity claims are canonical, secret-free, and resume-bound', () => 
   assert.throws(() => resolveManifest({ provider, allowed_capabilities: [] }, {
     ...options, hostIdentity: { ...options.hostIdentity, permissions: ['bad claim'] },
   }), { code: 'host_identity_invalid' });
+});
+
+test('journal recovery rejects unbounded or control-bearing string origins', () => {
+  const base = { content: 'Change alpha.txt', lineageId: 'auth_lineage' };
+  new AuthorityRecord().restore([{ ...base, origin: 'authenticated-operator' }]);
+  for (const bad of ['', 'a'.repeat(257), 'bad\u0000name', '   ']) {
+    assert.throws(() => new AuthorityRecord().restore([{ ...base, origin: bad }]),
+      { code: 'authority_journal_invalid' }, JSON.stringify(bad));
+  }
+});
+
+test('the write path bounds string origins and requires text content', () => {
+  const authority = new AuthorityRecord();
+  authority.addAuthenticatedIntent('Change alpha.txt', 'authenticated-operator');
+  assert.throws(() => authority.addAuthenticatedIntent('note', ''), { code: 'authority_origin_invalid' });
+  assert.throws(() => authority.addAuthenticatedIntent('note', 'x'.repeat(257)), { code: 'authority_origin_invalid' });
+  assert.throws(() => authority.addAuthenticatedIntent('note', 'bad\u0000name'), { code: 'authority_origin_invalid' });
+  assert.throws(() => authority.addAuthenticatedIntent(42, 'host'), { code: 'authority_intent_invalid' });
+  assert.throws(() => authority.addAuthenticatedIntent({ text: 'object' }, 'host'), { code: 'authority_intent_invalid' });
+});
+
+test('a failed intent persist reports the persistence error with the rollback failure as cause', async () => {
+  const authority = new AuthorityRecord();
+  const persistence = Object.assign(new Error('disk full'), { code: 'EIO' });
+  await assert.rejects(persistAuthenticatedIntent(authority, 'note', 'host', async () => {
+    // A concurrent commit while the persist is in flight invalidates the rollback.
+    authority.addAuthenticatedIntent('concurrent', 'host');
+    throw persistence;
+  }), (caught) => caught === persistence && caught.cause?.code === 'authority_rollback_invalid');
+  // The rollback could not run (a newer intent stands), so both statements remain and the
+  // operator-facing error is still the genuine persistence failure.
+  assert.equal(authority.snapshot(resolveManifest({ provider })).intent.length, 2);
+});
+
+test('mission usage recovery separates instances by revocation id and bounds identifiers', () => {
+  const authority = new AuthorityRecord();
+  authority.restore([], [
+    { missionId: 'm', turns: 2, toolCalls: 3, startedAt: 1000 },
+    { missionId: 'm', revocationId: 'r2', turns: 1, toolCalls: 0, startedAt: 5000 },
+    { missionId: 'm', revocationId: 'r2', turns: 1, toolCalls: 1, startedAt: 6000 },
+  ]);
+  assert.deepEqual(authority.missionUsage('m'), { turns: 1, toolCalls: 1, startedAt: 5000 });
+  const merged = new AuthorityRecord();
+  merged.restore([], [
+    { missionId: 'm', turns: 2, toolCalls: 3, startedAt: 1000 },
+    { missionId: 'm', turns: 1, toolCalls: 0, startedAt: 5000 },
+  ]);
+  assert.deepEqual(merged.missionUsage('m'), { turns: 2, toolCalls: 3, startedAt: 1000 });
+  assert.throws(() => new AuthorityRecord().restore([], [{ missionId: 'x'.repeat(257), turns: 1, toolCalls: 0, startedAt: 1 }]),
+    { code: 'authority_journal_invalid' });
+});
+
+test('a rolled-back first turn keeps the duration anchor while tool calls remain', () => {
+  const authority = new AuthorityRecord();
+  const config = resolveManifest({ provider, mission: mission() }, { missionPrincipal: 'authenticated-stdio-host' });
+  authority.authorizeTurn(config);
+  authority.reserveMissionToolCalls(config.mission, 1);
+  authority.rollbackMissionTurn(config.mission.id);
+  assert.notEqual(authority.missionUsage(config.mission.id).startedAt, null);
+  // With no tool usage the anchor is still cleared, so a fresh turn re-baselines.
+  const fresh = new AuthorityRecord();
+  fresh.authorizeTurn(config);
+  fresh.rollbackMissionTurn(config.mission.id);
+  assert.equal(fresh.missionUsage(config.mission.id).startedAt, null);
+});
+
+test('the mission snapshot freezes budget-critical nested objects', () => {
+  const config = resolveManifest({ provider, mission: mission() }, { missionPrincipal: 'authenticated-stdio-host' });
+  const snapshot = new AuthorityRecord().authorizeTurn(config);
+  assert.throws(() => { snapshot.mission.bounds.maxToolCalls = 99; }, TypeError);
+  assert.throws(() => { snapshot.mission.termination.terminateOn.push('review_denial'); }, TypeError);
+});
+
+test('mission budget checks fail closed when usage anchors are missing', () => {
+  const config = resolveManifest({ provider, mission: mission() }, { missionPrincipal: 'authenticated-stdio-host' });
+  const snapshot = new AuthorityRecord().authorizeTurn(config);
+  const anchored = { authority: { mission: { ...snapshot.mission, usage: { startedAt: null, toolCalls: null } } },
+    startedAt: undefined, toolCalls: undefined };
+  assert.throws(() => assertMissionBudget(anchored), { code: 'mission_duration_limit' });
+  const uncounted = { authority: { mission: { ...snapshot.mission, usage: { startedAt: Date.now(), toolCalls: 'junk' } } },
+    startedAt: Date.now(), toolCalls: undefined };
+  assert.throws(() => assertMissionBudget(uncounted), { code: 'mission_tool_limit' });
+});
+
+test('the mission deadline tolerates a missing duration anchor and aborts with its reason', () => {
+  const bounds = { maxDurationMs: 60_000, maxTurns: 5, maxToolCalls: 5 };
+  const anchored = { authority: { mission: { id: 'm', usage: { startedAt: null, toolCalls: 0, turns: 0 },
+    bounds, expiresAt: '2099-01-01T00:00:00.000Z' } }, controller: new AbortController() };
+  armMissionDeadline(anchored);
+  assert.ok(anchored.missionTimer);
+  assert.equal(typeof anchored.missionTimer.unref, 'function');
+  clearTimeout(anchored.missionTimer);
+  const expiring = { authority: { mission: { id: 'm', usage: { startedAt: null, toolCalls: 0, turns: 0 },
+    bounds, expiresAt: new Date(Date.now() - 1000).toISOString() } }, controller: new AbortController() };
+  assert.throws(() => armMissionDeadline(expiring), { code: 'mission_expired' });
+  assert.equal(expiring.controller.signal.reason?.code, 'mission_expired');
+  assert.equal(expiring.missionTimer, null);
+});
+
+test('condition classification falls through when the termination policy is malformed', () => {
+  assert.equal(missionConditionFailure({ authority: { mission: { id: 'm', termination: null } } }, 'expiration'), null);
+  assert.equal(missionConditionFailure({ authority: { mission: { id: 'm', termination: { terminateOn: 'x', suspendOn: null } } } }, 'expiration'), null);
+});
+
+test('mission tool rollback validates its count symmetrically with reservation', () => {
+  const authority = new AuthorityRecord();
+  const config = resolveManifest({ provider, mission: mission() }, { missionPrincipal: 'authenticated-stdio-host' });
+  authority.authorizeTurn(config);
+  authority.reserveMissionToolCalls(config.mission, 2);
+  assert.throws(() => authority.rollbackMissionToolCalls(config.mission.id, -1), { code: 'mission_rollback_invalid' });
+  assert.throws(() => authority.rollbackMissionToolCalls(config.mission.id, 1.5), { code: 'mission_rollback_invalid' });
+  assert.throws(() => authority.rollbackMissionToolCalls(config.mission.id, 3), { code: 'mission_rollback_invalid' });
+  authority.rollbackMissionToolCalls(config.mission.id, 2);
+  assert.equal(authority.missionUsage(config.mission.id).toolCalls, 0);
 });
