@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { resolveManifest } from '../src/config.js';
 
 const provider = { id: 'local', endpoint: 'http://127.0.0.1:9/v1', model: 'test', trust_zone: 'loopback' };
@@ -112,4 +113,25 @@ test('legacy timeout migration removes the keys it inherits', async () => {
   // The telemetry bound fires on length before the URL parser sees the value.
   assert.throws(() => telemetryDestination('h'.repeat(2_049)), /at most 2048/u);
   assert.throws(() => telemetryDestination(42), { code: 'telemetry_destination_invalid' });
+});
+
+test('an inverted compression pair is named as the pair, not as derived levels', () => {
+  assert.throws(() => resolveManifest({ provider, context_compression_threshold: 0.9, context_compaction_threshold: 0.3 }),
+    /must exceed the compression threshold/u);
+  // The derived level defaults still land inside the span for a legal pair.
+  const config = resolveManifest({ provider, context_compression_threshold: 0.5, context_compaction_threshold: 0.9 });
+  assert.ok(config.limits.contextCompressionLevel2Threshold > 0.5
+    && config.limits.contextCompressionLevel2Threshold < config.limits.contextCompressionLevel3Threshold
+    && config.limits.contextCompressionLevel3Threshold < 0.9);
+});
+
+test('the registry computed tokens and the span fractions stay paired', async () => {
+  const rules = await readFile(new URL('../src/configuration-rules.js', import.meta.url), 'utf8');
+  const context = await readFile(new URL('../src/config-context.js', import.meta.url), 'utf8');
+  // Why: the level defaults live in config-context's fractions and the registry names
+  // them with computed tokens; this pin fails loudly if either side is renamed alone.
+  assert.match(rules, /compression_plus_three_sevenths_span/u);
+  assert.match(rules, /compression_plus_six_sevenths_span/u);
+  assert.match(context, /LEVEL_2_SPAN_FRACTION = 3 \/ 7/u);
+  assert.match(context, /LEVEL_3_SPAN_FRACTION = 6 \/ 7/u);
 });

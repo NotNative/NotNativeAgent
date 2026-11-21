@@ -2,8 +2,8 @@
 import { ContractError } from './ids.js';
 import { resolveConfigurationScalar as scalar } from './configuration-rules.js';
 
-// The legacy four-tier policy allocates most of the interval evenly to the three compression tiers,
-// leaving the final seventh as a short warning band immediately before full compaction.
+// The legacy four-tier policy splits the interval 3/7 : 3/7 : 1/7 — two equal
+// compression bands, then a short final seventh immediately before full compaction.
 const LEVEL_2_SPAN_FRACTION = 3 / 7;
 const LEVEL_3_SPAN_FRACTION = 6 / 7;
 
@@ -15,6 +15,13 @@ export function resolveContextLimits(manifest) {
   const contextCompressionThreshold = scalar('context_compression_threshold', manifest.context_compression_threshold);
   const contextCompactionThreshold = scalar('context_compaction_threshold', manifest.context_compaction_threshold);
   const span = contextCompactionThreshold - contextCompressionThreshold;
+  // Why: the primary pair is validated before the derived levels; a zero or negative
+  // span is a misconfigured compression/compaction pair, and the derived levels would
+  // otherwise produce an ordering error that names thresholds the operator never set.
+  if (!(span > 0)) {
+    throw new ContractError('context_thresholds_invalid',
+      'context compaction threshold must exceed the compression threshold');
+  }
   const contextCompressionLevel2Threshold = scalar(
     'context_compression_level_2_threshold', manifest.context_compression_level_2_threshold,
     contextCompressionThreshold + (span * LEVEL_2_SPAN_FRACTION),
