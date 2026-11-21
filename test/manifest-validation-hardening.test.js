@@ -115,6 +115,15 @@ test('legacy timeout migration removes the keys it inherits', async () => {
   assert.throws(() => telemetryDestination(42), { code: 'telemetry_destination_invalid' });
 });
 
+test('a route citing its selection warns nothing about its citation keys', () => {
+  const resolved = resolveManifest({
+    connections: [{ id: 'local', endpoint: 'http://127.0.0.1:9/v1', trust_zone: 'loopback' }],
+    model_selections: [{ connection_id: 'local', model: 'test' }],
+    routes: { reviewer: { selection_id: 'local-test' } },
+  });
+  assert.equal(resolved.warnings.filter((warning) => warning.includes('selection_id')).length, 0);
+});
+
 test('an inverted compression pair is named as the pair, not as derived levels', () => {
   assert.throws(() => resolveManifest({ provider, context_compression_threshold: 0.9, context_compaction_threshold: 0.3 }),
     /must exceed the compression threshold/u);

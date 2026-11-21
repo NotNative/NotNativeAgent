@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { ContractError } from './ids.js';
 import { ROLES } from './contracts.js';
 import { DEFAULT_KEY_BINDINGS } from './experience/key-bindings.js';
 
@@ -21,7 +22,10 @@ export const CONFIGURATION_KEYS = Object.freeze({
   capabilities: Object.freeze(['streaming', 'tools', 'images', 'structured_output', 'usage', 'cancellation']),
   credential: Object.freeze(['source', 'name', 'secret_id', 'field']),
   roles: ROLES,
-  route: Object.freeze(['provider_id', 'model', 'context_limit_bytes', 'required_capabilities', 'temperature', 'max_output_tokens', 'budget', 'deadline_ms', 'reasoning_effort', 'enable_thinking']),
+  // Compatibility: the route reader accepts all three citation keys (selection_id is
+  // what canonical writers emit, connection_id and provider_id survive from older
+  // documents), so the whitelist must name them all or every valid manifest warns.
+  route: Object.freeze(['provider_id', 'selection_id', 'connection_id', 'model', 'context_limit_bytes', 'required_capabilities', 'temperature', 'max_output_tokens', 'budget', 'deadline_ms', 'reasoning_effort', 'enable_thinking']),
   mcp: Object.freeze([
     'id', 'transport', 'enabled', 'timeout_ms', 'connect_timeout_ms', 'list_timeout_ms',
     'call_timeout_ms', 'shutdown_timeout_ms', 'tool_effects', 'credential', 'credential_env', 'credential_target', 'header_env', 'header_credentials',
@@ -42,6 +46,10 @@ export const CONFIGURATION_KEYS = Object.freeze({
 });
 
 // Compatibility: descriptors document shape ownership; scalar acceptance remains with existing validators.
+// The validator names are documentation metadata only — they are not resolvable
+// function references, and dispatching on them is not supported; the dynamic-map
+// entries (tool_effects, header_env, header_credentials) are inspected inline by
+// config.js's MCP validation.
 // Invariant: [*] denotes a collection item, {role} a finite role, and {header}/{tool} dynamic map entries.
 export const MANIFEST_SHAPE_DESCRIPTORS = Object.freeze([
   shape('$', 'manifest', 'object', 'validateManifestKeys'),
@@ -78,5 +86,12 @@ export const MANIFEST_SHAPE_DESCRIPTORS = Object.freeze([
 ]);
 
 function shape(path, family, kind, validator, details = {}) {
+  // Why: a typo'd or renamed family must fail here, not silently become an empty
+  // allow-list downstream (which would report every legitimate key as unknown).
+  if (family !== null && !Array.isArray(CONFIGURATION_KEYS[family])) {
+    throw new ContractError('configuration_keys_unknown', `configuration key family ${family} is not defined`);
+  }
+  // Why: tui.key_bindings acceptance lives in validateKeyBindings, which derives its
+  // own list from DEFAULT_KEY_BINDINGS; the keys here are a shape-layer record only.
   return Object.freeze({ path, family, kind, validator, keys: family ? CONFIGURATION_KEYS[family] : null, ...details });
 }
