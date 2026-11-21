@@ -94,3 +94,22 @@ test('an inherited MCP timeout fallback must satisfy the inheriting rule bounds'
   assert.equal(config.mcpServers[0].connectTimeoutMs, 4500);
   assert.equal(config.mcpServers[0].shutdownTimeoutMs, 2000);
 });
+
+test('a null primary deadline alias inherits the provider timeout instead of failing resolution', () => {
+  const config = resolveManifest({ provider, provider_timeout_ms: 90_000,
+    routes: { primary: { deadline_ms: null } } });
+  assert.equal(config.limits.providerMs, 90_000);
+});
+
+test('legacy timeout migration removes the keys it inherits', async () => {
+  const { migrateLegacyProviderTimeoutDefaults, semanticReviewTimeout, telemetryDestination } =
+    await import('../src/config-bounds.js');
+  const migrated = migrateLegacyProviderTimeoutDefaults({ first_token_timeout_ms: 30_000, idle_timeout_ms: 45_000 });
+  assert.equal(Object.hasOwn(migrated, 'first_token_timeout_ms'), false);
+  assert.equal(Object.hasOwn(migrated, 'idle_timeout_ms'), false);
+  // A null or missing manifest is an absent configuration, not a TypeError.
+  assert.equal(semanticReviewTimeout(null, 5_000), 5_000);
+  // The telemetry bound fires on length before the URL parser sees the value.
+  assert.throws(() => telemetryDestination('h'.repeat(2_049)), /at most 2048/u);
+  assert.throws(() => telemetryDestination(42), { code: 'telemetry_destination_invalid' });
+});
