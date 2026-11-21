@@ -6,7 +6,7 @@ import { ContractError, newId } from './ids.js';
 import { routeReasoningFields } from './provider/reasoning.js';
 import { CapabilityCache } from './capability-cache.js';
 import { reachedOutputCeiling } from './reliability/output-headroom.js';
-import { declaredAttachmentKeys, validAttachmentFilename, validLocalAttachmentPath } from './attachment-descriptor.js';
+import { declaredAttachmentKeys, managedCopyName, validAttachmentFilename, validLocalAttachmentPath } from './attachment-descriptor.js';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const TEXT_TYPE = 'text/plain';
@@ -120,7 +120,12 @@ export class AttachmentManager {
     validateAttachmentBytes(bytes, input.mime_type);
     const id = newId('attachment');
     const directory = join(this.root, id);
-    const managedPath = join(directory, sourceName);
+    // Why: sourceName is a native upload's filename or a path basename, and neither passed
+    // through the descriptor validators; it is joined into a managed path, so it must be one
+    // safe component. An unsafe name costs only the on-disk display name: the managed copy
+    // falls back to the attachment id and the original stays recorded in the fact.
+    const managedName = managedCopyName(sourceName, id);
+    const managedPath = join(directory, managedName);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await writeFile(managedPath, bytes, { flag: 'wx', mode: 0o600 });
     const fact = freezeFact({
@@ -240,10 +245,15 @@ export class AttachmentManager {
 function ownedManagedPath(root, item) {
   if (!item || typeof item.id !== 'string' || typeof item.sourceName !== 'string'
     || typeof item.managedPath !== 'string' || item.id.length === 0 || item.sourceName.length === 0
-    || isAbsolute(item.id) || isAbsolute(item.sourceName)
-    || basename(item.id) !== item.id || basename(item.sourceName) !== item.sourceName
-    || ['.', '..'].includes(item.id) || ['.', '..'].includes(item.sourceName)) return false;
-  const expected = resolve(root, item.id, item.sourceName);
+    || isAbsolute(item.id)
+    || basename(item.id) !== item.id
+    || ['.', '..'].includes(item.id)) return false;
+  // Why: staging names the managed copy from sourceName only when that is a safe single
+  // component and falls back to the id otherwise; the check recomputes the same rule and
+  // accepts exactly what the writer can produce. The previous shape, which demanded the
+  // on-disk name equal sourceName, matched an escaping ('../'-bearing or absolute) upload
+  // name against its own equally-escaping expected path and reported it as owned.
+  const expected = resolve(root, item.id, managedCopyName(item.sourceName, item.id));
   return relative(expected, resolve(item.managedPath)) === '';
 }
 
