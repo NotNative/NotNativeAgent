@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { open, stat } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { resolveManifest } from './config.js';
 import { ContractError } from './ids.js';
 
@@ -16,7 +16,12 @@ export function parseCli(argv) {
   };
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
-    if (!modeSelected && MODES.has(value)) {
+    // Why: informational output is reachable in any position: `nna tui --help` is what
+    // an operator types, and the caller dispatches on these modes explicitly, so their
+    // acceptance cannot depend on arriving before the mode word.
+    if (value === '--help' || value === '-h') { mode = 'help'; modeSelected = true; }
+    else if (value === '--version' || value === '-v') { mode = 'version'; modeSelected = true; }
+    else if (!modeSelected && MODES.has(value)) {
       mode = selectedMode(value, options);
       modeSelected = true;
     }
@@ -25,7 +30,17 @@ export function parseCli(argv) {
         throw new ContractError('invalid_option', `${value} cannot replace the selected ${mode} mode`);
       }
       mode = 'text'; modeSelected = true;
-      if (argv[index + 1] && !argv[index + 1].startsWith('-')) options.prompt.push(argv[++index]);
+      // Why: the next token is the prompt text, not configuration, so a dash-prefixed
+      // token is a missing value (the prompt was meant to be there), never an option to
+      // swallow; a token that is exactly `-` is content. No next token at all is the
+      // documented stdin fallback: text mode then reads the prompt from standard input.
+      const next = argv[index + 1];
+      if (next === undefined) continue;
+      if (next.startsWith('-') && next !== '-') {
+        throw new ContractError('option_value_missing', `${value} requires prompt text`);
+      }
+      options.prompt.push(next);
+      index += 1;
     }
     else if (value === '--manifest' || value === '--config') options.manifestPath = requiredValue(argv[++index], value);
     else if (value === '--session') options.sessionId = requiredValue(argv[++index], '--session');
@@ -37,18 +52,23 @@ export function parseCli(argv) {
     else if (value === '--provider-credential-env') options.providerCredentialEnv = credentialName(argv[++index], value);
     else if (value === '--no-color') options.color = false;
     else if (value === '--reduced-motion') options.reducedMotion = true;
-    else if (mode === 'opencode' && value === '--hostname') options.serveHostname = requiredValue(argv[++index], value);
-    else if (mode === 'opencode' && value === '--port') {
+    // Why these are collected regardless of the mode seen so far: a host may order argv
+    // as `--port 4055 opencode serve`, and the flag would otherwise be unrecoverable
+    // ("unknown option") purely because of ordering. assertModeOptions checks them
+    // against the final mode, so the error stays accurate for a non-opencode mode.
+    else if (value === '--hostname') options.serveHostname = requiredValue(argv[++index], value);
+    else if (value === '--port') {
       options.servePort = parseServePort(requiredValue(argv[++index], value));
     }
-    else if (mode === 'opencode' && value === '--preserve-environment') options.preserveEnvironment = true;
+    else if (value === '--preserve-environment') options.preserveEnvironment = true;
     // Why: a host that spawns NNA as its OpenCode passes --stdio and closes stdin
     // to stop it (OpenChamber does exactly this on Windows, where it has no signal
     // to send). Accepting the flag is what lets that stop reach us.
-    else if (mode === 'opencode' && value === '--stdio') options.serveStdioLease = true;
+    else if (value === '--stdio') options.serveStdioLease = true;
     // Why the actions guard excludes an action already chosen by the mode itself: a
     // bare `serve` sets serveAction, and a later word that names an action is a
-    // second action — still an error, never silently ignored.
+    // second action — still an error, never silently ignored. Action words stay
+    // mode-gated: in every other mode they are ordinary prompt text.
     else if (mode === 'opencode' && OPENCODE_ACTIONS.has(value)) {
       if (options.serveAction) throw new ContractError('invalid_option', 'opencode accepts exactly one action');
       options.serveAction = value;
@@ -70,6 +90,12 @@ export function parseCli(argv) {
 function assertModeOptions(options, mode) {
   if (options.preserveEnvironment && (mode !== 'opencode' || options.serveAction !== 'stop')) {
     throw new ContractError('invalid_option', '--preserve-environment is only valid with opencode stop');
+  }
+  if (options.serveStdioLease && mode !== 'opencode') {
+    throw new ContractError('invalid_option', '--stdio is only valid with opencode');
+  }
+  if ((options.serveHostname !== null || options.servePort !== null) && mode !== 'opencode') {
+    throw new ContractError('invalid_option', '--hostname and --port are only valid with opencode');
   }
 }
 
@@ -98,10 +124,11 @@ const MODES = new Set([
 ]);
 
 // Why: `run` is the managed runtime entry point used by the wiring service's
-// Why: `run` is the managed runtime entry point used by the wiring service's
 // detached start and the login startup script; `serve` is the same operation under
 // the name an OpenChamber-shaped spawn uses. One implementation, two names, so a
-// daemon and a spawned child cannot drift apart.
+// daemon and a spawned child cannot drift apart. `run` is deliberately absent from
+// MODES: it is only reachable as `opencode run` or a bare `serve` spawn, never as
+// a top-level `nna run` (which parses as tui prompt text).
 const OPENCODE_ACTIONS = new Set(['status', 'start', 'stop', 'enable', 'disable', 'run', 'serve']);
 
 /** The operator invocation vocabulary the 20261006-15 census pinned as the
@@ -192,6 +219,11 @@ export const INVOCATION_VOCABULARY = Object.freeze({
 });
 
 function parseServePort(value) {
+  // Why: a strict decimal spelling, not Number(): Number accepts '0x1F90', '1e3' and
+  // '+443', and a host-supplied argv port should not bind a different port than it names.
+  if (typeof value !== 'string' || !/^\d{1,5}$/u.test(value)) {
+    throw new ContractError('invalid_option', '--port requires a TCP port between 1 and 65535');
+  }
   const port = Number(value);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {
     throw new ContractError('invalid_option', '--port requires a TCP port between 1 and 65535');
@@ -201,9 +233,9 @@ function parseServePort(value) {
 
 export async function loadManifest(path) {
   if (!path) throw new ContractError('manifest_required', '--manifest PATH is required');
-  const entry = await stat(path);
-  if (!entry.isFile()) throw new ContractError('manifest_invalid', 'manifest path must identify a regular file');
-  if (entry.size > MAX_MANIFEST_BYTES) throw new ContractError('manifest_too_large', 'manifest file exceeds bound');
+  // Why: no pre-flight stat: the byte bound and regular-file check are enforced after
+  // open() on the opened file's own stat, which is the race-free order and the real
+  // bound enforcement; a pre-open stat describes a file that may already be swapped.
   const bytes = await readBoundedFile(path, MAX_MANIFEST_BYTES);
   let value;
   try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch {
@@ -221,13 +253,21 @@ export async function readPrompt(input, arguments_) {
     }
     return arguments_.join(' ');
   }
-  let result = '';
+  // Why: the bytes are decoded once, not per chunk: a multibyte UTF-8 sequence that
+  // straddles a chunk boundary would become U+FFFD replacement characters in the prompt
+  // if each chunk were decoded independently, and a fatal decoder rejects invalid byte
+  // sequences instead of silently substituting them into provider-bound content.
+  const chunks = [];
   let totalBytes = 0;
   for await (const chunk of input) {
-    totalBytes += Buffer.byteLength(chunk);
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += bytes.length;
     if (totalBytes > MAX_PROMPT_BYTES) throw new ContractError('content_too_large', 'prompt exceeds bound');
-    result += chunk.toString('utf8');
+    chunks.push(bytes);
   }
+  let result;
+  try { result = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)); }
+  catch { throw new ContractError('invalid_content', 'prompt must be valid UTF-8 text'); }
   if (!result.trim()) throw new ContractError('invalid_content', 'prompt is required');
   return result;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCli } from '../src/cli-options.js';
+import { parseCli, readPrompt } from '../src/cli-options.js';
 import { runOpencodeCommand } from '../src/opencode/cli-operation.js';
 
 test('opencode enable parses hostname and port', () => {
@@ -82,4 +82,60 @@ test('runOpencodeCommand rejects a missing or unknown action with exit code 2', 
   });
   assert.equal(code, 2);
   assert.match(written.join(''), /valid actions are/u);
+});
+
+test('informational modes win regardless of their position in argv', () => {
+  assert.equal(parseCli(['tui', '--help']).mode, 'help');
+  assert.equal(parseCli(['text', '-h']).mode, 'help');
+  assert.equal(parseCli(['opencode', 'run', '--version']).mode, 'version');
+  assert.equal(parseCli(['-v']).mode, 'version');
+});
+
+test('a dash-prefixed token after -p is a missing value, never swallowed configuration', () => {
+  assert.throws(() => parseCli(['text', '-p', '--manifest', 'x']), { code: 'option_value_missing' });
+  assert.throws(() => parseCli(['-p', '-q']), { code: 'option_value_missing' });
+  // A lone dash is content, and the prompt text itself may not start with a dash
+  // (there is no end-of-options marker in this vocabulary; document that limit).
+  assert.deepEqual(parseCli(['-p', '-']).prompt, ['-']);
+  assert.deepEqual(parseCli(['-p', 'hello world']).prompt, ['hello world']);
+  // No value token at all remains the stdin fallback.
+  assert.deepEqual(parseCli(['-p']).prompt, []);
+});
+
+test('opencode bind flags are order independent and mode bound', () => {
+  const reversed = parseCli(['--port', '4055', '--stdio', 'opencode', 'serve']);
+  assert.equal(reversed.mode, 'opencode');
+  assert.equal(reversed.servePort, 4055);
+  assert.equal(reversed.serveStdioLease, true);
+  assert.throws(() => parseCli(['tui', '--port', '4055']), { code: 'invalid_option' });
+  assert.throws(() => parseCli(['gateway', '--stdio']), { code: 'invalid_option' });
+});
+
+test('a port is a strict decimal spelling, not a Number() coercion', () => {
+  for (const bad of ['1e3', '0x1F90', ' 443 ', '+443', '4.4']) {
+    assert.throws(() => parseCli(['opencode', 'serve', '--port', bad]), { code: 'invalid_option' }, bad);
+  }
+  assert.equal(parseCli(['opencode', 'serve', '--port', '443']).servePort, 443);
+});
+
+test('stdin prompts decode as whole UTF-8 text, not per chunk', async () => {
+  const { PassThrough } = await import('node:stream');
+  const stream = new PassThrough();
+  const prompt = readPrompt(stream, []);
+  // The emoji is four bytes; the chunk boundary falls inside it on purpose.
+  stream.write(Buffer.from([0x61, 0xf0, 0x9f]));
+  stream.write(Buffer.from([0x92, 0x9c, 0x62]));
+  stream.end();
+  assert.equal(await prompt, 'a\u{1F49C}b');
+  // A non-Buffer chunk is bytes, not a stringified list of numbers.
+  const typed = new PassThrough();
+  const typedPrompt = readPrompt(typed, []);
+  typed.write(new Uint8Array(Buffer.from('ok', 'utf8')));
+  typed.end();
+  assert.equal(await typedPrompt, 'ok');
+  const bad = new PassThrough();
+  const badPrompt = readPrompt(bad, []);
+  bad.write(Buffer.from('ff fe', 'hex'));
+  bad.end();
+  await assert.rejects(badPrompt, { code: 'invalid_content' });
 });
