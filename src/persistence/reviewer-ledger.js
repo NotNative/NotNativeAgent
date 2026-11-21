@@ -480,7 +480,10 @@ function ledgerJson(value) {
       if (reason === 'cycle') {
         throw new ContractError('reviewer_request_circular', 'reviewer request contains a circular reference');
       }
-      return JSON.stringify(current);
+      // Why: JSON.stringify answers undefined (an array hole or a sparse slot) with the
+      // value undefined, not text; in an array position JSON itself emits null, and the
+      // serializer now refuses a textless rejection instead of splicing "undefined" in.
+      return JSON.stringify(current) ?? 'null';
     },
   });
 }
