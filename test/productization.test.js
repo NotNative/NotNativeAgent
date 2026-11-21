@@ -857,8 +857,10 @@ test('resource soak rejects an invalid turn count instead of measuring zero turn
 test('release sealing excludes gitignored development artifacts', async () => {
   const source = await readFile(join(process.cwd(), 'scripts', 'release-gates.js'), 'utf8');
   assert.match(source, /'docs\/planning\/'/u);
-  assert.match(source, /'\.tmp-npm-cache\/'/u);
-  assert.match(source, /'\.npm-cache\/'/u);
+  // Why: vendor/VCS/cache names are excluded as path segments at any depth, not only as
+  // root-anchored prefixes that could never match an included tree.
+  assert.match(source, /'node_modules', '\.git', '\.nna', '\.tmp', '\.tmp-npm-cache', '\.npm-cache'/u);
+  assert.match(source, /name\.split\('\/'\)\.some\(\(segment\) => RELEASE_EXCLUDED_SEGMENTS\.includes\(segment\)\)/u);
   assert.match(source, /RELEASE_INCLUDED_ROOT_FILES/u);
   assert.match(source, /RELEASE_INCLUDED_PREFIXES/u);
   assert.match(source, /releaseEligible\(path\)/u);

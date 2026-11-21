@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from 'node:crypto';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
-const RELEASE_EXCLUDED_PREFIXES = Object.freeze([
+const RELEASE_EXCLUDED_ROOT_PREFIXES = Object.freeze([
   'docs/planning/', 'docs/benchmarks/', 'docs/conformance/',
   'docs/architecture/',
-  'node_modules/', '.git/', '.nna/', '.tmp/', '.tmp-npm-cache/', '.npm-cache/',
+]);
+// Why: these names mean the same thing at any depth. Matched only against the repository root,
+// `src/node_modules/...` or `test/.git/...` started with an included prefix instead and were
+// hashed into the manifest and the version seal, while the root-anchored forms could never match
+// anything the include list admits.
+const RELEASE_EXCLUDED_SEGMENTS = Object.freeze([
+  'node_modules', '.git', '.nna', '.tmp', '.tmp-npm-cache', '.npm-cache',
 ]);
 // docs/ ships product documentation only; planning/development artifacts,
 // architecture records, generated graphs, benchmark reports, and release
@@ -31,14 +37,18 @@ const conformance = conformancePath ? await json(conformancePath) : null;
 const versionLedger = await json('RELEASE_VERSIONS.json');
 const productSource = await requiredText('src/product.js') ?? '';
 if (packageJson && packageJson.license !== 'Apache-2.0') errors.push('package license is not Apache-2.0');
-if (packageJson && Object.keys(packageJson.dependencies ?? {}).length > 0) errors.push('runtime dependencies are not empty');
+verifyRuntimeDependencies();
 if (sbom && sbom.spdxVersion !== 'SPDX-2.3') errors.push('SBOM format is invalid');
 verifyDependencies();
 const versionMatch = /^(\d{8})-([1-9]\d*)$/u.exec(releaseVersion);
 if (!versionMatch) errors.push('VERSION does not use YYYYMMDD-iteration');
 const mappedPackageVersion = versionMatch ? `${versionMatch[1]}.0.${versionMatch[2]}` : null;
 if (packageJson && (packageJson.nna_version !== releaseVersion || packageJson.version !== mappedPackageVersion)) errors.push('package versions disagree with VERSION');
-if (sbom && sbom.packages?.[0]?.versionInfo !== releaseVersion) errors.push('SBOM version disagrees with VERSION');
+if (sbom) {
+  const productPackage = sbomProductPackage();
+  if (!productPackage) errors.push('SBOM does not describe the product package');
+  else if (productPackage.versionInfo !== releaseVersion) errors.push('SBOM version disagrees with VERSION');
+}
 if (!productSource.includes(`VERSION = '${releaseVersion}'`)) errors.push('runtime version disagrees with VERSION');
 if (conformance && conformance.release !== releaseVersion) errors.push('platform conformance version disagrees with VERSION');
 for (const result of conformance?.results ?? []) {
@@ -85,9 +95,34 @@ async function finishReleaseHashes(writeRequested, priorGateErrorCount) {
   const mayWriteHashes = await verifyVersionLedger(
     writeRequested && priorGateErrorCount === 0, !writeRequested || priorGateErrorCount === 0,
   );
+  if (writeRequested && mayWriteHashes && priorGateErrorCount > 0) {
+    // Why: in this mode verifyVersionLedger deliberately records no seal and reports nothing, so
+    // without this line the manifest visibly changes while nothing states that the release is
+    // still unsealed and that a verify run will refuse it.
+    errors.push(`release remains unsealed for ${releaseVersion}: hashes were rewritten while ${priorGateErrorCount} gate error(s) stand`);
+  }
   if (writeRequested) {
     if (mayWriteHashes) await writeHashes();
   } else await verifyReleaseHashes();
+}
+
+// Why: this file already identifies the product package by name (verifyDependencies filters its
+// dependency list on it), so the version check must not trust generation order. Position zero can
+// hold a dependency after a regenerated SBOM, which would fail spuriously or, worse, mask real
+// drift in the product's own versionInfo.
+function sbomProductPackage() {
+  const packages = Array.isArray(sbom?.packages) ? sbom.packages : [];
+  return packages.find((candidate) => candidate.name === packageJson?.name) ?? null;
+}
+
+// Why: npm installs optional dependencies by default and resolves peer dependencies, so both
+// describe code that can load at runtime. Checking only `dependencies` let a dependency move to
+// another map and pass the gate, while the SBOM checks only see what the SBOM happens to list.
+function verifyRuntimeDependencies() {
+  if (!packageJson) return;
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    if (Object.keys(packageJson[field] ?? {}).length > 0) errors.push(`runtime dependencies are not empty: ${field}`);
+  }
 }
 
 function verifyDependencies() {
@@ -113,16 +148,12 @@ function verifyDependencies() {
 }
 
 async function writeHashes() {
-  const files = (await collect(root)).filter((path) => (
-    !path.endsWith('RELEASE_MANIFEST.sha256') && releaseEligible(path)
-  ));
   const lines = [];
-  for (const path of files.sort()) {
-    const name = relative(root, path).replaceAll('\\', '/');
-    const hash = createHash('sha256').update(await readReleaseFile(path, name)).digest('hex');
-    lines.push(`${hash} *${name}`);
+  for (const file of await releaseContentFiles()) {
+    const hash = createHash('sha256').update(await readReleaseFile(file.path, file.name)).digest('hex');
+    lines.push(`${hash} *${file.name}`);
   }
-  await writeFile(join(root, 'RELEASE_MANIFEST.sha256'), `${lines.join('\n')}\n`, 'utf8');
+  await writeAtomic(join(root, 'RELEASE_MANIFEST.sha256'), `${lines.join('\n')}\n`);
 }
 
 async function verifyReleaseHashes() {
@@ -132,12 +163,13 @@ async function verifyReleaseHashes() {
   const expected = new Map();
   for (const line of manifest.split(/\r?\n/u).filter(Boolean)) {
     const match = /^([0-9a-f]{64})\s+\*?(.+)$/u.exec(line);
-    if (!match) { errors.push('release manifest line is malformed'); continue; }
+    // Why: several hundred hashed paths make a nameless "malformed line" message unfindable, and
+    // a later duplicate silently overwrote an earlier hash for the same file.
+    if (!match) { errors.push(`release manifest line is malformed: ${line.slice(0, 160)}`); continue; }
+    if (expected.has(match[2])) errors.push(`release manifest lists the same file twice: ${match[2]}`);
     expected.set(match[2], match[1]);
   }
-  const actualPaths = (await collect(root))
-    .filter((path) => !path.endsWith('RELEASE_MANIFEST.sha256') && releaseEligible(path))
-    .map((path) => relative(root, path).replaceAll('\\', '/')).sort();
+  const actualPaths = (await releaseContentFiles()).map((file) => file.name).sort();
   const differences = [];
   for (const name of actualPaths) {
     const actualHash = createHash('sha256').update(await readReleaseFile(join(root, name), name)).digest('hex');
@@ -181,7 +213,7 @@ async function verifyVersionLedger(recordMissing, reportMissing = true) {
     return true;
   }
   versionLedger.releases.push({ version: releaseVersion, content_sha256: digest });
-  await writeFile(join(root, 'RELEASE_VERSIONS.json'), `${JSON.stringify(versionLedger, null, 2)}\n`, 'utf8');
+  await writeAtomic(join(root, 'RELEASE_VERSIONS.json'), `${JSON.stringify(versionLedger, null, 2)}\n`);
   return true;
 }
 
@@ -218,8 +250,15 @@ async function collect(directory) {
     if (entry.isDirectory()) {
       if (!releaseEligible(path, true)) continue;
       for (const child of await collect(path)) result.push(child);
+      continue;
     }
-    else result.push(path);
+    // Why: only regular files can be release content. A symlink would have the manifest certify
+    // bytes from outside the tree, and a device or FIFO would hang the unbounded read downstream,
+    // so a non-regular entry stops the scan instead of being packaged silently.
+    if (!entry.isFile()) {
+      throw new Error(`release tree holds a non-regular entry: ${relative(root, path).replaceAll('\\', '/')}`);
+    }
+    result.push(path);
   }
   return result;
 }
@@ -227,14 +266,26 @@ async function collect(directory) {
 function releaseEligible(path, isDirectory = false) {
   // Invariant: path.relative strips trailing separators on both POSIX and Windows.
   const name = relative(root, path).replaceAll('\\', '/') + (isDirectory ? '/' : '');
-  if (RELEASE_EXCLUDED_PREFIXES.some((prefix) => name.startsWith(prefix))) return false;
+  if (RELEASE_EXCLUDED_ROOT_PREFIXES.some((prefix) => name.startsWith(prefix))) return false;
+  if (name.split('/').some((segment) => RELEASE_EXCLUDED_SEGMENTS.includes(segment))) return false;
   return RELEASE_INCLUDED_ROOT_FILES.has(name)
     || RELEASE_INCLUDED_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 function run(command, args) {
-  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8' });
-  if (result.status !== 0) errors.push(result.stderr || `${args.join(' ')} failed`);
+  // Why: this spawns the quality gates and the whole test suite, whose combined output passes the
+  // 1 MiB spawnSync default on any red run. Node then truncates and reports a null status, and the
+  // operator was handed a stderr fragment as the cause with the real error dropped.
+  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (result.status === 0) return;
+  const detail = [result.stdout?.trim(), result.stderr?.trim()].filter(Boolean).join('\n');
+  errors.push([
+    `${args.join(' ')} failed: status ${result.status ?? 'null'}`,
+    result.error ? `spawn error: ${result.error.message}` : null,
+    result.signal ? `signal: ${result.signal}` : null,
+    // Bounded: a full suite dump would bury the other gate errors this script reports.
+    detail ? `output (last 4000 chars):\n${detail.slice(-4_000)}` : 'no output captured',
+  ].filter(Boolean).join('\n'));
 }
 
 async function json(path) {
@@ -257,4 +308,26 @@ async function latestConformancePath() {
     errors.push(`${directory} could not be scanned: ${error.code ?? error.message}`);
     return null;
   }
+}
+
+// Why: the manifest excludes exactly itself, not every path whose name happens to end with its
+// name — a suffix match let `docs/notesRELEASE_MANIFEST.sha256` opt out of integrity coverage.
+// One shared walk also keeps the writer and the verifier listing the same content set.
+async function releaseContentFiles() {
+  const files = [];
+  for (const path of await collect(root)) {
+    const name = relative(root, path).replaceAll('\\', '/');
+    if (name === 'RELEASE_MANIFEST.sha256' || !releaseEligible(path)) continue;
+    files.push({ path, name });
+  }
+  return files.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+}
+
+// Why: RELEASE_VERSIONS.json is the seal ledger, and a truncated copy no longer parses, which
+// leaves the gate red with no supported way to re-seal. Writing a sibling and renaming is atomic on
+// one volume, so an interrupted run leaves the previous ledger and manifest intact.
+async function writeAtomic(path, contents) {
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, contents, 'utf8');
+  await rename(temporary, path);
 }

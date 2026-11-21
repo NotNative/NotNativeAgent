@@ -122,14 +122,15 @@ test('release scan prunes excluded trees before traversal', async () => {
     readdir: async (directory) => {
       visited.push(directory);
       if (directory === '/root') return [
-        { name: 'src', isDirectory: () => true }, { name: 'node_modules', isDirectory: () => true },
-        { name: 'desktop', isDirectory: () => true },
+        { name: 'src', isDirectory: () => true, isFile: () => false },
+        { name: 'node_modules', isDirectory: () => true, isFile: () => false },
+        { name: 'desktop', isDirectory: () => true, isFile: () => false },
       ];
-      if (directory === '/root/src') return [{ name: 'product.js', isDirectory: () => false }];
+      if (directory === '/root/src') return [{ name: 'product.js', isDirectory: () => false, isFile: () => true }];
       throw new Error(`excluded directory was traversed: ${directory}`);
     },
     join: posix.join, relative: posix.relative, root: '/root',
-    RELEASE_EXCLUDED_PREFIXES: ['node_modules/', 'integration/'],
+    RELEASE_EXCLUDED_ROOT_PREFIXES: [], RELEASE_EXCLUDED_SEGMENTS: ['node_modules', 'integration'],
     RELEASE_INCLUDED_ROOT_FILES: new Set(), RELEASE_INCLUDED_PREFIXES: ['src/'],
   });
   assert.deepEqual(Array.from(await collect('/root')), ['/root/src/product.js']);
@@ -144,17 +145,17 @@ test('release scan prunes excluded trees with Windows paths', async () => {
     readdir: async (directory) => {
       visited.push(directory);
       if (directory === root) return [
-        { name: 'docs', isDirectory: () => true },
-        { name: 'node_modules', isDirectory: () => true },
+        { name: 'docs', isDirectory: () => true, isFile: () => false },
+        { name: 'node_modules', isDirectory: () => true, isFile: () => false },
       ];
       if (directory === `${root}\\docs`) return [
-        { name: 'planning', isDirectory: () => true },
-        { name: 'INSTALLATION.md', isDirectory: () => false },
+        { name: 'planning', isDirectory: () => true, isFile: () => false },
+        { name: 'INSTALLATION.md', isDirectory: () => false, isFile: () => true },
       ];
       throw new Error(`excluded directory was traversed: ${directory}`);
     },
     join: win32.join, relative: win32.relative, root,
-    RELEASE_EXCLUDED_PREFIXES: ['node_modules/', 'docs/planning/'],
+    RELEASE_EXCLUDED_ROOT_PREFIXES: ['docs/planning/'], RELEASE_EXCLUDED_SEGMENTS: ['node_modules'],
     RELEASE_INCLUDED_ROOT_FILES: new Set(), RELEASE_INCLUDED_PREFIXES: ['docs/'],
   });
   assert.deepEqual(Array.from(await collect(root)), [`${root}\\docs\\INSTALLATION.md`]);
@@ -214,12 +215,16 @@ test('release hash refresh remains possible with unrelated gate errors and stabl
   const text = await source('release-gates.js');
   const orchestration = text.slice(text.indexOf('async function finishReleaseHashes('), text.indexOf('function verifyDependencies()'));
   const calls = [];
+  const errors = [];
   const finish = vm.runInNewContext(`${orchestration}\nfinishReleaseHashes`, {
     verifyVersionLedger: async (...args) => { calls.push(args); return true; },
     writeHashes: async () => calls.push('hashes'), verifyReleaseHashes: async () => assert.fail('write mode'),
+    errors, releaseVersion: '20261120-9',
   });
   await finish(true, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[false, false], 'hashes']);
+  // Rewriting hashes while gates are red must still state that no seal was recorded.
+  assert.match(errors.join('\n'), /release remains unsealed for 20261120-9/u);
 
   const digestSource = text.slice(text.indexOf('async function candidateDigest('), text.indexOf('async function readReleaseFile('));
   const order = [];
@@ -259,4 +264,116 @@ test('release file read failure names the file and remains a gate error', async 
     readFile: async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
   });
   await assert.rejects(readReleaseFile('/root/VERSION', 'VERSION'), /release file could not be read: VERSION: EACCES/u);
+});
+
+test('release scan excludes vendor, VCS and cache directories at any depth', async () => {
+  const text = await source('release-gates.js');
+  const collect = vm.runInNewContext(`${text.slice(text.indexOf('async function collect('), text.indexOf('function run('))}\ncollect`, {
+    readdir: async (directory) => {
+      if (directory === '/root') return [{ name: 'src', isDirectory: () => true, isFile: () => false }];
+      if (directory === '/root/src') return [
+        { name: 'product.js', isDirectory: () => false, isFile: () => true },
+        { name: 'node_modules', isDirectory: () => true, isFile: () => false },
+        { name: '.tmp', isDirectory: () => true, isFile: () => false },
+      ];
+      throw new Error(`vendored or cache tree was traversed: ${directory}`);
+    },
+    join: posix.join, relative: posix.relative, root: '/root',
+    RELEASE_EXCLUDED_ROOT_PREFIXES: [], RELEASE_EXCLUDED_SEGMENTS: ['node_modules', '.git', '.nna', '.tmp'],
+    RELEASE_INCLUDED_ROOT_FILES: new Set(), RELEASE_INCLUDED_PREFIXES: ['src/'],
+  });
+  assert.deepEqual(Array.from(await collect('/root')), ['/root/src/product.js']);
+});
+
+test('release scan refuses a non-regular entry instead of certifying it', async () => {
+  const text = await source('release-gates.js');
+  const collect = vm.runInNewContext(`${text.slice(text.indexOf('async function collect('), text.indexOf('function run('))}\ncollect`, {
+    readdir: async () => [{ name: 'secret', isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true }],
+    join: posix.join, relative: posix.relative, root: '/root',
+    RELEASE_EXCLUDED_ROOT_PREFIXES: [], RELEASE_EXCLUDED_SEGMENTS: [],
+    RELEASE_INCLUDED_ROOT_FILES: new Set(), RELEASE_INCLUDED_PREFIXES: ['src/'],
+  });
+  await assert.rejects(collect('/root/src'), /non-regular entry/u);
+});
+
+test('manifest self-exclusion is exact, so a suffix lookalike stays certified', async () => {
+  const text = await source('release-gates.js');
+  const releaseContentFiles = vm.runInNewContext(`${text.slice(text.indexOf('async function releaseContentFiles('))}\nreleaseContentFiles`, {
+    collect: async () => ['/root/RELEASE_MANIFEST.sha256', '/root/docs/notesRELEASE_MANIFEST.sha256', '/root/src/a.js'],
+    relative: (base, path) => path.slice(`${base}/`.length), root: '/root', releaseEligible: () => true,
+  });
+  const files = await releaseContentFiles();
+  assert.deepEqual(Array.from(files, (item) => item.name), ['docs/notesRELEASE_MANIFEST.sha256', 'src/a.js']);
+});
+
+test('release gate subprocess failure reports the spawn error rather than truncated output', async () => {
+  const text = await source('release-gates.js');
+  const errors = [];
+  let options = null;
+  const run = vm.runInNewContext(`${text.slice(text.indexOf('function run('), text.indexOf('async function json('))}\nrun`, {
+    spawnSync: (command, args, spawnOptions) => {
+      options = spawnOptions;
+      return { status: null, error: new Error('maxBuffer exceeded'), stdout: 'partial output', stderr: '' };
+    },
+    errors, root: '/root',
+  });
+  run(process.execPath, ['--test']);
+  assert.ok(options.maxBuffer >= 64 * 1024 * 1024, `maxBuffer was ${options.maxBuffer}`);
+  assert.match(errors.join(' '), /status null/u);
+  assert.match(errors.join(' '), /spawn error: maxBuffer exceeded/u);
+});
+
+test('SBOM product package is identified by name rather than by position', async () => {
+  const text = await source('release-gates.js');
+  const slice = text.slice(text.indexOf('function sbomProductPackage('), text.indexOf('function verifyRuntimeDependencies('));
+  const lookup = (packages, name) => vm.runInNewContext(`${slice}\nsbomProductPackage`, {
+    sbom: { packages }, packageJson: { name },
+  })();
+  // A regenerated SBOM that lists a dependency first must not move the version check.
+  const found = lookup([{ name: 'SearXNG', versionInfo: 'other' }, { name: 'not-native-agent', versionInfo: 'v1' }], 'not-native-agent');
+  assert.equal(found.versionInfo, 'v1');
+  assert.equal(lookup([{ name: 'SearXNG' }], 'not-native-agent'), null);
+});
+
+test('the dependency gate checks optional and peer maps, not only dependencies', async () => {
+  const text = await source('release-gates.js');
+  const errors = [];
+  const slice = text.slice(text.indexOf('function verifyRuntimeDependencies('), text.indexOf('function verifyDependencies()'));
+  vm.runInNewContext(`${slice}\nverifyRuntimeDependencies`, {
+    packageJson: { dependencies: {}, optionalDependencies: { leftpad: '1.0.0' }, peerDependencies: { react: '19.0.0' } },
+    errors,
+  })();
+  assert.deepEqual(errors, ['runtime dependencies are not empty: optionalDependencies', 'runtime dependencies are not empty: peerDependencies']);
+});
+
+test('seal artifacts are written beside the target and renamed into place', async () => {
+  const text = await source('release-gates.js');
+  const writes = [];
+  const renames = [];
+  const writeAtomic = vm.runInNewContext(`${text.slice(text.indexOf('async function writeAtomic('))}\nwriteAtomic`, {
+    writeFile: async (path, contents) => writes.push([path, contents]),
+    rename: async (from, to) => renames.push([from, to]),
+    process: { pid: 4242 },
+  });
+  await writeAtomic('/root/RELEASE_VERSIONS.json', '{}');
+  assert.deepEqual(Array.from(writes), [['/root/RELEASE_VERSIONS.json.4242.tmp', '{}']]);
+  assert.deepEqual(Array.from(renames), [['/root/RELEASE_VERSIONS.json.4242.tmp', '/root/RELEASE_VERSIONS.json']]);
+});
+
+test('a malformed or duplicated manifest line names itself instead of vanishing', async () => {
+  const text = await source('release-gates.js');
+  const errors = [];
+  const manifest = ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa *src/a.js',
+    'this line is not a hash entry',
+    'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *src/a.js'].join('\n');
+  const verify = vm.runInNewContext(`${text.slice(text.indexOf('async function verifyReleaseHashes('), text.indexOf('async function verifyVersionLedger('))}\nverifyReleaseHashes`, {
+    readFile: async () => manifest,
+    releaseContentFiles: async () => [{ name: 'src/a.js', path: '/root/src/a.js' }],
+    readReleaseFile: async () => Buffer.from('bytes'),
+    createHash: () => ({ update() { return this; }, digest: () => 'a'.repeat(64) }),
+    join: (_root, name) => `/root/${name}`, root: '/root', errors,
+  });
+  await verify();
+  assert.match(errors.join(' '), /malformed: this line is not a hash entry/u);
+  assert.match(errors.join(' '), /lists the same file twice: src\/a\.js/u);
 });

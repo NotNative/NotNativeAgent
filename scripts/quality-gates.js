@@ -52,8 +52,13 @@ if (packageJson !== undefined && (packageJson === null || typeof packageJson !==
   errors.push('package.json is not a JSON object');
   packageJson = null;
 }
-if (packageJson && Object.keys(packageJson.dependencies ?? {}).length > 0) {
-  errors.push('runtime dependencies exist without an updated dependency review');
+// Why: npm installs optional dependencies by default and resolves peer dependencies, so all three
+// maps describe code that can load at runtime. Checking only `dependencies` let a dependency move
+// to another map and pass the gate.
+for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+  if (packageJson && Object.keys(packageJson[field] ?? {}).length > 0) {
+    errors.push(`runtime dependencies exist without an updated dependency review: ${field}`);
+  }
 }
 
 const graphCheck = spawnSync(process.execPath, [join(root, 'scripts', 'repository-graph.js'), '--check'], { encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
