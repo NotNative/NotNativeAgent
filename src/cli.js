@@ -23,7 +23,7 @@ import { runSecretBrokerCommand } from './secret-broker-cli.js';
 import { runWebBrowseCommand } from './web-browse-cli.js';
 import { runUpdateCommand } from './update-cli.js';
 import { runIntegrationCommand } from './integration-cli.js';
-import { runOpencodeCommand } from './opencode/cli-operation.js';
+import { runOpencodeCommand, opencodeCommandResult } from './opencode/cli-operation.js';
 import { WIRED_OPENCODE_VERSION } from './opencode/version.js';
 import { installProcessFatalBoundary } from './process-fatal-boundary.js';
 import { cliErrorCode } from './cli-error-code.js';
@@ -40,13 +40,17 @@ try {
   else if (['version', '--version', '-v'].includes(options.mode)) process.stdout.write(`${contractVersion()}\n`);
   else if (options.mode === 'headless') {
     const paths = await runtimePaths();
-    let operatorConfig;
-    const loadOperatorConfig = async () => {
-      operatorConfig ??= resolveManifest(await loadStartupManifestDocument({
+    // Why: the operator configuration is memoized as a promise, not a value: two host
+    // paths may request it concurrently, and a value memo would run the manifest load
+    // twice and let the second assignment win, so a caller could observe a different
+    // configuration than the one it awaited. A rejected load stays cached: the same
+    // document will fail the same way. The loader's stdin prompts only run when no
+    // manifest exists, before runHeadless consumes the stream for protocol frames.
+    let operatorConfigPromise = null;
+    const loadOperatorConfig = () => operatorConfigPromise ??= (async () =>
+      resolveManifest(await loadStartupManifestDocument({
         paths, input: process.stdin, output: process.stderr, diagnostics: process.stderr,
-      }));
-      return operatorConfig;
-    };
+      })))();
     await runHeadless(process.stdin, process.stdout, process.stderr, {
       ...productOptions(paths), providerProfile: options.providerProfile, loadOperatorConfig, fatalBoundary,
     });
@@ -90,13 +94,13 @@ try {
     const result = await runOpencodeCommand(options, paths, {
       output: process.stdout, diagnostics: process.stderr,
     });
-    // Why: the managed run worker blocks via signals and never returns; usage errors exit
-    // 2, and only lifecycle results become command output, in the same JSON
-    // envelope as `gateway`.
-    if (result === 2) process.exitCode = 2;
-    else if (['status', 'start', 'stop', 'enable', 'disable'].includes(options.serveAction)) {
-      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    }
+    // Why: the managed run worker blocks via signals and normally never returns; usage
+    // errors exit 2, lifecycle results print in the same JSON envelope as `gateway`,
+    // and a run/serve worker that does return reports its own exit code explicitly —
+    // a non-clean stop (the --stdio lease) must not surface as success.
+    const mapped = opencodeCommandResult(options, result);
+    if (mapped.output !== null) process.stdout.write(`${mapped.output}\n`);
+    if (mapped.exitCode !== 0) process.exitCode = mapped.exitCode;
   }
   else if (options.mode === 'update') {
     process.exitCode = await runUpdateCommand(options.prompt, await runtimePaths(), {
@@ -121,6 +125,9 @@ try {
       hookRoots: runtimeHookRoots(paths, effective.project),
       skillRoots: runtimeSkillRoots(paths, effective.project),
     });
+    // Why: the audit trail records for the whole session; a flush only before the TUI
+    // starts would leave every event recorded since unflushed and losable at shutdown.
+    await startupLog.flush();
   } else if (options.mode === 'text') {
     const paths = await runtimePaths();
     const startupLog = await new StructuredLog({ path: join(paths.logs, RUNTIME_LOG_FILE) }).initialize();
@@ -137,13 +144,25 @@ try {
   } else if (options.mode === 'sessions') {
     await sessionCommand(options.prompt, await runtimePaths());
   } else {
+    // Why: unreachable today — parseCli only assigns modes drawn from MODES (plus text),
+    // and every one is handled above; the guard exists so a future mode added to
+    // cli-options.js cannot silently fall into prompt words, and this stays the one
+    // place that names the fallback.
     process.stderr.write('nna: invalid_invocation\n'); process.exitCode = 2;
   }
 } catch (error) {
   process.stderr.write(`nna: ${cliErrorCode(error)}\n`);
   process.exitCode = 2;
 } finally {
-  fatalBoundary.dispose();
+  // Why: cleanup is guarded so a dispose failure can neither replace the primary
+  // failure's code and exit status, nor turn a successful run into a crash.
+  try { fatalBoundary.dispose(); }
+  catch (cleanup) {
+    if (!process.exitCode) {
+      process.stderr.write(`nna: ${cliErrorCode(cleanup)}\n`);
+      process.exitCode = 2;
+    }
+  }
 }
 
 /**
@@ -207,12 +226,15 @@ function help() {
 
 async function runtimePaths() {
   const paths = await ensureUserDataPaths();
-  await loadManagedProviderCredentials(paths);
-  await loadManagedMcpCredentials(paths);
+  // Why: parallel — the two managed credential stores are independent, and awaiting
+  // them sequentially doubles the keychain wait on every subcommand.
+  await Promise.all([loadManagedProviderCredentials(paths), loadManagedMcpCredentials(paths)]);
   return paths;
 }
 
-async function sessionCommand(args, paths = userDataPaths()) {
+// Why: `paths` is always supplied at the call site; the dead default invited callers to
+// skip the ensured data tree.
+async function sessionCommand(args, paths) {
   if (!Array.isArray(args) || args.length === 0) {
     throw Object.assign(new Error('sessions command requires an action'), { code: 'session_action_required' });
   }

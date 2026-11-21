@@ -129,7 +129,7 @@ const MODES = new Set([
 // daemon and a spawned child cannot drift apart. `run` is deliberately absent from
 // MODES: it is only reachable as `opencode run` or a bare `serve` spawn, never as
 // a top-level `nna run` (which parses as tui prompt text).
-const OPENCODE_ACTIONS = new Set(['status', 'start', 'stop', 'enable', 'disable', 'run', 'serve']);
+export const OPENCODE_ACTIONS = new Set(['status', 'start', 'stop', 'enable', 'disable', 'run', 'serve']);
 
 /** The operator invocation vocabulary the 20261006-15 census pinned as the
  * 23 `invocation:*` operator_action rows (validator parseCli). One row per

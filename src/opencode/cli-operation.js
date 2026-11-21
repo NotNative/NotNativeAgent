@@ -3,6 +3,7 @@
 // managed `run` runtime used by the wiring service's detached start, and the
 // gateway-style lifecycle commands (status, start, stop, enable, disable)
 // that install/remove the login startup script and OpenChamber environment.
+import { OPENCODE_ACTIONS } from '../cli-options.js';
 import { join } from 'node:path';
 import { startOpencodeServe } from './serve.js';
 import { StructuredLog } from '../structured-log.js';
@@ -27,6 +28,22 @@ const RUNTIME_LOG_FILE = 'runtime.ndjson';
  * once per service start rather than a hang.
  */
 const OPENCHAMBER_CANDIDATE_PORTS = Object.freeze([3000, 3001, 5173, 4096]);
+
+// Why: derived from the parser's action vocabulary, not a second literal list, so an
+// action added there cannot silently fall out of the CLI's result mapping here.
+const LIFECYCLE_ACTIONS = new Set([...OPENCODE_ACTIONS].filter((action) => action !== 'run' && action !== 'serve'));
+
+/** Maps a completed `nna opencode` command onto its process exit code and output. */
+export function opencodeCommandResult(options, result) {
+  if (result === 2) return { exitCode: 2, output: null };
+  if (LIFECYCLE_ACTIONS.has(options.serveAction)) {
+    return { exitCode: 0, output: JSON.stringify(result, null, 2) };
+  }
+  // Why explicit: the run/serve worker normally never returns, but a host that stops
+  // it by closing stdin (the --stdio lease) or a failed stop does; reporting its
+  // numeric result keeps a non-clean stop from surfacing as exit code 0.
+  return { exitCode: typeof result === 'number' && Number.isInteger(result) ? result : 0, output: null };
+}
 
 export async function runOpencodeCommand(options, paths, scope = {}) {
   const diagnostics = scope.diagnostics ?? { write: () => undefined };

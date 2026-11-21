@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCli, readPrompt } from '../src/cli-options.js';
-import { runOpencodeCommand } from '../src/opencode/cli-operation.js';
+import { parseCli, readPrompt, OPENCODE_ACTIONS } from '../src/cli-options.js';
+import { runOpencodeCommand, opencodeCommandResult } from '../src/opencode/cli-operation.js';
+
+test('the exported action vocabulary stays the single lifecycle authority', () => {
+  assert.deepEqual([...OPENCODE_ACTIONS].sort(), ['disable', 'enable', 'run', 'serve', 'start', 'status', 'stop']);
+});
 
 test('opencode enable parses hostname and port', () => {
   const parsed = parseCli(['opencode', 'enable', '--hostname', '127.0.0.1', '--port', '4055']);
@@ -138,4 +142,15 @@ test('stdin prompts decode as whole UTF-8 text, not per chunk', async () => {
   bad.write(Buffer.from('ff fe', 'hex'));
   bad.end();
   await assert.rejects(badPrompt, { code: 'invalid_content' });
+});
+
+test('the opencode command result mapping reports lifecycle output and worker exit codes', () => {
+  assert.equal(opencodeCommandResult({ serveAction: 'stop' }, { ok: 1 }).output, JSON.stringify({ ok: 1 }, null, 2));
+  assert.equal(opencodeCommandResult({ serveAction: 'enable' }, { ok: 1 }).exitCode, 0);
+  assert.equal(opencodeCommandResult({ serveAction: 'deploy' }, 2).exitCode, 2);
+  assert.equal(opencodeCommandResult({ serveAction: 'deploy' }, 2).output, null);
+  // A worker that does return — the --stdio lease stop, a failed stop — keeps its code.
+  assert.equal(opencodeCommandResult({ serveAction: 'run' }, 7).exitCode, 7);
+  assert.equal(opencodeCommandResult({ serveAction: 'serve' }, undefined).exitCode, 0);
+  assert.equal(opencodeCommandResult({ serveAction: 'serve' }, null).output, null);
 });
