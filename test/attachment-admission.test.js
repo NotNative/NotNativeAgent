@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AttachmentManager } from '../src/attachments.js';
-import { AttachmentObservationRouter, validateAttachmentBytes } from '../src/attachments.js';
+import { AttachmentManager, AttachmentObservationRouter, validateAttachmentBytes } from '../src/attachments.js';
+import { CapabilityCache } from '../src/capability-cache.js';
 import { ContractError } from '../src/ids.js';
 
 const PNG_A = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
@@ -74,6 +74,27 @@ test('a text event without a text field contributes nothing instead of the strin
     } });
     const result = await router.observe(await managedItem(root, PNG_A), 'ctx', undefined);
     assert.equal(result.text, 'clean');
+  });
+});
+
+test('only a definitive image refusal is memoised as a capability verdict', async () => {
+  await withTemporary('nna-attach-capability-', async (root) => {
+    const cache = new CapabilityCache();
+    const vision = { profile: { id: 'vision' }, model: 'v', maxOutputTokens: 8, deadlineMs: null };
+    const primary = { profile: { id: 'primary' }, model: 'p', maxOutputTokens: 8, deadlineMs: null };
+    const failing = (code) => new AttachmentObservationRouter({
+      config: { version: 1 },
+      resolve: (role) => (role === 'vision' ? vision : primary),
+      provider: () => ({ stream: async function * () { throw new ContractError(code, 'down'); } }),
+    }, cache);
+    // A transient failure is not a capability fact and must not poison the route.
+    await assert.rejects(failing('attachment_route_timeout').observe(await managedItem(root, PNG_A), 'x', undefined),
+      { code: 'attachment_route_timeout' });
+    assert.equal(cache.get(vision, 'image_input', 1), 'unknown');
+    // The model's explicit refusal is the definitive verdict.
+    await assert.rejects(failing('provider_image_unsupported').observe(await managedItem(root, PNG_A), 'x', undefined),
+      { code: 'provider_image_unsupported' });
+    assert.equal(cache.get(vision, 'image_input', 1), false);
   });
 });
 

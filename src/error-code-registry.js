@@ -178,7 +178,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'ingress_capacity_invalid', 'initialization_manifest_invalid', 'initialization_required',
     'integration_bind_invalid', 'integration_command_invalid', 'integration_permission_denied',
     'integration_timeout_invalid', 'integration_token_invalid', 'interactive_decision_forbidden',
-    'capability_invalid',
+    'capability_invalid', 'capability_cache_invalid',
     'key_conflict', 'key_safety_missing', 'key_unsupported',
     'learning_authority_invalid', 'learning_authority_required', 'learning_candidate_not_proposed',
     'learning_evidence_ineligible', 'learning_evidence_missing', 'learning_evidence_required',

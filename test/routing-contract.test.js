@@ -297,6 +297,29 @@ test('capability cache evicts least recently used route records under configurat
   assert.equal(cache.get(route, 'image_input', 256), false);
 });
 
+test('capability keys distinguish absent identity fields from explicit nulls', () => {
+  const cache = new CapabilityCache();
+  const absent = { profile: { id: 'p', endpoint: 'http://127.0.0.1:1/v1' }, model: undefined };
+  const nulled = { profile: { id: 'p', endpoint: 'http://127.0.0.1:1/v1' }, model: null };
+  const settled = { profile: { id: 'p', endpoint: 'http://127.0.0.1:1/v1' }, model: 'model-a' };
+  cache.record(absent, 'image_input', 1, true);
+  cache.record(nulled, 'image_input', 1, false);
+  assert.equal(cache.get(absent, 'image_input', 1), true);
+  assert.equal(cache.get(nulled, 'image_input', 1), false);
+  assert.equal(cache.get(settled, 'image_input', 1), 'unknown');
+});
+
+test('capability verdicts and identities are validated on write', () => {
+  const cache = new CapabilityCache();
+  const route = { profile: { id: 'primary', endpoint: 'http://127.0.0.1:1/v1' }, model: 'model-a' };
+  assert.throws(() => cache.record(route, 'image_input', 1, 'nope'), { code: 'capability_cache_invalid' });
+  assert.throws(() => cache.record({ profile: null }, 'image_input', 1, true), { code: 'capability_cache_invalid' });
+  assert.throws(() => cache.record(route, '', 1, true), { code: 'capability_cache_invalid' });
+  assert.equal(cache.get({ profile: {} }, 'image_input', 1), 'unknown');
+  cache.record(route, 'image_input', 1, true);
+  assert.equal(cache.get(route, 'image_input', 1), true);
+});
+
 test('AC-ROUTE-02 a route never resolves outside its own assignment or the primary', () => {
   const config = resolveManifest({ providers, routes: {
     primary: { provider_id: 'local-vision', required_capabilities: ['tools'] },

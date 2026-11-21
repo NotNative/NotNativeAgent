@@ -309,7 +309,12 @@ export class AttachmentObservationRouter {
         attempts.push(attemptFact(vision, 'consumed'));
         return { ...result, logicalRequestId, attempts };
       } catch (error) {
-        this.cache.record(vision, 'image_input', this.router.config.version, false);
+        // Why: only the model's explicit refusal is a capability fact. A timeout or a
+        // transport reset memoised as "cannot take images" would poison the route for the
+        // whole configuration version, so transient failures leave the verdict untouched.
+        if (error.code === 'provider_image_unsupported') {
+          this.cache.record(vision, 'image_input', this.router.config.version, false);
+        }
         attempts.push(attemptFact(vision, error.code ?? 'failed'));
         throw annotateRouteError(error, logicalRequestId, attempts);
       }
