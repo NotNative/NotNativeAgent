@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveManifest } from '../src/config.js';
+
+const provider = { id: 'local', endpoint: 'http://127.0.0.1:9/v1', model: 'test', trust_zone: 'loopback' };
+
+/** A minimal valid manifest with the provider replaced or extra keys added. */
+function manifest(overrides = {}, extra = {}) {
+  return resolveManifest({ provider: { ...provider, ...overrides }, ...extra });
+}
+
+test('trust zones classify the full loopback and private address space', () => {
+  for (const [endpoint, zone] of [
+    ['http://127.0.0.1:9/v1', 'loopback'],
+    ['http://127.200.1.1:9/v1', 'loopback'],
+    ['http://0.0.0.0:9/v1', 'loopback'],
+    ['http://localhost:9/v1', 'loopback'],
+    ['http://10.0.0.5:9/v1', 'private_network'],
+    ['http://172.16.0.5:9/v1', 'private_network'],
+    ['http://192.168.1.5:9/v1', 'private_network'],
+    ['http://169.254.169.254:9/v1', 'private_network'],
+    ['http://100.64.0.5:9/v1', 'private_network'],
+    ['http://8.8.8.8:9/v1', 'public_network'],
+    ['http://[::1]:9/v1', 'loopback'],
+    ['http://[::]:9/v1', 'loopback'],
+    ['http://[fe80::1]:9/v1', 'private_network'],
+    ['http://[fc00::1]:9/v1', 'private_network'],
+    ['http://[::ffff:192.168.1.5]:9/v1', 'private_network'],
+    ['http://[::ffff:8.8.8.8]:9/v1', 'public_network'],
+    ['http://[2001:db8::1]:9/v1', 'public_network'],
+  ]) {
+    assert.equal(manifest({ endpoint, trust_zone: zone }).connectionRecords.local.trustZone, zone, endpoint);
+  }
+  // A mis-declared zone is refused: the endpoint dictates the zone, not the operator.
+  assert.throws(() => manifest({ endpoint: 'http://8.8.8.8:9/v1', trust_zone: 'private_network' }),
+    { code: 'invalid_trust_zone' });
+});
+
+test('a credential on plaintext outside loopback is refused for MCP; LAN provider http stays legal', () => {
+  assert.throws(() => manifest({}, { mcp_servers: [{ id: 'm', transport: 'streamable_http',
+    endpoint: 'http://mcp.example/private', credential_env: 'LOCAL_TOKEN' }] }), { code: 'invalid_endpoint' });
+  assert.doesNotThrow(() => manifest({}, { mcp_servers: [{ id: 'm', transport: 'streamable_http',
+    endpoint: 'http://mcp.example/private' }] }));
+  assert.doesNotThrow(() => manifest({ endpoint: 'http://127.0.0.1:9/v1', credential_env: 'LOCAL_TOKEN' }));
+});
+
+test('mission identities must be strings, not coerced numbers', () => {
+  const mission = {
+    outcome: 'Do the bounded thing.', id: 'm-1', revocation_id: 'r-1',
+    resources: ['workspace'], targets: [], side_effects: ['read_only'], credential_refs: [],
+    not_before: '2020-01-01T00:00:00.000Z', expires_at: '2099-01-01T00:00:00.000Z',
+    bounds: { max_turns: 2, max_tool_calls: 3, max_duration_ms: 60_000 },
+    termination: { suspend_on: [], terminate_on: ['budget_exhaustion', 'expiration', 'disconnect'] },
+  };
+  const host = { missionPrincipal: 'authenticated-stdio-host' };
+  assert.throws(() => resolveManifest({ provider, mission: { ...mission, id: 20260728 } }, host),
+    { code: 'invalid_mission' });
+  // Multi-line targets are admitted, and the byte bound is real.
+  const multiline = { ...mission, targets: ['first line\nsecond line'] };
+  assert.doesNotThrow(() => resolveManifest({ provider, mission: multiline }, host));
+  const oversize = { ...mission, targets: ['字'.repeat(2_100)] };
+  assert.throws(() => resolveManifest({ provider, mission: oversize }, host), { code: 'invalid_mission' });
+});
+
+test('MCP server ids must be strings and conflicting route citations are refused', () => {
+  assert.throws(() => manifest({}, { mcp_servers: [{ id: 123, transport: 'stdio', command: 'x' }] }),
+    { code: 'invalid_mcp_config' });
+  // In the connections form, selection_id and provider_id are same-era keys.
+  const doc = (route) => ({
+    connections: [{ id: 'local', endpoint: 'http://127.0.0.1:9/v1', trust_zone: 'loopback' }],
+    model_selections: [{ connection_id: 'local', model: 'test' }],
+    routes: { reviewer: route },
+  });
+  assert.throws(() => resolveManifest(doc({ selection_id: 'local-test', provider_id: 'other' })),
+    { code: 'route_inheritance_invalid' });
+  assert.doesNotThrow(() => resolveManifest(doc({ selection_id: 'local-test', provider_id: 'local-test' })));
+});
+
+test('security-like unknown keys stay fail-closed while lookalikes are ordinary warnings', () => {
+  // permission_mode is refused by the review-override floor with its own code.
+  for (const bad of ['skip_reviews', 'review_period', 'auto_approvals', 'security_hardening']) {
+    assert.throws(() => manifest({}, { [bad]: 1 }), { code: 'unknown_security_key' }, bad);
+  }
+  for (const lookalike of ['preview_max_bytes', 'interview_mode']) {
+    const resolved = manifest({}, { [lookalike]: 1 });
+    assert.ok(resolved.warnings.some((warning) => warning.includes(lookalike)), lookalike);
+  }
+});
+
+test('an inherited MCP timeout fallback must satisfy the inheriting rule bounds', () => {
+  const server = { id: 'example', transport: 'stdio', command: 'example', timeout_ms: 4500 };
+  const config = resolveManifest({ provider, mcp_servers: [server] });
+  assert.equal(config.mcpServers[0].connectTimeoutMs, 4500);
+  assert.equal(config.mcpServers[0].shutdownTimeoutMs, 2000);
+});

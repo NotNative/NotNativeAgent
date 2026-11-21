@@ -69,7 +69,7 @@ export function resolveManifest(manifest = {}, options = {}) {
     applicationPolicy: stringOrEmpty(manifest.application_system_prompt),
     skills: executionManifest && !executionManifest.allowedCapabilities.includes('skills') ? Object.freeze([]) : skills,
     mission: validateMission(manifest.mission, options.missionPrincipal),
-    workspaceRoot: resolve(optionalString(manifest.workspace_root) ?? process.cwd()),
+    workspaceRoot: workspaceRootOf(manifest),
     attachments: capabilityConfig(attachments, executionManifest, 'attachments'),
     memory: capabilityConfig(memory, executionManifest, 'memory'),
     dream,
@@ -141,7 +141,7 @@ function validateExecutionManifest(manifest, options, routes, profiles, skills) 
     id: options.executionManifestId, hostOrigin: options.hostOrigin ?? 'stdio-parent',
     principal: options.principal, hostIdentity: validateHostIdentity(options.hostIdentity),
     allowedCapabilities: [...allowed], allowedTools, disconnectPolicy,
-    workspaceRoot: resolve(optionalString(manifest.workspace_root) ?? process.cwd()),
+    workspaceRoot: workspaceRootOf(manifest),
     persistence: manifest.persistence ?? 'durable', configurationVersion: 1,
     primaryRoute: {
       providerId: primary.providerId, model: primary.model, endpoint: provider.endpoint,
@@ -239,9 +239,13 @@ function validateProvider(value) {
 }
 function validateManifestKeys(manifest) {
   const warnings = [];
+  // Why: word-boundary aligned tokens, not a bare substring scan: 'preview_max_bytes' and
+  // 'interview_mode' contain 'review' but are not review governance, so they are warnings
+  // like any other unknown key. Review-adjacent keys stay fail-closed on purpose.
+  const securityTokens = /(?:^|_)(?:review|permission|ledger|revalid|approv|security|sandbox)[a-z]*(?:_|$)/iu;
   for (const key of Object.keys(manifest)) {
     if (KNOWN_KEYS.has(key)) continue;
-    if (/review|permission|ledger|revalid|auto.?approv|security|sandbox/iu.test(key)) {
+    if (securityTokens.test(key)) {
       throw configurationError('unknown_security_key', `unknown security-relevant manifest key ${key}`, key);
     }
     warnings.push(`unknown manifest key ignored: ${key}`);
@@ -274,11 +278,23 @@ function buildRoutes(value, profile, profiles, providerMs) {
     const route = isRecord(input[role]) ? input[role] : {};
     // Compatibility: a stored route names the connection that serves it. Older documents named
     // the provider that served it, so both keys resolve the same assignment.
-    const cited = route.selection_id ?? route.connection_id ?? route.provider_id;
-    const assigned = role === 'primary' || cited != null || route.model != null;
+    const citations = [route.selection_id, route.connection_id, route.provider_id]
+      .filter((item) => item !== undefined && item !== null);
+    // Why: disagreeing aliases during a format migration must not silently bind the route
+    // to whichever key sorts first; the operator named one connection.
+    if (new Set(citations).size > 1) {
+      throw new ContractError('route_inheritance_invalid', `route ${role} cites conflicting connection identities`);
+    }
+    const cited = citations[0] ?? null;
+    const assigned = role === 'primary' || cited !== null || (route.model !== undefined && route.model !== null);
+    // Compatibility: routes.primary.deadline_ms is a supported setting; the primary
+    // deadline canonicalizes through the provider timeout setting, not this override slot.
     const deadlineOverrideMs = role === 'primary' ? null : providerRouteDeadlineOverride(route.deadline_ms);
     const temperatureOverride = scalar('routes.{role}.temperature', route.temperature);
     const inherited = role === 'primary' ? null : result.primary;
+    // Invariant: a route that names only a model deliberately inherits the primary's
+    // connection (endpoint, zone, credential); that is the documented specialist-route
+    // behavior pinned by the route contract tests, not an accident to reject.
     if (!assigned && !inherited) throw new ContractError('route_inheritance_invalid', `route ${role} has no Primary route to inherit`);
     const providerId = assigned ? (cited ?? inherited?.providerId ?? profile.id) : inherited.providerId;
     const model = assigned ? (route.model ?? profiles[providerId]?.model ?? profile.model) : inherited.model;
@@ -328,7 +344,9 @@ function validateMcpServers(value) {
   }
   const ids = new Set();
   return value.map((entry) => {
-    if (!isRecord(entry) || !/^[A-Za-z0-9_-]{1,64}$/u.test(entry.id ?? '') || ids.has(entry.id)) {
+    // Why: the id must be a string before the pattern check; a coerced numeric id would
+    // pass the pattern and then never match its own string form in downstream lookups.
+    if (!isRecord(entry) || typeof entry.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/u.test(entry.id) || ids.has(entry.id)) {
       throw new ContractError('invalid_mcp_config', 'MCP server ids must be unique safe identifiers');
     }
     ids.add(entry.id);
@@ -339,12 +357,14 @@ function validateMcpServer(entry) {
   if (!['stdio', 'streamable_http'].includes(entry.transport)) {
     throw new ContractError('invalid_mcp_transport', 'MCP transport must be stdio or streamable_http');
   }
-  const timeoutMs = entry.timeout_ms ?? scalar('mcp_servers[*].timeout_ms', undefined);
+  // Why: credential and header validation run before the timeout scalars; a malformed
+  // credential must be reported even when the timeout value is also invalid.
   const credentialEnv = optionalString(entry.credential_env), credential = normalizeCredentialBinding(entry.credential, credentialEnv);
   const target = credentialTarget(optionalString(entry.credential_target));
+  const timeoutMs = scalar('mcp_servers[*].timeout_ms', entry.timeout_ms);
   const common = {
     id: entry.id, transport: entry.transport, enabled: entry.enabled === true,
-    timeoutMs: scalar('mcp_servers[*].timeout_ms', entry.timeout_ms, timeoutMs),
+    timeoutMs,
     connectTimeoutMs: scalar('mcp_servers[*].connect_timeout_ms', entry.connect_timeout_ms, timeoutMs),
     listTimeoutMs: scalar('mcp_servers[*].list_timeout_ms', entry.list_timeout_ms, timeoutMs),
     callTimeoutMs: scalar('mcp_servers[*].call_timeout_ms', entry.call_timeout_ms, timeoutMs),
@@ -364,6 +384,7 @@ function validateMcpServer(entry) {
     return { ...common, command: entry.command, args: stringArray(entry.args), cwd: optionalString(entry.cwd) };
   }
   const endpoint = parseEndpoint(entry.endpoint, 'MCP server');
+  assertCredentialTransport(endpoint, credential, 'MCP server');
   return { ...common, endpoint: endpoint.href };
 }
 function validateHeaderEnvironment(value) {
@@ -391,7 +412,9 @@ function stringArray(value) {
   return [...value];
 }
 function capability(value) {
-  return value === true ? true : value === false ? false : 'unknown';
+  if (value === true) return true;
+  if (value === false) return false;
+  return 'unknown';
 }
 function validateRouteCapabilities(value) {
   if (value === undefined) return Object.freeze([]);
@@ -409,7 +432,11 @@ function validateMission(value, principal) {
   if (!isRecord(value) || typeof value.outcome !== 'string' || value.outcome.length === 0) {
     throw new ContractError('invalid_mission', 'mission requires an intended outcome');
   }
-  if (!/^[A-Za-z0-9_-]{1,128}$/u.test(value.id ?? '') || !/^[A-Za-z0-9_-]{1,128}$/u.test(value.revocation_id ?? '')) {
+  // Why: the identity fields must be strings before the pattern check; RegExp.test
+  // coerces, so a numeric id would pass here and then never match a string comparison
+  // downstream — a revocation check that fails open.
+  if (typeof value.id !== 'string' || typeof value.revocation_id !== 'string'
+    || !/^[A-Za-z0-9_-]{1,128}$/u.test(value.id) || !/^[A-Za-z0-9_-]{1,128}$/u.test(value.revocation_id)) {
     throw new ContractError('invalid_mission', 'mission and revocation identities must be bounded safe identifiers');
   }
   const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u;
@@ -422,7 +449,10 @@ function validateMission(value, principal) {
   const allowed = new Set(['max_turns', 'max_tool_calls', 'max_duration_ms']);
   if (Object.keys(bounds).some((key) => !allowed.has(key))) throw new ContractError('invalid_mission', 'mission resource bounds are invalid');
   const resources = missionStrings(value.resources, 'resources', 32, /^[A-Za-z0-9_.:-]{1,128}$/u);
-  const targets = missionStrings(value.targets, 'targets', 128, /^.{1,4096}$/u);
+  // Why: the target bound is in bytes, not code units, and the pattern admits line
+  // terminators: a target may be a multi-line statement, and the byte bound matches
+  // the semantics used for the mission outcome above.
+  const targets = missionStrings(value.targets, 'targets', 128, /^[\s\S]{1,4096}$/u, null, false, 4_096);
   const sideEffects = missionStrings(value.side_effects, 'side_effects', MISSION_EFFECTS.size, null, MISSION_EFFECTS);
   const credentialRefs = missionStrings(value.credential_refs, 'credential_refs', 64, /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u, null, true);
   const termination = isRecord(value.termination) ? value.termination : null;
@@ -451,9 +481,10 @@ function validateMission(value, principal) {
     provenance: principal,
   };
 }
-function missionStrings(value, field, maximum, pattern = null, choices = null, allowEmpty = false) {
+function missionStrings(value, field, maximum, pattern = null, choices = null, allowEmpty = false, maxBytes = null) {
   if (!Array.isArray(value) || value.length > maximum || (!allowEmpty && value.length === 0)
-    || value.some((item) => typeof item !== 'string' || (pattern && !pattern.test(item)) || (choices && !choices.has(item)))
+    || value.some((item) => typeof item !== 'string' || (pattern && !pattern.test(item))
+      || (choices && !choices.has(item)) || (maxBytes !== null && Buffer.byteLength(item, 'utf8') > maxBytes))
     || new Set(value).size !== value.length) {
     throw new ContractError('invalid_mission', `mission ${field} must be a bounded unique list`);
   }
@@ -471,27 +502,88 @@ function configurationError(code, message, key) {
   return error;
 }
 function parseEndpoint(value, label = 'provider') {
+  let url;
   try {
-    const url = new URL(value);
+    url = new URL(value);
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('scheme');
+    // Security: the URL is kept verbatim, including any query string, on purpose: an
+    // operator may carry a per-endpoint token in the query, and downstream surfaces
+    // (integration MCP inventory, diagnostics) own its redaction; this reader rejects
+    // userinfo credentials because those never have a redaction path.
     if (url.username || url.password) throw new Error('credentials');
-    return url;
   } catch {
     throw new ContractError('invalid_endpoint', `${label} endpoint must be credential-free HTTP(S)`);
   }
+  return url;
 }
+
+// Security: plaintext outside loopback is accepted for local-first LAN providers, but a
+// credential sent over it leaves the host in clear text; loopback never leaves the host.
+function assertCredentialTransport(url, credential, label) {
+  if (credential && url.protocol !== 'https:' && endpointZone(url) !== 'loopback') {
+    throw new ContractError('invalid_endpoint', `${label} endpoint requires https outside loopback when a credential is configured`);
+  }
+}
+
 function endpointZone(url) {
-  const host = url.hostname.toLowerCase();
-  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return 'loopback';
-  // Security: a hostname that starts with private-IP digits is still a public hostname.
-  if (isIP(host) === 4) {
-    const [first, second] = host.split('.').map(Number);
-    if (first === 10 || (first === 192 && second === 168)
-      || (first === 172 && second >= 16 && second <= 31)) return 'private_network';
+  const raw = url.hostname.toLowerCase();
+  // Why: URL.hostname keeps the brackets of an IPv6 literal; isIP answers 0 for them,
+  // so every bracketed address would be misread as a public DNS name.
+  const host = raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
+  if (host === 'localhost') return 'loopback';
+  const family = isIP(host);
+  if (family === 4) return ipv4Zone(host);
+  if (family === 6) return ipv6Zone(host);
+  // Security: a hostname that starts with private-IP digits is still a public hostname;
+  // DNS classification cannot distinguish an internal name from an Internet one.
+  return 'public_network';
+}
+
+function ipv4Zone(host) {
+  const [first, second] = host.split('.').map(Number);
+  if (first === 127 || first === 0) return 'loopback';
+  if (first === 10 || first === 192 && second === 168 || first === 172 && second >= 16 && second <= 31
+    // Link-local carries the cloud-metadata endpoint; CGNAT space is carrier-internal.
+    || first === 169 && second === 254 || first === 100 && second >= 64 && second <= 127) {
+    return 'private_network';
   }
   return 'public_network';
 }
+
+function ipv6Zone(host) {
+  const groups = expandIPv6(host);
+  if (!groups) return 'public_network';
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 1) return 'loopback';
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 0) return 'loopback';
+  // IPv4-mapped (::ffff:a.b.c.d): classify by the embedded IPv4 address.
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    return ipv4Zone(`${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`);
+  }
+  // fe80::/10 link-local and fc00::/7 unique-local reach private networks.
+  if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xfe00) === 0xfc00) return 'private_network';
+  return 'public_network';
+}
+
+function expandIPv6(host) {
+  const halves = host.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] === '' ? [] : halves[0].split(':');
+  const right = halves.length === 2 ? (halves[1] === '' ? [] : halves[1].split(':')) : [];
+  if (halves.length < 2 && left.length !== 8) return null;
+  if (halves.length === 2 && left.length + right.length > 7) return null;
+  const middle = halves.length === 2 ? new Array(8 - left.length - right.length).fill(0) : [];
+  const groups = [...left, ...middle, ...right];
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{1,4}$/u.test(group))) return null;
+  return groups.map((group) => parseInt(group, 16));
+}
 function optionalString(value) { return typeof value === 'string' && value.length > 0 ? value : null; }
+// Why: one normalization for the authority boundary and the runtime root; duplicated
+// inline expressions could let the execution manifest and the runtime disagree about
+// which directory is the workspace.
+function workspaceRootOf(manifest) {
+  return resolve(optionalString(manifest.workspace_root) ?? process.cwd());
+}
 function stringOrEmpty(value) {
   return typeof value === 'string' ? value : '';
 }

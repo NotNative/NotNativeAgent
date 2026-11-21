@@ -92,6 +92,16 @@ export function resolveConfigurationScalar(key, value, ...fallbackOverride) {
   if (value === 0 && ['unset', 'disabled'].includes(descriptor.unset.zero)) return null;
   if (value === 0 && descriptor.unset.zero === 'value') return descriptor.canonicalZero ? 0 : value;
   const fallback = fallbackOverride.length ? fallbackOverride[0] : descriptor.default.value;
+  if (value === undefined && fallbackOverride.length) {
+    // Why: an inherited fallback arrives from another rule whose bounds may be wider
+    // than this one; it must satisfy the target rule's own bounds, not bypass them.
+    if (typeof fallback !== 'number' || !Number.isFinite(fallback)
+      || (descriptor.type === 'integer' && !Number.isInteger(fallback))
+      || fallback < descriptor.minimum || fallback > descriptor.maximum) {
+      throw new ContractError('invalid_limit', `inherited limit must satisfy ${key} bounds ${descriptor.minimum} to ${descriptor.maximum}`);
+    }
+    return fallback;
+  }
   if (value === undefined && !fallbackOverride.length && descriptor.default.kind !== 'literal') {
     throw new ContractError('configuration_rule_default_required', 'configuration scalar requires its native computed or inherited default');
   }
