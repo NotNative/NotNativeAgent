@@ -10,7 +10,7 @@ import { providerRouteDeadlineOverride,
   providerTimeouts, semanticReviewTimeout, telemetryDestination } from './config-bounds.js';
 import { resolveContextLimits } from './config-context.js';
 import { resolveConfigurationScalar as scalar } from './configuration-rules.js';
-import { MANIFEST_KEYS } from './configuration-keys.js';
+import { MANIFEST_KEYS, SECURITY_KEY_TOKENS } from './configuration-keys.js';
 import { validateAllowedTools, validateHostIdentity } from './execution-policy.js';
 import { skillGrantDigest, validateHostedSkills } from './skill-registry.js';
 import { migrateRoutingInheritance, storedManifestShape, CONNECTION_FORMAT_VERSION } from './persistence/manifest-migration.js';
@@ -239,10 +239,9 @@ function validateProvider(value) {
 }
 function validateManifestKeys(manifest) {
   const warnings = [];
-  // Why: word-boundary aligned tokens, not a bare substring scan: 'preview_max_bytes' and
-  // 'interview_mode' contain 'review' but are not review governance, so they are warnings
-  // like any other unknown key. Review-adjacent keys stay fail-closed on purpose.
-  const securityTokens = /(?:^|_)(?:review|permission|ledger|revalid|approv|security|sandbox)[a-z]*(?:_|$)/iu;
+  // Why: the shared token pattern, word-boundary aligned, so the top level and the
+  // nested shape walk fail closed on exactly the same key shapes.
+  const securityTokens = SECURITY_KEY_TOKENS;
   for (const key of Object.keys(manifest)) {
     if (KNOWN_KEYS.has(key)) continue;
     if (securityTokens.test(key)) {

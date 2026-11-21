@@ -14,6 +14,13 @@ export const MANIFEST_KEYS = Object.freeze([
   'allowed_capabilities', 'allowed_tools', 'disconnect_policy', 'skills', 'reviewer_ledger', 'recovery',
 ]);
 
+// Why: one shared screening pattern for unknown-key security escalation — the manifest
+// top level and the nested shape walk must fail closed on the same key shapes. Tokens
+// are word-boundary aligned so 'preview_max_bytes' or 'interview_mode' stay ordinary
+// warnings while review-, permission-, secret-, credential- and token-flavoured names
+// fail closed everywhere.
+export const SECURITY_KEY_TOKENS = /(?:^|_)(?:review|permission|ledger|revalid|approv|security|sandbox|secret|credential|token)[a-z]*(?:_|$)/iu;
+
 export const CONFIGURATION_KEYS = Object.freeze({
   manifest: MANIFEST_KEYS,
   provider: Object.freeze(['id', 'display_name', 'endpoint', 'model', 'trust_zone', 'credential', 'credential_env', 'context_limit_bytes', 'output_limit_tokens', 'concurrency_limit', 'tool_call_mode', 'capabilities']),

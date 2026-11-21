@@ -1,19 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from './ids.js';
-import { CONFIGURATION_KEYS as KEYS } from './configuration-keys.js';
+import { CONFIGURATION_KEYS as KEYS, SECURITY_KEY_TOKENS } from './configuration-keys.js';
 
-const SECURITY_KEY = /review|permission|ledger|revalid|auto.?approv|security|sandbox|secret|credential|token|auth|redact|sensitive|encrypt/iu;
+// Why: one shared security screening pattern — the manifest top level and the nested
+// shape walk must fail closed on the same key shapes or a key escalates at one layer
+// and slips through the other.
+const SECURITY_KEY = SECURITY_KEY_TOKENS;
 
+// Scope: this walk covers the enumerated fixed-key subtrees only. Dynamic-name maps
+// (header_env, header_credentials, tool_effects) are shape-checked but their keys are
+// not screened — their names are legitimately credential-flavoured. Values inside
+// arrays of strings (mission.resources, mcp_servers[*].args, skills[*].body) and leaf
+// scalars are owned by their domain validators, not by this shape screen.
 export function validateNestedManifestKeys(manifest) {
   if (!record(manifest)) {
     throw new ContractError('manifest_shape_invalid', 'configuration manifest must be an object');
   }
   const warnings = [];
   inspectObject(manifest.provider, 'provider', KEYS.provider, warnings);
-  inspectArray(manifest.providers, 'providers', KEYS.provider, warnings, inspectProviderCapabilities);
-  inspectArray(manifest.connections, 'connections', KEYS.connection, warnings, inspectConnectionCredential);
-  inspectArray(manifest.model_selections, 'model_selections', KEYS.modelSelection, warnings, inspectSelectionCapabilities);
-  inspectProviderCapabilities(manifest.provider, 'provider', warnings);
+  inspectArray(manifest.providers, 'providers', KEYS.provider, warnings, inspectChildren('capabilities', KEYS.capabilities, inspectChildren('credential', KEYS.credential)));
+  inspectArray(manifest.connections, 'connections', KEYS.connection, warnings, inspectChildren('credential', KEYS.credential));
+  inspectArray(manifest.model_selections, 'model_selections', KEYS.modelSelection, warnings, inspectChildren('capabilities', KEYS.capabilities));
+  inspectChildren('capabilities', KEYS.capabilities, inspectChildren('credential', KEYS.credential))(manifest.provider, 'provider', warnings);
   inspectRoutes(manifest.routes, warnings);
   inspectObject(manifest.attachments, 'attachments', KEYS.attachments, warnings);
   inspectObject(manifest.memory, 'memory', KEYS.memory, warnings);
@@ -28,24 +36,20 @@ export function validateNestedManifestKeys(manifest) {
   return warnings;
 }
 
-function inspectProviderCapabilities(value, path, warnings) {
-  if (record(value)) {
-    inspectObject(value.capabilities, `${path}.capabilities`, KEYS.capabilities, warnings);
-    inspectObject(value.credential, `${path}.credential`, KEYS.credential, warnings);
-  }
-}
-
-function inspectConnectionCredential(value, path, warnings) {
-  if (record(value)) inspectObject(value.credential, `${path}.credential`, KEYS.credential, warnings);
-}
-
-function inspectSelectionCapabilities(value, path, warnings) {
-  if (record(value)) inspectObject(value.capabilities, `${path}.capabilities`, KEYS.capabilities, warnings);
+// Why: one factory instead of three one-liner inspectors; the child property and key
+// family are the only variation.
+function inspectChildren(child, allowed, next) {
+  return (value, path, warnings) => {
+    if (record(value)) inspectObject(value[child], `${path}.${child}`, allowed, warnings);
+    next?.(value, path, warnings);
+  };
 }
 
 function inspectRoutes(value, warnings) {
-  if (!record(value)) return;
+  // Why: report before the record guard — a malformed routes node must not disappear
+  // without a warning while its role children are skipped.
   inspectObject(value, 'routes', KEYS.roles, warnings);
+  if (!record(value)) return;
   for (const role of KEYS.roles) {
     inspectObject(value[role], `routes.${role}`, KEYS.route, warnings);
   }
@@ -54,7 +58,10 @@ function inspectRoutes(value, warnings) {
 function inspectMcpChildren(value, path, warnings) {
   if (!record(value)) return;
   inspectObject(value.credential, `${path}.credential`, KEYS.credential, warnings);
-  if (record(value.header_credentials)) {
+  if (value.header_credentials !== undefined && !record(value.header_credentials)) {
+    // Why: report the mis-shape like the sibling dynamic maps instead of dropping it.
+    warnings.push(`unknown manifest shape ignored: ${path}.header_credentials`);
+  } else if (record(value.header_credentials)) {
     for (const [header, binding] of Object.entries(value.header_credentials)) {
       inspectObject(binding, `${path}.header_credentials.${header}`, KEYS.credential, warnings);
     }
@@ -83,6 +90,9 @@ function inspectArray(value, path, allowed, warnings, children) {
 
 function inspectObject(value, path, allowed, warnings) {
   if (value === undefined) return;
+  // Why: an allow-list that is not a list degrades to "every key unknown", which reads
+  // as user configuration errors; mis-wiring must fail here instead.
+  if (!Array.isArray(allowed)) throw new ContractError('manifest_shape_invalid', `shape key family for ${path} is not a key list`);
   if (!record(value)) { warnings.push(`unknown manifest shape ignored: ${path}`); return; }
   const known = new Set(allowed);
   for (const key of Object.keys(value)) {

@@ -144,3 +144,15 @@ test('the registry computed tokens and the span fractions stay paired', async ()
   assert.match(context, /LEVEL_2_SPAN_FRACTION = 3 \/ 7/u);
   assert.match(context, /LEVEL_3_SPAN_FRACTION = 6 \/ 7/u);
 });
+
+test('the nested shape walk reports malformed routes and header_credentials instead of dropping them', async () => {
+  const { validateNestedManifestKeys } = await import('../src/configuration-shape.js');
+  assert.ok(validateNestedManifestKeys({ routes: 'primary' })
+    .some((warning) => warning.includes('unknown manifest shape ignored: routes')));
+  assert.ok(validateNestedManifestKeys({ mcp_servers: [{ id: 'm', transport: 'stdio', command: 'x',
+    header_credentials: [{ header: 'X-Api-Key' }] }] })
+    .some((warning) => warning.includes('ignored: mcp_servers[0].header_credentials')));
+  // The shared screening pattern escalates the same shapes at both layers.
+  assert.throws(() => validateNestedManifestKeys({ attachments: { future_secret: 1 } }),
+    { code: 'unknown_security_key' });
+});
