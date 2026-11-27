@@ -1,107 +1,131 @@
 // SPDX-License-Identifier: Apache-2.0
-import { displayWidth, wrapTerminalLine } from './terminal-markdown.js';
+import { displayWidth, wrapIndentedTerminalLine, wrapTerminalLine } from './terminal-markdown.js';
 import { TUI_THEME } from './theme.js';
-import { isIntermediateToolStatus } from '../experience/tool-lifecycle.js';
+import { isIntermediateToolStatus, isSuccessfulToolStatus, toolHasDiagnostics, toolStatusSeverity } from '../experience/tool-lifecycle.js';
 
-const TOOL_STATUS = Object.freeze({
-  REVIEW_PENDING: 'review_pending', APPROVED: 'approved', RUNNING: 'running',
-  SUCCEEDED: 'succeeded', DUPLICATE: 'duplicate_ignored', COMPLETED_NONZERO: 'completed_nonzero',
-  INVALID_REQUEST: 'invalid_request',
-});
 const COMPLETED_TASK_VERBS = Object.freeze({
   reviewing: 'reviewed', updating: 'updated', testing: 'tested', planning: 'planned', 'working on': 'finished',
 });
 const MAX_TARGET_LENGTH = 56;
 const TARGET_ELLIPSIS_LENGTH = 3;
+/** Bounded excerpt rows shown per call before an explicit truncation marker. */
+const MAX_OUTPUT_ROWS = 24;
 
-export function decorateToolActivityLine(line, lineKind, paint) {
+// Why: rows carry a semantic kind, a leading marker glyph with its column and a
+// severity tone so decoration never re-parses rendered text — this is our own
+// grammar, not operator or model prose.
+
+export function decorateToolActivityLine(line, lineKind, paint, marker = null) {
   if (lineKind?.startsWith('tool_status:')) {
-    const status = lineKind.slice('tool_status:'.length);
-    if (status === 'observed') return paint(TUI_THEME.muted, line);
-    if (status === 'diagnostic') return paint(TUI_THEME.warning, line);
-    if (status === TOOL_STATUS.SUCCEEDED) {
-      const match = line.match(/^(\s*)(\u2713)(.*)$/u);
-      return match ? `${match[1]}${paint(TUI_THEME.success, match[2])}${paint(TUI_THEME.muted, match[3])}` : paint(TUI_THEME.muted, line);
-    }
-    if ([TOOL_STATUS.REVIEW_PENDING, TOOL_STATUS.APPROVED, TOOL_STATUS.RUNNING].includes(status)) {
-      const style = status === TOOL_STATUS.REVIEW_PENDING ? TUI_THEME.warning : TUI_THEME.success;
-      const match = line.match(/^(\s*)(●|\+)(.*)$/u);
-      return match ? `${match[1]}${paint(style, match[2])}${paint(TUI_THEME.muted, match[3])}` : paint(TUI_THEME.muted, line);
-    }
-    if ([TOOL_STATUS.COMPLETED_NONZERO, TOOL_STATUS.INVALID_REQUEST].includes(status)) {
+    const statusClass = lineKind.slice('tool_status:'.length);
+    if (statusClass === 'observed') return paint(TUI_THEME.muted, line);
+    if (statusClass === 'diagnostic' || statusClass === 'warning'
+      || statusClass === 'completed_nonzero' || statusClass === 'invalid_request') {
       return paint(TUI_THEME.warning, line);
     }
-    return paint(status === TOOL_STATUS.RUNNING ? TUI_THEME.muted : TUI_THEME.danger, line);
+    if (statusClass === 'failure') return paint(TUI_THEME.danger, line);
+    if (marker) return paintMarkerLine(line, marker, statusClass, paint);
+    return paint(TUI_THEME.muted, line);
   }
-  if (/^\s+(?:Review|Result):/u.test(line)) return paint(TUI_THEME.muted, line);
-  const match = line.match(/^(\s*)(\u2713)(.*)$/u);
-  if (match) return `${match[1]}${paint(TUI_THEME.success, match[2])}${paint(TUI_THEME.muted, match[3])}`;
-  if (/^\s+\+/u.test(line)) return paint(TUI_THEME.muted, line);
-  if (/^\s+>|^\s+</u.test(line)) return paint(TUI_THEME.activity, line);
-  if (/^\s+!/u.test(line)) return paint(TUI_THEME.warning, line);
-  if (/^\s+X|^!/u.test(line)) return paint(TUI_THEME.danger, line);
   return null;
 }
 
-export function subagentProgressLines(record, width) {
-  const direction = record.phase === 'returned' ? '<' : record.phase === 'failed' ? 'X' : '>';
+function paintMarkerLine(line, marker, statusClass, paint) {
+  const style = {
+    review_pending: TUI_THEME.warning, approved: TUI_THEME.success, running: TUI_THEME.success, succeeded: TUI_THEME.success,
+  }[statusClass] ?? TUI_THEME.muted;
+  return paintMarkerSpan(line, marker, style, paint, TUI_THEME.muted);
+}
+
+/** Splits our own row grammar at the recorded marker column + glyph width. */
+export function paintMarkerSpan(line, marker, markerStyle, paint, bodyStyle = null) {
+  const column = Math.max(0, line.length - line.trimStart().length);
+  const glyphWidth = displayWidth(marker);
+  const head = line.slice(0, column);
+  const glyph = line.slice(column, column + glyphWidth);
+  const body = line.slice(column + glyphWidth);
+  return `${head}${paint(markerStyle, glyph)}${bodyStyle ? paint(bodyStyle, body) : body}`;
+}
+
+export function subagentProgressRows(record, width) {
   const phase = { started: 'started', returned: 'completed', failed: 'failed' }[record.phase];
   if (!phase) return [];
+  const direction = record.phase === 'returned' ? '<' : record.phase === 'failed' ? 'X' : '>';
   const text = record.phase === 'returned' ? completedTask(record.text) : record.text;
   const prefix = `    ${direction} ${record.agent_type ?? 'sub-agent'} ${phase} · `;
-  return wrapTerminalLine(text ?? '', width, prefix, ' '.repeat(displayWidth(prefix)));
+  return wrapTerminalLine(text ?? '', width, prefix, ' '.repeat(displayWidth(prefix)))
+    .map((text, index) => ({
+      text,
+      kind: `subagent_progress:${record.phase}`,
+      marker: direction,
+      tone: record.phase === 'returned' ? 'success' : record.phase === 'failed' ? 'failure' : 'muted',
+    }));
 }
 
 function completedTask(value) {
   return String(value ?? '').replace(/^(reviewing|updating|testing|planning|working on)\b/u, (verb) => COMPLETED_TASK_VERBS[verb]);
 }
 
-export function collapsedFailureRows(records) {
-  const failed = toolCalls(records).filter((item) => !successfulToolStatus(item.result?.status));
+export function collapsedFailureRows(records, width) {
+  const failed = toolCalls(records).filter((item) => !isSuccessfulToolStatus(item.result?.status));
   const rows = failed.slice(0, 2).map((item) => {
     const timing = formatElapsed(item.result?.elapsed_ms);
-    return `    ${toolSymbol(item.result?.status)} ${item.tool}${toolTargetSuffix(item)}${timing}${toolFailureSuffix(item.result)}`;
+    const text = `    ${toolSymbol(item.result?.status)} ${item.tool}${toolTargetSuffix(item)}${timing}${toolFailureSuffix(item.result)}`;
+    return {
+      text: wrapIndented(text, width),
+      kind: `activity:collapsed:${toolStatusSeverity(item.result?.status)}`,
+      marker: toolSymbol(item.result?.status),
+      tone: 'failure',
+    };
   });
   const omitted = failed.slice(rows.length);
   if (omitted.length > 0) {
-    const warningOnly = omitted.every((item) => [TOOL_STATUS.COMPLETED_NONZERO, TOOL_STATUS.INVALID_REQUEST]
-      .includes(item.result?.status));
-    rows.push(`    ${warningOnly ? '!' : 'X'} ${omitted.length} more call${omitted.length === 1 ? '' : 's'} need attention`);
+    const warningOnly = omitted.every((item) => toolStatusSeverity(item.result?.status) === 'warning');
+    rows.push({
+      text: wrapIndented(`    ${warningOnly ? '!' : 'X'} ${omitted.length} more call${omitted.length === 1 ? '' : 's'} need attention`, width),
+      kind: `activity:collapsed:${warningOnly ? 'warning' : 'failure'}`,
+      marker: warningOnly ? '!' : 'X',
+      tone: warningOnly ? 'warning' : 'failure',
+    });
   }
   return rows;
 }
 
-export function summaryActivityRows(records) {
+export function summaryActivityRows(records, width) {
   const groups = new Map();
   for (const item of toolCalls(records)) {
     const group = groups.get(item.tool) ?? { tool: item.tool, count: 0, failed: 0, invalid: 0, nonzero: 0, observed: 0, diagnostic: 0, elapsed: 0, targets: [] };
     group.count += 1;
-    if (item.result?.status === TOOL_STATUS.COMPLETED_NONZERO) group.nonzero += 1;
-    else if (item.result?.status === TOOL_STATUS.INVALID_REQUEST) group.invalid += 1;
-    else if (!successfulToolStatus(item.result?.status)) group.failed += 1;
+    const severity = toolStatusSeverity(item.result?.status);
+    if (item.result?.status === 'completed_nonzero') group.nonzero += 1;
+    else if (item.result?.status === 'invalid_request') group.invalid += 1;
+    else if (!isSuccessfulToolStatus(item.result?.status)) group.failed += 1;
     if (item.result?.observation_outcome) group.observed += 1;
     if (toolHasDiagnostics(item.result)) group.diagnostic += 1;
     if (Number.isFinite(item.result?.elapsed_ms)) group.elapsed += item.result.elapsed_ms;
     if (item.target && !group.targets.includes(item.target)) group.targets.push(item.target);
     groups.set(item.tool, group);
   }
-  const rows = ['    Activity summary'];
-  for (const group of groups.values()) rows.push(summaryGroupRow(group));
+  const rows = [row('    Activity summary', 'activity:summary:header', null, 'muted', width)];
+  for (const group of groups.values()) rows.push(summaryGroupRow(group, width));
   return rows;
 }
 
-// Why: rows carry a semantic kind so decoration never re-parses rendered text;
-// this detail view is our own grammar, not operator or model prose.
 const DETAIL_KIND = Object.freeze({ header: 'detail:header', call: 'detail:call', field: 'detail:field', output: 'detail:output' });
-/** Bounded excerpt rows shown per call before an explicit truncation marker. */
-const MAX_OUTPUT_ROWS = 24;
 
 export function activityDetailRows(records, width, wrap) {
   const rows = [{ text: wrap(`    v Activity detail`, width)[0], kind: DETAIL_KIND.header }];
   for (const item of toolCalls(records)) {
     const boundary = [item.effect, item.scope].filter(Boolean).join(' | ');
-    rows.push(...wrap(`    ${toolSymbol(item.result?.status, item.result?.observation_outcome, toolHasDiagnostics(item.result))} ${item.tool}${item.target ? ` (${item.target})` : ''}${boundary ? ` | ${boundary}` : ''}`, width)
-      .map((text) => ({ text, kind: DETAIL_KIND.call })));
+    const symbol = toolSymbol(item.result?.status, item.result?.observation_outcome, toolHasDiagnostics(item.result));
+    const callKind = `${DETAIL_KIND.call}:${toolStatusSeverity(item.result?.status)}`;
+    rows.push(...wrap(`    ${symbol} ${item.tool}${item.target ? ` (${item.target})` : ''}${boundary ? ` | ${boundary}` : ''}`, width)
+      .map((text, index) => ({
+        text,
+        kind: callKind,
+        marker: index === 0 ? symbol : null,
+        tone: toolStatusSeverity(item.result?.status),
+      })));
     if (item.arguments) rows.push(...wrap(`      Arguments: ${JSON.stringify(item.arguments)}`, width)
       .map((text) => ({ text, kind: DETAIL_KIND.field })));
     if (item.review) rows.push(...wrap(`      Review: ${item.review.outcome ?? '--'} | ${item.review.reason_code ?? '--'}`, width)
@@ -128,7 +152,7 @@ function outputRows(content, width, wrap) {
   return shown.map((text) => ({ text, kind: DETAIL_KIND.output }));
 }
 
-function summaryGroupRow(group) {
+function summaryGroupRow(group, width) {
   const succeeded = group.count - group.failed - group.invalid - group.nonzero - group.observed;
   const parts = [`${succeeded} succeeded`];
   if (group.observed) parts.push(`${group.observed} neutral observation${group.observed === 1 ? '' : 's'}`);
@@ -140,7 +164,17 @@ function summaryGroupRow(group) {
   const elapsed = group.elapsed ? ` | ${Math.round(group.elapsed)} ms` : '';
   const targets = group.targets.slice(0, 2).map((value) => compactTarget(value));
   const target = targets.length ? ` | ${targets.join('; ')}${group.targets.length > 2 ? '; ...' : ''}` : '';
-  return `      ${group.failed ? 'X' : group.invalid || group.nonzero || group.diagnostic ? '!' : group.observed ? '–' : '\u2713'} ${group.tool} x${group.count} | ${status}${elapsed}${target}`;
+  const tone = group.failed ? 'failure' : group.invalid || group.nonzero || group.diagnostic ? 'warning' : group.observed ? 'muted' : 'success';
+  const symbol = { failure: 'X', warning: '!', muted: '–', success: '\u2713' }[tone];
+  return row(`      ${symbol} ${group.tool} x${group.count} | ${status}${elapsed}${target}`, `activity:summary:${tone}`, symbol, tone, width);
+}
+
+function row(text, kind, marker, tone, width) {
+  return { text: wrapIndented(text, width), kind, marker, tone };
+}
+
+function wrapIndented(text, width) {
+  return wrapIndentedTerminalLine(text, width)[0] ?? text;
 }
 
 function compactTarget(value) {
@@ -168,8 +202,8 @@ export function toolTargetSuffix(item) {
 }
 
 export function toolFailureSuffix(record) {
-  if (!record || isIntermediateToolStatus(record.status) || successfulToolStatus(record.status)) return '';
-  if (record.status === TOOL_STATUS.COMPLETED_NONZERO) return ` | completed · exit ${record.exit_code ?? 'nonzero'}`;
+  if (!record || isIntermediateToolStatus(record.status) || isSuccessfulToolStatus(record.status)) return '';
+  if (record.status === 'completed_nonzero') return ` | completed · exit ${record.exit_code ?? 'nonzero'}`;
   if (record.reason_code === 'process_signal_exit') return ` | signal ${record.signal ?? 'unknown'}`;
   const reason = [record.reason_code, record.failure_reason].filter(Boolean).join(': ');
   return reason ? ` | ${reason}` : ` | ${record.status}`;
@@ -180,7 +214,7 @@ export function toolFailureText(record) {
 }
 
 function resultDetail(record) {
-  const values = [record.status === TOOL_STATUS.COMPLETED_NONZERO ? `completed · exit ${record.exit_code ?? 'nonzero'}` : record.status];
+  const values = [record.status === 'completed_nonzero' ? `completed · exit ${record.exit_code ?? 'nonzero'}` : record.status];
   if (Number.isFinite(record.elapsed_ms)) values.push(`${Math.round(record.elapsed_ms)} ms`);
   if (record.effect_certainty) values.push(`effect ${record.effect_certainty}`);
   if (record.observation_outcome) values.push(observationLabel(record.observation_outcome));
@@ -190,17 +224,30 @@ function resultDetail(record) {
   return values.join(' | ');
 }
 
-export function toolSymbol(status, observationOutcome = null, diagnostics = false) {
-  if (!status) return '-';
-  if (status === TOOL_STATUS.REVIEW_PENDING || status === TOOL_STATUS.APPROVED) return '\u25cf';
-  if (status === TOOL_STATUS.RUNNING) return '+';
-  if (status === TOOL_STATUS.SUCCEEDED) return observationOutcome ? '–' : diagnostics ? '!' : '\u2713';
-  if ([TOOL_STATUS.COMPLETED_NONZERO, TOOL_STATUS.INVALID_REQUEST].includes(status)) return '!';
-  return 'X';
+/** The operator-facing outcome label for a live tool_status record — the single
+ *  formatter for both the live row and the activity summary. */
+export function toolStatusOutcome(record) {
+  if (record.status === 'review_pending') return 'awaiting review';
+  if (record.status === 'approved') return 'approved';
+  if (record.status === 'running') return record.execution_phase === 'awaiting_authorization' ? 'awaiting Windows authorization' : 'running';
+  if (record.status === 'completed_nonzero') return `completed · exit ${record.exit_code ?? 'nonzero'}`;
+  if (record.status === 'succeeded' && record.observation_outcome) return observationLabel(record.observation_outcome);
+  if (record.status === 'succeeded' && toolHasDiagnostics(record)) {
+    const detail = [record.diagnostic_outcome === 'stderr_present' ? 'stderr present' : null,
+      record.diagnostic_visibility === 'reduced_by_script' ? 'visibility reduced' : null].filter(Boolean);
+    return `succeeded · ${detail.join(' · ')}`;
+  }
+  return `${record.status}${toolFailureSuffix(record)}`;
 }
 
-function toolHasDiagnostics(record) {
-  return record?.diagnostic_outcome === 'stderr_present' || record?.diagnostic_visibility === 'reduced_by_script';
+export function toolSymbol(status, observationOutcome = null, diagnostics = false) {
+  if (!status) return '-';
+  const severity = toolStatusSeverity(status);
+  if (severity === 'pending') return '\u25cf';
+  if (severity === 'running') return '+';
+  if (severity === 'success') return observationOutcome ? '–' : diagnostics ? '!' : '\u2713';
+  if (severity === 'warning') return '!';
+  return 'X';
 }
 
 export function observationLabel(value) {
@@ -210,10 +257,6 @@ export function observationLabel(value) {
     no_turn_available: 'no turn available', no_failed_session: 'no failed session',
     no_durable_session: 'no durable session', turn_not_found: 'turn not found',
   }[value] ?? value;
-}
-
-function successfulToolStatus(status) {
-  return status === TOOL_STATUS.SUCCEEDED || status === TOOL_STATUS.DUPLICATE;
 }
 
 function formatElapsed(elapsedMs) {

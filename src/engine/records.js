@@ -5,6 +5,7 @@ import { safeToolArguments } from '../tools/presentation.js';
 import { redactText } from '../redaction.js';
 import { isAbsolute, relative, sep } from 'node:path';
 import { durableToolResultState, toolChildState } from '../tools/tool-result-contract.js';
+import { isNonFailureToolStatus } from '../experience/tool-lifecycle.js';
 
 const MAX_TARGET_LENGTH = 512;
 /** How much of a result a transcript row may hold for display. */
@@ -13,9 +14,6 @@ const MAX_TASK_LENGTH = 180;
 const MAX_EXECUTABLE_LENGTH = 128;
 const MAX_ARG_COUNT = 64;
 const MAX_ARG_LENGTH = 256;
-// Why: named non-failure vocabulary — a new lifecycle status must be added here
-// deliberately, not silently classified as a failure by an allow-list omission.
-const NON_FAILURE_TOOL_STATUSES = ['review_pending', 'approved', 'running', 'succeeded', 'duplicate_ignored'];
 
 export function acceptedRecord(requestId, engine, turnId) {
   return { version: '1.0', type: 'accepted', request_id: requestId, accepted: true, session_id: engine.sessionId, turn_id: turnId };
@@ -115,7 +113,7 @@ export function toolStatus(engine, active, item, status) {
   const definition = item.request ? engine.tools.definition(item.request.toolName, item.request.definitionVersion) : null;
   const args = item.request?.publicArgs ?? item.request?.args ?? item.call?.args;
   const presentedArgs = args && typeof args === 'object' ? safeToolArguments(args) : null;
-  const failed = !NON_FAILURE_TOOL_STATUSES.includes(status);
+  const failed = !isNonFailureToolStatus(status);
   const completedNonzero = status === 'completed_nonzero';
   const processSignalExit = item.result?.reason_code === 'process_signal_exit';
   const toolName = item.call?.name ?? item.request?.toolName ?? null;

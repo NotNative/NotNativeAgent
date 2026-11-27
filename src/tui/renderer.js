@@ -3,7 +3,7 @@ import { sanitizeTerminal } from './terminal-adapter.js';
 import { commandPresentation, commandsByCategory } from './commands.js';
 import { commandPickerLines } from './command-picker.js';
 import { PRODUCT_NAME, VERSION } from '../product.js';
-import { activityDetailRows, collapsedFailureRows, observationLabel, subagentProgressLines, summaryActivityRows, toolFailureSuffix, toolSymbol, toolTargetSuffix } from './activity-renderer.js';
+import { activityDetailRows, collapsedFailureRows, subagentProgressRows, summaryActivityRows, toolStatusOutcome, toolSymbol, toolTargetSuffix } from './activity-renderer.js';
 import { liveActivityLine } from './live-activity.js';
 import { displayWidth, renderMarkdownRows, truncateTerminal, wrapIndentedTerminalLine, wrapTerminalLine } from './terminal-markdown.js';
 import { sessionStatusLine } from './status-line.js';
@@ -15,7 +15,7 @@ import { questionControlLine, questionLines } from './question-view.js';
 import { decorateContent, decorateFooter, decorateHeader } from './decoration.js';
 import { activityByTurn, isActivity, receiptOutcomeKind, summarizeActivity, turnReceipt } from './receipt-view.js';
 import { workSummaryRows } from './work-summary.js';
-import { latestToolStatusIndexes, toolStatusIdentity } from '../experience/tool-lifecycle.js';
+import { latestToolStatusIndexes, toolStatusIdentity, toolHasDiagnostics, toolStatusSeverity } from '../experience/tool-lifecycle.js';
 import { overlayControlLabel } from './surface-engine.js';
 import { questionViewportStart, tabState, visibleContentStart } from './viewport-state.js';
 export class TuiRenderer {
@@ -32,7 +32,8 @@ export class TuiRenderer {
     const room = Math.max(1, height - header.length - footer.length);
     const targets = new Map();
     const lineKinds = new Map();
-    const available = contentLines(projection, session, width, targets, lineKinds, height, capabilities);
+    const lineMarkers = new Map();
+    const available = contentLines(projection, session, width, targets, lineKinds, height, capabilities, lineMarkers);
     restoreHistoryAnchor(session, available.length);
     if (!session.pendingPermission && !session.pendingQuestion && !projection.help && !projection.overlay) session.viewportLineCount = available.length;
     const permissionStart = session.pendingQuestion
@@ -66,7 +67,7 @@ export class TuiRenderer {
       ...header.map((line, index) => decorateHeader(line, index, color)),
       ...content.map((line, index) => decorateContent(
         line, width, color, index, session.pendingPermission ? 'permission' : session.pendingQuestion ? 'question' : projection.overlay?.kind,
-        lineKinds.get(contentStart + index),
+        lineKinds.get(contentStart + index), lineMarkers.get(contentStart + index) ?? null,
       )),
       ...footer.map((line, index) => decorateFooter(
         line, index, footer.length, color, capabilities.animationFrame, footerKinds[index],
@@ -97,7 +98,7 @@ function headerLines(projection, session, width) {
   ];
 }
 
-function contentLines(projection, session, width, targets = new Map(), lineKinds = new Map(), height = 24, capabilities = {}) {
+function contentLines(projection, session, width, targets = new Map(), lineKinds = new Map(), height = 24, capabilities = {}, lineMarkers = new Map()) {
   if (session.pendingPermission) return permissionLines(session.pendingPermission, width, projection.bindings);
   if (session.pendingQuestion) return questionLines(session.pendingQuestion, width, targets);
   if (projection.overlay) return overlayLines(projection.overlay, width, targets, lineKinds);
@@ -124,11 +125,13 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
         const details = activityDetailRows(activityRecords, width, wrapIndentedTerminalLine);
         const detailStart = lines.length;
         lines.push(...details.map((row) => row.text));
-        details.forEach((row, index) => lineKinds.set(detailStart + index, `turn_${row.kind}`));
+        details.forEach((row, index) => {
+          lineKinds.set(detailStart + index, `turn_${row.kind}`);
+          lineMarkers.set(detailStart + index, index === 0 ? row.marker ?? null : null);
+        });
       }
-      else if (mode === 'summary') lines.push(...summaryActivityRows(activityRecords).flatMap((line) => wrapIndentedTerminalLine(line, width)));
-      else lines.push(...collapsedFailureRows(activityRecords).flatMap((line) => wrapIndentedTerminalLine(line, width)));
-      const receiptStart = lines.length;
+      else if (mode === 'summary') pushStructuredRows(lines, lineKinds, lineMarkers, summaryActivityRows(activityRecords, width));
+      else pushStructuredRows(lines, lineKinds, lineMarkers, collapsedFailureRows(activityRecords, width));      const receiptStart = lines.length;
       const receipt = turnReceipt(record, summary, mode, width, capabilities);
       const outcomeKind = receiptOutcomeKind(record.outcome);
       lines.push(...receipt, '');
@@ -145,19 +148,30 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
     applyConversationSpacing(lines, record.type, lastMessageKind, lastVisibleKind);
     const start = lines.length;
     lines.push(...rendered.map((row) => row.text));
-    const lineKind = record.type === 'tool_status'
-      ? `${record.type}:${record.observation_outcome ? 'observed' : toolHasDiagnostics(record) ? 'diagnostic' : record.status ?? 'unknown'}`
-      : record.type;
-    rendered.forEach((row, index) => lineKinds.set(start + index,
-      row.kind ? `${lineKind}:${row.kind}` : lineKind));
+    // Kind, not text: each row carries its fully namespaced semantic identity
+    // from the builder; the frame loop never derives kinds from record fields.
+    rendered.forEach((row, index) => {
+      lineKinds.set(start + index, row.kind ?? record.type);
+      lineMarkers.set(start + index, index === 0 ? row.marker ?? null : null);
+    });
     lastVisibleKind = isActivity(record) ? 'activity' : record.type;
     if (['user_input', 'stream_delta'].includes(record.type)) lastMessageKind = record.type;
   }
   return lines;
 }
 
-function restoreHistoryAnchor(session, nextLineCount) {
-  if (!session.historyAnchor) return;
+// Why: activity rows are structured rows; pushing them centralizes kind and
+// marker bookkeeping so the frame loop never re-derives either from text.
+function pushStructuredRows(lines, lineKinds, lineMarkers, rows) {
+  const start = lines.length;
+  lines.push(...rows.map((row) => row.text));
+  rows.forEach((row, index) => {
+    lineKinds.set(start + index, row.kind);
+    lineMarkers.set(start + index, index === 0 ? row.marker ?? null : null);
+  });
+}
+
+function restoreHistoryAnchor(session, nextLineCount) {  if (!session.historyAnchor) return;
   const added = Math.max(0, nextLineCount - session.historyAnchor.lineCount);
   session.viewportEnd = Math.min(nextLineCount, session.historyAnchor.end + added);
   session.historyAnchor = null;
@@ -324,56 +338,70 @@ function bindingHelpLines(bindings) {
   ];
 }
 function recordRows(record, width) {
-  if (record.type === 'user_input') return renderMarkdownRows(record.text, width, '> ', '  ');
-  if (record.type === 'stream_delta') return renderMarkdownRows(record.text, width, '* ', '  ');
-  return recordLines(record, width).map((text) => ({ text, kind: null }));
+  if (record.type === 'user_input' || record.type === 'stream_delta') {
+    const prefix = record.type === 'user_input' ? '> ' : '* ';
+    return renderMarkdownRows(record.text, width, prefix, '  ')
+      .map((row) => ({ text: row.text, kind: row.kind ? `${record.type}:${row.kind}` : record.type }));
+  }
+  return recordRows_(record, width);
 }
 
-function recordLines(record, width) {
+// Why: builders return fully kinded rows ({text, kind, marker, tone}) so the
+// frame loop never inspects record fields or rendered text a second time.
+function recordRows_(record, width) {
   // Why: admission records carry no guidance; an empty trailing field would leave a
   // dangling separator in the operator row.
   if (record.type === 'attachment_status') {
     const fields = [record.attachment_id ?? '', record.state, record.guidance ?? ''].filter((field) => field !== '');
-    return wrap(`  ATTACHMENT | ${fields.join(' | ')}`, width);
+    return wrap(`  ATTACHMENT | ${fields.join(' | ')}`, width).map((text) => ({ text, kind: 'status_note' }));
   }
   if (record.type === 'tool_status') {
     if (record.tool === 'agent_run' && ['running', 'succeeded'].includes(record.status)) return [];
-    const outcome = toolOutcome(record);
-    return wrapIndentedTerminalLine(`    ${toolSymbol(record.status, record.observation_outcome, toolHasDiagnostics(record))} ${record.tool}${toolTargetSuffix(record)} | ${outcome}`, width);
+    const kind = record.observation_outcome ? 'observed' : toolHasDiagnostics(record) ? 'diagnostic' : toolStatusClass(record.status);
+    const symbol = toolSymbol(record.status, record.observation_outcome, toolHasDiagnostics(record));
+    return wrapIndentedTerminalLine(`    ${symbol} ${record.tool}${toolTargetSuffix(record)} | ${toolStatusOutcome(record)}`, width)
+      .map((text, index) => ({ text, kind: `tool_status:${kind}`, marker: index === 0 ? symbol : null }));
   }
-  if (record.type === 'subagent_progress') return subagentProgressLines(record, width);
-  if (record.type === 'review_status') return record.outcome === 'approve' ? [] : wrap(`    X REVIEW | ${record.outcome} | ${record.reason_code ?? ''}`, width);
-  if (record.type === 'error') return wrap(`! ERROR ${record.code} | ${record.message}`, width);
+  if (record.type === 'subagent_progress') return subagentProgressRows(record, width);
+  if (record.type === 'review_status') {
+    return record.outcome === 'approve' ? []
+      : wrap(`    X REVIEW | ${record.outcome} | ${record.reason_code ?? ''}`, width)
+        .map((text, index) => ({ text, kind: 'review:denied', marker: index === 0 ? 'X' : null, tone: 'failure' }));
+  }
+  if (record.type === 'error') {
+    return wrap(`! ERROR ${record.code} | ${record.message}`, width)
+      .map((text, index) => ({ text, kind: 'error', marker: index === 0 ? '!' : null, tone: 'failure' }));  }
   if (record.type === 'memory_status' || record.type === 'mcp_status') {
     if (record.status === 'ready') return [];
-    return wrap(`  DEPENDENCY | ${record.status} | ${record.reason ?? record.id ?? ''}`, width);
+    return wrap(`  DEPENDENCY | ${record.status} | ${record.reason ?? record.id ?? ''}`, width)
+      .map((text) => ({ text, kind: 'status_note' }));
   }
-  if (record.type === 'skill_status') return wrap(`  SKILL | ${record.status} | ${record.code ?? ''} | ${record.path ?? ''}`, width);
-  if (record.type === 'local_status') return wrap(`  ${record.kind.toUpperCase()} | ${record.text}`, width);
-  if (record.type === 'queue_status') return wrap(`... WAITING FOR PROVIDER | position ${record.position}`, width);
+  if (record.type === 'skill_status') {
+    return wrap(`  SKILL | ${record.status} | ${record.code ?? ''} | ${record.path ?? ''}`, width)
+      .map((text) => ({ text, kind: 'status_note' }));
+  }
+  if (record.type === 'local_status') {
+    return wrap(`  ${record.kind.toUpperCase()} | ${record.text}`, width)
+      .map((text) => ({ text, kind: 'status_note' }));
+  }
+  if (record.type === 'queue_status') {
+    return wrap(`... WAITING FOR PROVIDER | position ${record.position}`, width)
+      .map((text) => ({ text, kind: 'status_note' }));
+  }
   if (record.type === 'state_status') return [];
   // Why: the status line shows live compaction; retain one terminal transcript block.
   if (record.type === 'context_compaction_status') return record.status === 'started' ? []
-    : ['', ...contextCompactionText(record).split('\n').flatMap((line) => wrap(line, width)), ''];
+    : ['', ...contextCompactionText(record).split('\n').flatMap((line) => wrap(line, width)), '']
+      .map((text) => ({ text, kind: 'context_compaction_status' }));
   return [];
 }
 
-function toolOutcome(record) {
-  if (record.status === 'review_pending') return 'awaiting review';
-  if (record.status === 'approved') return 'approved';
-  if (record.status === 'running') return record.execution_phase === 'awaiting_authorization' ? 'awaiting Windows authorization' : 'running';
-  if (record.status === 'completed_nonzero') return `completed · exit ${record.exit_code ?? 'nonzero'}`;
-  if (record.status === 'succeeded' && record.observation_outcome) return observationLabel(record.observation_outcome);
-  if (record.status === 'succeeded' && toolHasDiagnostics(record)) {
-    const detail = [record.diagnostic_outcome === 'stderr_present' ? 'stderr present' : null,
-      record.diagnostic_visibility === 'reduced_by_script' ? 'visibility reduced' : null].filter(Boolean);
-    return `succeeded · ${detail.join(' · ')}`;
-  }
-  return `${record.status}${toolFailureSuffix(record)}`;
-}
-
-function toolHasDiagnostics(record) {
-  return record.diagnostic_outcome === 'stderr_present' || record.diagnostic_visibility === 'reduced_by_script';
+// Why: review_pending and approved differ in authority posture, so their kinds
+// keep the raw status; every other row classes by severity, with unknown
+// statuses failures by name rather than by an allow-list omission.
+function toolStatusClass(status) {
+  if (status === 'review_pending' || status === 'approved' || status === 'running' || status === 'succeeded') return status;
+  return toolStatusSeverity(status);
 }
 
 function editorLines(session, width) {

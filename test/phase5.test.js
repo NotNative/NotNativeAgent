@@ -739,8 +739,9 @@ test('invalid tool requests render as amber corrections instead of red failures'
     type: 'tool_status', turn_id: 'turn-1', tool_request_id: 'tool-1', tool: 'work_plan',
     status: 'invalid_request', reason_code: 'tool_schema_invalid', effect_certainty: 'none',
   }];
-  assert.match(collapsedFailureRows(retained)[0], /^ {4}! work_plan/u);
-  assert.match(summaryActivityRows(retained)[1], /^ {6}! work_plan x1 \| 0 succeeded \| 1 needs correction/u);
+  assert.match(collapsedFailureRows(retained)[0].text, /^ {4}! work_plan/u);
+  assert.equal(collapsedFailureRows(retained)[0].kind, 'activity:collapsed:warning');
+  assert.match(summaryActivityRows(retained, 110)[1].text, /^ {6}! work_plan x1 \| 0 succeeded \| 1 needs correction/u);
 });
 
 test('successful shell calls with diagnostics render as amber qualified success', () => {

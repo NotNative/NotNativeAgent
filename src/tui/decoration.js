@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import { decorateToolActivityLine } from './activity-renderer.js';
+import { decorateToolActivityLine, paintMarkerSpan } from './activity-renderer.js';
 import { angledWordmarkGradient, decorateOverlay } from './colors.js';
 import { decorateLiveActivity } from './live-activity.js';
 import { decoratePermissionLine } from './permission-renderer.js';
 import { displayWidth } from './terminal-markdown.js';
 import { paint, TUI_THEME } from './theme.js';
 
-const TRANSCRIPT_STATUS = /^\s*(?:STATE|REVIEW|DEPENDENCY|ATTACHMENT|\.\.\. WAITING FOR PROVIDER)\b/u;
-const ACTIVITY_SUMMARY = /^\s+Activity summary/u;
-const ACTIVITY_DETAIL = /^\s+v Activity detail/u;
 const BULLET_LINE = /^\s+[*-](?:\s|$)/u;
 const FOOTER_POSTURE = /^(?:prompt|auto-review|unattended)/iu;
 const PASTED_IMAGES = /^\[pasted \d+ images?\]/u;
@@ -34,7 +31,7 @@ export function decorateHeader(line, index, color) {
   });
 }
 
-export function decorateContent(line, width, color, index, overlayKind, lineKind) {
+export function decorateContent(line, width, color, index, overlayKind, lineKind, marker = null) {
   if (!color) return line;
   if (/^[╭╰]/u.test(line)) return paint(TUI_THEME.brandBorder, line);
   if (line.startsWith('│') && line.endsWith('│')) return decorateBanner(line, index);
@@ -46,17 +43,41 @@ export function decorateContent(line, width, color, index, overlayKind, lineKind
   if (lineKind?.startsWith('user_input:')) return paint(TUI_THEME.inputTranscript, padCells(line, width));
   if (lineKind === 'context_compaction_status') return paint(TUI_THEME.contextStatus, line);
   if (lineKind?.startsWith('turn_receipt:')) return decorateReceiptLine(line, lineKind);
-  if (lineKind?.startsWith('turn_detail:')) return decorateDetailLine(line, lineKind);
-  const toolActivity = decorateToolActivityLine(line, lineKind, paint);
-  if (toolActivity) return toolActivity;
-  if (lineKind?.startsWith('stream_delta:')) return decorateAssistantLine(line, lineKind);
-  if (TRANSCRIPT_STATUS.test(line)) {
-    return paint(TUI_THEME.muted, line);
+  if (lineKind?.startsWith('turn_detail:')) return decorateDetailLine(line, lineKind, marker);
+  if (lineKind?.startsWith('tool_status:')) return decorateToolActivityLine(line, lineKind, paint, marker);
+  if (lineKind === 'error' || lineKind === 'review:denied') return paint(TUI_THEME.danger, line);
+  if (lineKind === 'status_note') return paint(TUI_THEME.muted, line);
+  if (lineKind?.startsWith('subagent_progress:')) {
+    if (!marker) return line;
+    const tone = lineKind.endsWith(':failed') ? TUI_THEME.danger : lineKind.endsWith(':returned') ? TUI_THEME.success : TUI_THEME.muted;
+    return paintByMarker(line, marker, tone, paint);
   }
-  if (ACTIVITY_SUMMARY.test(line)) return paint(TUI_THEME.muted, line);
-  if (ACTIVITY_DETAIL.test(line)) return paint(TUI_THEME.accentSoft, line);
+  if (lineKind?.startsWith('activity:collapsed:') || lineKind?.startsWith('activity:summary:')) {
+    return decorateActivityLine(line, lineKind, paint, marker);
+  }
+  if (lineKind?.startsWith('stream_delta:')) return decorateAssistantLine(line, lineKind);
   if (BULLET_LINE.test(line)) return paint(TUI_THEME.mutedDark, line);
   return line;
+}
+
+// Why: marker-aware painting splits our own grammar at the recorded marker
+// column + glyph width — the old glyph regexes are gone; nothing infers
+// structure from rendered text.
+function paintByMarker(line, marker, markerStyle, paint, bodyStyle = null) {
+  return paintMarkerSpan(line, marker, markerStyle, paint, bodyStyle);
+}
+
+function decorateActivityLine(line, lineKind, paint, marker) {
+  const tone = lineKind.split(':').pop();
+  if (lineKind.endsWith(':header')) return paint(TUI_THEME.muted, line);
+  const style = {
+    success: TUI_THEME.success, warning: TUI_THEME.warning, failure: TUI_THEME.danger, muted: TUI_THEME.muted,
+  }[tone] ?? TUI_THEME.muted;
+  // Why: collapsed failure rows read as one alarmed unit, while summary glyphs
+  // keep their marker/body split — this matches the long-standing treatments.
+  if (lineKind.startsWith('activity:collapsed:')) return paint(style, line);
+  if (!marker) return tone === 'muted' ? line : paint(style, line);
+  return paintByMarker(line, marker, style, paint, TUI_THEME.muted);
 }
 
 // Outcome carries the visual weight of a receipt; the body fields stay calm so
@@ -106,11 +127,17 @@ function paintReceiptBody(rest, style, labeled = false) {
 
 // Detail-view rows carry their own kind, so the excerpt body renders unstyled for
 // readability while the surrounding grammar stays calm.
-function decorateDetailLine(line, lineKind) {
+function decorateDetailLine(line, lineKind, marker = null) {
   const kind = lineKind.slice('turn_detail:'.length);
   if (kind === 'header') return paint(TUI_THEME.accentSoft, line);
   if (kind === 'field') return paint(TUI_THEME.muted, line);
-  if (kind === 'call') return decorateToolActivityLine(line, null, paint) ?? line;
+  if (kind.startsWith('call:')) {
+    const style = {
+      pending: TUI_THEME.warning, running: TUI_THEME.muted, success: TUI_THEME.success,
+      warning: TUI_THEME.warning, failure: TUI_THEME.danger,
+    }[kind.slice('call:'.length)] ?? TUI_THEME.muted;
+    return marker ? paintByMarker(line, marker, style, paint, TUI_THEME.muted) : paint(TUI_THEME.muted, line);
+  }
   return line;
 }
 
