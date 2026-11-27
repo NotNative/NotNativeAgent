@@ -26,7 +26,10 @@ export function nativeClipboard(options = {}) {
       return value;
     },
     async write(value) {
-      const text = String(value);
+      // Why: a non-string must fail the clipboard contract — coercing would write
+      // "undefined" or "[object Object]" into the operator's OS clipboard as success.
+      if (typeof value !== 'string') throw new ContractError('clipboard_content_invalid', 'clipboard writes require a string');
+      const text = value;
       if (Buffer.byteLength(text, 'utf8') > MAX_CLIPBOARD_BYTES) {
         throw new ContractError('clipboard_content_too_large', `clipboard content exceeds ${MAX_CLIPBOARD_BYTES} bytes`);
       }
@@ -86,19 +89,32 @@ function runImageProcess(command, args, path, maxBytes, captureStdout, extraEnv 
       env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
     });
     let bytes = 0; const chunks = [];
-    const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
+    // Why: settled-once — a SIGTERM-resistant child must not hang the caller past the
+    // deadline; the timeout rejects deterministically and kills the process.
+    let settled = false;
+    const settle = (settleReject, error) => {
+      if (settled) return;
+      settled = true; clearTimeout(timer); settleReject(error);
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      settle(reject, new ContractError('clipboard_timeout', 'the clipboard command did not respond in time'));
+    }, TIMEOUT_MS);
     if (captureStdout) child.stdout.on('data', (chunk) => {
       bytes += chunk.length;
-      if (bytes > maxBytes) child.kill(); else chunks.push(chunk);
+      if (bytes > maxBytes) {
+        child.kill();
+        settle(reject, new ContractError('clipboard_content_too_large', 'clipboard image exceeds its size bound'));
+      } else chunks.push(chunk);
     });
-    child.on('error', finish(reject, timer));
+    child.on('error', (error) => settle(reject, error));
     child.on('close', async (code) => {
-      clearTimeout(timer);
-      if (code !== 0 || bytes > maxBytes) return reject(new Error(`clipboard image process failed (${code ?? 'terminated'})`));
+      if (code !== 0) return settle(reject, new Error(`clipboard image process failed (${code ?? 'terminated'})`));
+      if (bytes > maxBytes) return settle(reject, new ContractError('clipboard_content_too_large', 'clipboard image exceeds its size bound'));
       try {
         if (captureStdout) await import('node:fs/promises').then(({ writeFile }) => writeFile(path, Buffer.concat(chunks), { mode: 0o600 }));
-        resolve();
-      } catch (error) { reject(error); }
+        settle(resolve, undefined);
+      } catch (error) { settle(reject, error); }
     });
   });
 }
@@ -131,6 +147,9 @@ function clipboardCommands(platform) {
 }
 
 function normalizeClipboardRead(value, platform) {
+  // Why: the runner contract resolves strings — a non-string must fail the contract,
+  // not surface as a TypeError that hides the real boundary violation.
+  if (typeof value !== 'string') throw new ContractError('clipboard_content_invalid', 'clipboard read returned a non-string payload');
   if (platform !== 'win32') return value;
   if (value.endsWith('\r\n')) return value.slice(0, -2);
   if (value.endsWith('\n')) return value.slice(0, -1);
@@ -146,7 +165,12 @@ function windowsClipboardWriteCommand() {
 async function tryCommands(commands, runner, input = undefined) {
   const failures = [];
   for (const [command, args] of commands) {
-    try { return await runner(command, args, input); } catch (error) { failures.push(error); }
+    try { return await runner(command, args, input); } catch (error) {
+      // Why: a typed contract outcome (content too large, timeout) is definitive —
+      // it must surface, not be retried as "this binary is unavailable".
+      if (error instanceof ContractError) throw error;
+      failures.push(error);
+    }
   }
   throw new ContractError('clipboard_unavailable', 'the operating-system clipboard is unavailable', {
     cause: new AggregateError(failures, 'all clipboard commands failed'),
@@ -158,23 +182,32 @@ export function runClipboardProcess(command, args, input) {
     const child = spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     const chunks = [];
     let bytes = 0;
-    const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
+    let settled = false;
+    const settle = (settleResolve, settleReject, value) => {
+      if (settled) return;
+      settled = true; clearTimeout(timer);
+      if (settleReject) settleReject(value); else settleResolve(value);
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      settle(resolve, reject, new ContractError('clipboard_timeout', 'the clipboard command did not respond in time'));
+    }, TIMEOUT_MS);
     child.stdout.on('data', (chunk) => {
       bytes += chunk.length;
-      if (bytes > MAX_CLIPBOARD_BYTES) child.kill();
-      else chunks.push(chunk);
+      if (bytes > MAX_CLIPBOARD_BYTES) {
+        child.kill();
+        settle(resolve, reject, new ContractError('clipboard_content_too_large', `clipboard content exceeds ${MAX_CLIPBOARD_BYTES} bytes`));
+      } else chunks.push(chunk);
     });
     child.stdin.on('error', () => undefined);
-    child.on('error', finish(reject, timer));
+    child.on('error', (error) => settle(resolve, reject, error));
     child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code !== 0 || bytes > MAX_CLIPBOARD_BYTES) reject(new Error(`clipboard process failed (${code ?? 'terminated'})`));
-      else resolve(Buffer.concat(chunks).toString('utf8'));
+      if (code !== 0) return settle(resolve, reject, new Error(`clipboard process failed (${code ?? 'terminated'})`));
+      if (bytes > MAX_CLIPBOARD_BYTES) {
+        return settle(resolve, reject, new ContractError('clipboard_content_too_large', `clipboard content exceeds ${MAX_CLIPBOARD_BYTES} bytes`));
+      }
+      settle(resolve, reject, Buffer.concat(chunks).toString('utf8'));
     });
     child.stdin.end(input, 'utf8');
   });
-}
-
-function finish(reject, timer) {
-  return (error) => { clearTimeout(timer); reject(error); };
 }

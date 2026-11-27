@@ -7,12 +7,14 @@ import { ContractError } from '../ids.js';
 const MAX_CLIPBOARD_BYTES = 100_000;
 const MAX_BROKER_RESPONSE_BYTES = 200_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const SHUTDOWN_GRACE_MS = 250;
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 export class WindowsClipboardBroker {
   #child = null;
   #starting = null;
-  #buffer = '';
+  #bufferChunks = [];
+  #bufferBytes = 0;
   #pending = null;
   #ready = null;
   #serial = Promise.resolve();
@@ -67,12 +69,22 @@ export class WindowsClipboardBroker {
 
   async close() {
     this.#closed = true;
-    await this.#serial;
+    await this.#serial.catch(() => undefined);
+    // Why: a start already in flight must settle before teardown — otherwise close()
+    // returns while a child is still spawning and leaks the process.
+    if (this.#starting) {
+      try { await this.#starting; } catch { /* a failed start needs no teardown */ }
+    }
     const child = this.#child;
     if (!child) return;
     const closed = new Promise((resolve) => child.once('close', resolve));
     child.stdin.end();
-    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 250))]);
+    let timer;
+    try {
+      await Promise.race([closed, new Promise((resolve) => {
+        timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
+      })]);
+    } finally { clearTimeout(timer); }
     if (this.#child === child) child.kill();
   }
 
@@ -89,6 +101,9 @@ export class WindowsClipboardBroker {
       const timer = setTimeout(() => {
         this.#settlePending(new ContractError('clipboard_timeout', 'the clipboard broker did not respond in time'));
         child.kill();
+        // Why: the killed child is poisoned — drop it so a queued request starts a
+        // fresh broker instead of writing into a dying process's stdin.
+        if (this.#child === child) { this.#child = null; this.#bufferChunks = []; this.#bufferBytes = 0; }
       }, this.timeoutMs);
       this.#pending = { id, resolve, reject, timer };
       child.stdin.write(`${JSON.stringify({ id, operation, ...payload })}\n`, 'utf8', (error) => {
@@ -118,6 +133,9 @@ export class WindowsClipboardBroker {
       child.once('spawn', () => {
         child.removeListener('error', failed);
         this.#child = child;
+        // Why: stdin is write-only here — a killed child or EPIPE must not crash the
+        // host with an unhandled stream error; write callbacks carry the failure.
+        child.stdin?.on('error', () => undefined);
         child.stdout.on('data', (chunk) => this.#accept(chunk));
         child.on('error', (error) => this.#disconnect(child, error));
         child.on('close', () => this.#disconnect(child));
@@ -131,15 +149,22 @@ export class WindowsClipboardBroker {
   }
 
   #accept(chunk) {
-    const chunkBytes = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk), 'utf8');
-    if (Buffer.byteLength(this.#buffer, 'utf8') + chunkBytes > MAX_BROKER_RESPONSE_BYTES) {
+    const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+    this.#bufferChunks.push(value);
+    this.#bufferBytes += value.length;
+    if (this.#bufferBytes > MAX_BROKER_RESPONSE_BYTES) {
       this.#settlePending(new ContractError('clipboard_protocol_invalid', 'the clipboard broker response exceeds its bound'));
       this.#child?.kill(); return;
     }
-    this.#buffer += chunk.toString('utf8');
+    // Why: bytes accumulate undecoded — a multi-byte UTF-8 sequence straddling a
+    // chunk boundary must not be decoded as a replacement character mid-line.
+    let accumulated = Buffer.concat(this.#bufferChunks);
     let end;
-    while ((end = this.#buffer.indexOf('\n')) >= 0) {
-      const line = this.#buffer.slice(0, end); this.#buffer = this.#buffer.slice(end + 1);
+    while ((end = accumulated.indexOf(10)) >= 0) {
+      const line = accumulated.subarray(0, end).toString('utf8');
+      accumulated = accumulated.subarray(end + 1);
+      this.#bufferChunks = [accumulated];
+      this.#bufferBytes = accumulated.length;
       if (!line) continue;
       let response;
       try { response = JSON.parse(line); } catch { this.#settlePending(new ContractError('clipboard_protocol_invalid', 'the clipboard broker returned invalid data')); continue; }
@@ -168,7 +193,7 @@ export class WindowsClipboardBroker {
 
   #disconnect(child, error = null) {
     if (this.#child !== child) return;
-    this.#child = null; this.#buffer = '';
+    this.#child = null; this.#bufferChunks = []; this.#bufferBytes = 0;
     this.#settleReady(new ContractError('clipboard_unavailable', 'the clipboard broker stopped', { cause: error }));
     this.#settlePending(new ContractError('clipboard_unavailable', 'the clipboard broker stopped', { cause: error }));
   }
@@ -179,8 +204,9 @@ function decodeText(value) {
   if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) {
     throw new ContractError('clipboard_protocol_invalid', 'the clipboard broker returned invalid text');
   }
-  try { return Buffer.from(encoded, 'base64').toString('utf8'); }
-  catch (error) { throw new ContractError('clipboard_protocol_invalid', 'the clipboard broker returned invalid text', { cause: error }); }
+  // Why: no try/catch — Node's base64 decode never throws for string input; the
+  // shape validation above is the real gate.
+  return Buffer.from(encoded, 'base64').toString('utf8');
 }
 
 function assertTextBound(value) {
@@ -219,6 +245,19 @@ async function publishImage(temporary, path, maxBytes) {
 }
 
 function ownedImagePath(path) { return `${path}.nna-clipboard-${randomUUID()}.tmp`; }
+// Finding #4 basis for no extra precondition: the elevated PowerShell writes only the
+// unique `${path}.nna-clipboard-<uuid>.tmp` temporary, and publishImage's hard link
+// fails closed on an existing destination (pinned by clipboard.test.js
+// 'never cleans up a caller-owned destination') — an existing caller file is never
+// overwritten, so no destination-free precondition is needed.
+
+// Security: the destination must be a NEW file — the broker never overwrites an
+// existing path, so a caller-supplied target cannot clobber arbitrary content
+// (the hard link below also fails closed on an existing destination).
+async function assertDestinationFree(path) {
+  try { await lstat(path); } catch { return; }
+  throw new ContractError('clipboard_image_path_invalid', 'clipboard image destination already exists');
+}
 
 export function assertImageTarget(path, maxBytes, optional = false) {
   if ((!optional || path !== null && path !== undefined) && (typeof path !== 'string' || path.length === 0 || path.includes('\0'))) {

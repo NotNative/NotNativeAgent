@@ -7,6 +7,7 @@ export async function awaitEngineAttention(engine, active, result, operations) {
   const capabilities = engine.config.executionManifest?.allowedCapabilities;
   const steeringAvailable = engine.config.executionManifest === null
     || (Array.isArray(capabilities) && capabilities.includes('steering'));
+  const category = result.category ?? 'no_progress';
   const detail = engine.reliability.exhaustionDetail(
     active.recovery, engine.transcript, active.unresolvedToolFailures, result,
   );
@@ -16,7 +17,7 @@ export async function awaitEngineAttention(engine, active, result, operations) {
   if (!steeringAvailable) {
     await operations.persist('attention_unavailable', {
       turnId: active.turnId, stepId: active.stepId,
-      category: result.category ?? 'no_progress', detail, createdAt: new Date().toISOString(),
+      category, detail, createdAt: new Date().toISOString(),
     });
     return Object.freeze({ terminal: true, explanation, detail });
   }
@@ -25,7 +26,7 @@ export async function awaitEngineAttention(engine, active, result, operations) {
   });
   await operations.persist('attention_required', {
     turnId: active.turnId, stepId: active.stepId,
-    category: result.category ?? 'no_progress', count: result.count ?? null,
+    category, count: result.count ?? null,
     detail, createdAt: new Date().toISOString(),
   });
   assertTurnActive(active);
@@ -35,20 +36,27 @@ export async function awaitEngineAttention(engine, active, result, operations) {
   const waiter = attentionWaiter(active.controller.signal);
   active.attentionWaiter = waiter;
   if (engine.steering.length > 0) waiter.resolve('steering');
+  let settledReason = null;
   try {
-    await waiter.promise;
+    settledReason = await waiter.promise;
   } finally {
     waiter.dispose();
     if (active.attentionWaiter === waiter) active.attentionWaiter = null;
   }
+  // Why: the wait outcome is inspected explicitly — an aborted park must surface as
+  // the truthful cancellation contract error, never fall through to a steering
+  // consumption check that would misreport it as attention_resume_invalid.
   assertTurnActive(active);
+  if (settledReason !== 'steering') {
+    throw new ContractError('attention_resume_invalid', 'attention wait resumed without authenticated steering');
+  }
   const consumed = await operations.consumeSteering(active);
-  if (consumed.length === 0) {
+  if (!Array.isArray(consumed) || consumed.length === 0) {
     throw new ContractError('attention_resume_invalid', 'attention wait resumed without authenticated steering');
   }
   await operations.persist('attention_resumed', {
     turnId: active.turnId, stepId: active.stepId,
-    category: result.category ?? 'no_progress', steeringIds: consumed,
+    category, steeringIds: consumed,
     resumedAt: new Date().toISOString(),
   });
   engine.state.transition('preparing_continuation', {

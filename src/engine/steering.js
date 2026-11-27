@@ -3,7 +3,11 @@ import { ContractError, newId } from '../ids.js';
 
 export async function steerEngineTurn(engine, command, principal) {
   const active = engine.active;
-  if (!active || active.finalized) return { accepted: false, reason: 'no_active_turn' };
+  // Invariant: a cancelled turn cannot accept new direction — its outcome is already
+  // being settled, so the direction would leak into a turn that never consumes it.
+  if (!active || active.finalized || active.cancelled || active.controller?.signal?.aborted) {
+    return { accepted: false, reason: 'no_active_turn' };
+  }
   if (engine.steering.length + active.steeringAdmissions >= engine.config.limits.maxSteering) {
     throw new ContractError('steering_capacity', 'steering queue is full');
   }
@@ -42,7 +46,9 @@ export async function steerEngineTurn(engine, command, principal) {
   } finally {
     active.steeringAdmissions -= 1;
     if (active.steeringAdmissions === 0) {
-      active.steeringAdmissionsResolve();
+      // Why: guarded — active turns not built by createActiveTurn (test seams) may
+      // lack the resolver; the reservation bookkeeping itself must still unwind.
+      active.steeringAdmissionsResolve?.();
       active.steeringAdmissionsResolve = null;
     }
   }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { isDeepStrictEqual } from 'node:util';
 import { AttachmentManager, AttachmentObservationRouter } from '../attachments.js';
 import { MemoryBoundary } from '../memory.js';
 import { McpManager } from '../mcp-manager.js';
@@ -32,6 +33,10 @@ import { ConversationWork } from '../conversation-work.js';
 import { TelegramNotificationQueue } from '../notifications/telegram.js';
 import { CredentialResolver } from '../credential-bindings.js';
 import { WindowsAdministrator } from '../windows-admin.js';
+
+// Why: one desktop-surface vocabulary — the same boundary decision is made by the
+// workspace-control checks and must not drift into divergent literal sets.
+const DESKTOP_SURFACES = new Set(['desktop', 'desktop_subagent']);
 
 export function installEngineComponents(engine, options, storeRoot, hooks) {
   installRouting(engine, options);
@@ -118,7 +123,7 @@ function installExtensions(engine, options) {
 
 function boundedToolSurface(engine, options) {
   // Security: selected integration sessions must not inherit the Console's host-wide file paths.
-  return engine.config.executionManifest !== null || options.surface === 'desktop' || options.surface === 'desktop_subagent';
+  return engine.config.executionManifest !== null || DESKTOP_SURFACES.has(engine.surface);
 }
 
 function installCapabilities(engine, options, storeRoot, hooks) {
@@ -164,7 +169,7 @@ function installCapabilities(engine, options, storeRoot, hooks) {
   engine.memory = new MemoryBoundary(engine.config.memory ?? { enabled: false }, options.memoryAdapter, { grounding: engine.grounding });
   engine.attachments = new AttachmentManager({
     config: engine.config.attachments ?? { enabled: false },
-    root: options.attachmentRoot ?? `${storeRoot}/attachments/${engine.sessionId}`,
+    root: options.attachmentRoot ?? join(storeRoot, 'attachments', engine.sessionId),
     router: imageObserver,
     persist: hooks.persist,
     status: (item) => engine.output({
@@ -210,8 +215,12 @@ function declareTerminalOutcome(engine, value) {
   if (!engine.active) throw new ContractError('turn_inactive', 'turn_finish requires an active turn');
   const prior = engine.active.terminalDeclaration;
   if (prior?.declaredAtStepId === engine.active.stepId) {
-    if (prior.outcome === value.outcome && prior.reason_code === value.reason_code
-      && prior.question === value.question) return prior;
+    // Security: an identical re-declaration must match the whole declaration — a
+    // second turn_finish differing only in a field not compared here must conflict,
+    // not silently alias the first declaration.
+    const priorDeclaration = { ...prior };
+    delete priorDeclaration.declaredAtStepId;
+    if (isDeepStrictEqual(priorDeclaration, value)) return prior;
     // Invariant: competing declarations in one provider step cannot select a terminal outcome by execution order.
     throw new ContractError('turn_declaration_conflict', 'Conflicting turn_finish declarations in one model step');
   }
@@ -220,7 +229,7 @@ function declareTerminalOutcome(engine, value) {
 }
 
 function createImageObserver(engine) {
-  return new AttachmentObservationRouter(engine.router, undefined, {
+  return new AttachmentObservationRouter(engine.router, /* observer */ undefined, {
     recordTokenReceipt: engine.recordProviderAttempt,
     captureTokenReceiptOwner: engine.captureProviderAttemptOwner,
   });
@@ -276,10 +285,10 @@ function browserToolOptions(engine, options, imageObserver) {  const defaults = 
     browserRoot: join(engine.dataPaths.root ?? defaults.root, 'runtime', 'browser', engine.sessionId),
     managedPlaywrightRoot: options.managedPlaywrightRoot ?? engine.dataPaths.managedPlaywright ?? defaults.managedPlaywright,
     secretBroker: options.secretBroker, sessionId: engine.sessionId,
-    observeImage: (path, mimeType, prompt, signal) => (engine.attachments?.router ?? imageObserver).observe({
+    observeImage: (path, mimeType, prompt, signal) => imageObserver.observe({
       managedPath: path, mimeType,
     }, prompt, signal),
-    imageMaxBytes: () => engine.config.attachments.maxBytes,
+    imageMaxBytes: () => engine.config.attachments?.maxBytes,
   };
 }
 
@@ -318,6 +327,8 @@ function installReview(engine, options) {
 }
 
 function installGovernance(engine, options, storeRoot) {
+  // Why: only an explicitly supplied options.storeRoot redirects governance — the
+  // positional root is derived from data paths and must not override explicit ones.
   engine.governanceRoot = options.governanceRoot ?? (options.storeRoot
     ? join(storeRoot, '.governance') : engine.dataPaths.governanceLedger ?? userDataPaths().governanceLedger);
   engine.governance = options.governance ?? new GovernanceEngine({
@@ -470,9 +481,13 @@ function captureAuxiliaryReceiptOwner(engine) {
 async function recordProviderReceipt(engine, hooks, manifest, active, detail, auxiliaryOwner = undefined) {
   const receipt = engine.reliability.providerTokenReceipt(manifest, active, detail);
   await hooks.persist('provider_token_receipt', receipt);
-  const accountToTurn = auxiliaryOwner === undefined || (auxiliaryOwner && engine.active === auxiliaryOwner && !auxiliaryOwner.finalized);
+  // Invariant: a receipt that settles after its turn finalized is journaled but must
+  // not re-open settled accounting — the freshness guard applies to the primary path
+  // exactly as it already does to the auxiliary path.
+  const turn = auxiliaryOwner ?? active;
+  const ownerMatches = auxiliaryOwner !== undefined ? engine.active === auxiliaryOwner : engine.active === turn;
+  const accountToTurn = turn?.tokenReceipts != null && !turn.finalized && ownerMatches;
   if (accountToTurn) {
-    const turn = auxiliaryOwner ?? active;
     turn.tokenReceipts.push(receipt);
     turn.tokenAccounting = engine.reliability.aggregateTokenReceipts(turn.tokenReceipts);
   }

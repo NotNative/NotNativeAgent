@@ -39,7 +39,10 @@ export async function recoverReasoningOnly(engine, active) {
   await engine.providerRunner.settleAttempt(active, 'reasoning_truncated');
   assertTurnActive(active);
   const trigger = 'reasoning_truncated_before_action';
-  engine.state.transition(RECOVERING_STATE, { trigger, turnId: active.turnId });
+  // Why: a route fallback may already have entered recovery — a self-transition is illegal.
+  if (engine.state.state !== RECOVERING_STATE) {
+    engine.state.transition(RECOVERING_STATE, { trigger, turnId: active.turnId });
+  }
   await engine.providerRunner.recordRecovery(plan.action, active);
   assertTurnActive(active);
   await settleEngineStep(engine, active, RECOVERING_STATE, (...args) => engine.providerRunner.publish(...args));
@@ -56,9 +59,12 @@ export async function recoverContentFreeCompletion(engine, active, operations) {
   // Invariant: settlement can yield to cancellation; an accepted cancel owns
   // the lifecycle and must not be followed by a new recovery transition.
   assertTurnActive(active);
-  engine.state.transition(RECOVERING_STATE, {
-    trigger: 'provider_unusable_completion', turnId: active.turnId,
-  });
+  // Why: a route fallback may already have entered recovery — a self-transition is illegal.
+  if (engine.state.state !== RECOVERING_STATE) {
+    engine.state.transition(RECOVERING_STATE, {
+      trigger: 'provider_unusable_completion', turnId: active.turnId,
+    });
+  }
   const receipt = active.tokenReceipts.at(-1);
   const routeIdentity = `${active.providerResource}\0${active.modelName}`;
   const plan = engine.reliability.providerUnusableCompletion(active, {

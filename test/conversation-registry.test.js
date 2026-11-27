@@ -29,6 +29,8 @@ test('a duplicate attach and a missing resolve or detach are typed refusals', ()
   assert.throws(() => registry.resolve('session_b'), { code: 'session_missing' });
   assert.throws(() => registry.detach('session_b'), { code: 'session_missing' });
   assert.throws(() => registry.attach(''), { code: 'session_id_invalid' });
+  assert.throws(() => registry.attach('session_c', null), { code: 'session_state_invalid' });
+  assert.throws(() => registry.attach('session_c', { state: {} }), { code: 'session_state_invalid' });
 });
 
 test('an engine hosts its primary conversation under its own session id', () => {

@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
+// Why: fields with no wire value keep their previous projection — the opencode wire
+// path emits partial context_status events, and overwriting with undefined would
+// wipe known context state for the status line.
+const FIELD_PROJECTION = Object.freeze([
+  ['contextBytes', 'bytes'], ['contextLimitBytes', 'limit_bytes'],
+  ['contextTokens', 'estimated_tokens'], ['rawContextTokens', 'raw_estimated_tokens'],
+  ['contextLimitTokens', 'limit_tokens'], ['contextThresholdTokens', 'compaction_threshold_tokens'],
+  ['contextCompressionThresholdTokens', 'compression_threshold_tokens'],
+  ['contextCompressionLevel2ThresholdTokens', 'compression_level_2_threshold_tokens'],
+  ['contextCompressionLevel3ThresholdTokens', 'compression_level_3_threshold_tokens'],
+  ['contextCompressionThreshold', 'compression_threshold'],
+  ['contextCompressionLevel2Threshold', 'compression_level_2_threshold'],
+  ['contextCompressionLevel3Threshold', 'compression_level_3_threshold'],
+  ['contextCompactionThreshold', 'compaction_threshold'],
+  ['contextOutputReserveTokens', 'output_reserve_tokens'], ['contextParallelCapacity', 'parallel_capacity'],
+]);
+
 export function applyContextStatus(session, event) {
-  session.contextBytes = event.bytes;
-  session.contextLimitBytes = event.limit_bytes;
-  session.contextTokens = event.estimated_tokens;
-  session.rawContextTokens = event.raw_estimated_tokens;
-  session.contextLimitTokens = event.limit_tokens;
-  session.contextThresholdTokens = event.compaction_threshold_tokens;
-  session.contextCompressionThresholdTokens = event.compression_threshold_tokens;
-  session.contextCompressionLevel2ThresholdTokens = event.compression_level_2_threshold_tokens;
-  session.contextCompressionLevel3ThresholdTokens = event.compression_level_3_threshold_tokens;
-  session.contextCompressionThreshold = event.compression_threshold;
-  session.contextCompressionLevel2Threshold = event.compression_level_2_threshold;
-  session.contextCompressionLevel3Threshold = event.compression_level_3_threshold;
-  session.contextCompactionThreshold = event.compaction_threshold;
-  session.contextOutputReserveTokens = event.output_reserve_tokens;
-  session.contextParallelCapacity = event.parallel_capacity;
-  session.contextMeasurement = event.measurement;
-  session.contextSource = event.source;
+  // Why: replay and wire frames can carry malformed payloads — a raw TypeError must
+  // not escape into projection.apply() for every applied record.
+  if (!session || typeof session !== 'object' || !event || typeof event !== 'object') return;
+  for (const [field, key] of FIELD_PROJECTION) {
+    if (event[key] !== undefined) session[field] = event[key];
+  }
+  if (event.measurement !== undefined) session.contextMeasurement = event.measurement;
+  if (event.source !== undefined) session.contextSource = event.source;
 }

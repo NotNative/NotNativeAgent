@@ -9,8 +9,18 @@ import { applyIntentChanges, at, intentChanges, migrateRawDocument } from './con
 
 export function prepareWorkspaceSource(workspace, next, intent) {
   const options = workspace.options;
-  if (options.manifestWriter || !options.configPath) return { next, rebase: (manifest) => manifest,
-    persist: async () => { await options.manifestWriter?.(options.configPath, next.manifest); } };
+  // Why: an explicit result shape — the caller classifies outcomes by
+  // saved.persistence, so a no-op persistence must say 'none', not resolve undefined.
+  if (options.manifestWriter || !options.configPath) {
+    return { next, rebase: (manifest) => manifest,
+      persist: async () => {
+        if (options.manifestWriter) {
+          await options.manifestWriter(options.configPath, next.manifest);
+          return { persistence: 'saved' };
+        }
+        return { persistence: 'none' };
+      } };
+  }
   const changes = intentChanges(workspace.config, next.manifest, intent);
   const source = options.persistedSource ?? initialSource(options, workspace.config);
   if (resolve(source.path) !== resolve(options.configPath)) throw new ContractError('configuration_source_required', 'selected configuration source does not match the persistence target');
@@ -27,6 +37,9 @@ export function prepareWorkspaceSource(workspace, next, intent) {
   const effective = resolveRaw(raw);
   const effectiveManifest = manifestFromConfig(effective);
   const plannedManifest = next.manifest;
+  // Why: only non-row changes (plain paths) are rebased into an entry manifest, and
+  // only when the entry already agrees with the planned value — row records are owned
+  // by the persisted source alone, and a diverging entry must keep its own manifest.
   const rebase = (manifest) => applyIntentChanges(manifest, changes.filter((change) => !Object.hasOwn(change, 'id')
     && JSON.stringify(at(manifest, change.path)) === JSON.stringify(at(plannedManifest, change.path)))
     .map((change) => ({ path: change.path, value: at(effectiveManifest, change.path) })));
@@ -64,7 +77,10 @@ function requireOwnedChanges(higher, changes, launch) {
       throw new ContractError('configuration_source_shadowed', 'this setting is controlled by a temporary command-line provider override');
     }
     for (const source of higher) {
-      if (owns(source.manifest, change.path) || (change.path === 'providers' && source.manifest.provider)) {
+      // Why: the legacy singular `provider` form also shadows the effective primary
+      // route — migrateManifestDocument still accepts it, so its write surface counts.
+      if (owns(source.manifest, change.path) || (change.path === 'providers' && source.manifest.provider)
+        || (change.path.startsWith('routes.primary.') && source.manifest.provider)) {
         throw new ContractError('configuration_source_shadowed', `edit this setting in the higher-precedence ${source.name} source`);
       }
     }
@@ -72,9 +88,12 @@ function requireOwnedChanges(higher, changes, launch) {
 }
 
 function owns(manifest, path) {
+  // Why: a missing provenance manifest owns nothing — treating it as an owner would
+  // tell the operator to edit a source that carries no settings at all.
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return false;
   let cursor = manifest;
   for (const key of path.split('.')) {
-    if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor)) return true;
+    if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor)) return false;
     if (!Object.hasOwn(cursor, key)) return false;
     cursor = cursor[key];
   }

@@ -36,7 +36,7 @@ async function finalizeOnce(engine, active, text, options, operations, faults) {
     await operations.persist('message', assistantMessage(active.turnId, text, { ...faults.primary, stepId: deliverableStepId }));
     finalMessagePersisted = true;
   });
-  if (faults.outcome === 'completed' && finalMessagePersisted && engine.work?.snapshot().pendingCompletion) {
+  if (faults.outcome === 'completed' && finalMessagePersisted && engine.work?.snapshot()?.pendingCompletion) {
     await faults.capture('persistence', () => engine.work.commitPendingCompletion(
       `assistant_message:${active.turnId}:${deliverableStepId ?? 'terminal'}`,
     ));
@@ -49,12 +49,14 @@ async function finalizeOnce(engine, active, text, options, operations, faults) {
     'turn.terminal', 'turn', 'terminal', active, faults.outcome, hookPayload(engine, active, { model_response: text }),
   ));
   const work = engine.work?.snapshot();
-  if (work && (work.goal || work.tasks.length > 0)) {
+  if (work && (work.goal || work.tasks?.length > 0)) {
     await faults.capture('persistence', () => operations.persist('work_state', work));
   }
   // Invariant: the durable terminal record is the commit point. The runtime must
   // remain non-idle and retain the active turn if this append cannot be verified.
-  if (engine.ledger) refreshReviewerCompletion(engine, active);
+  await faults.capture('reviewer_completion', () => {
+    if (engine.ledger) refreshReviewerCompletion(engine, active);
+  });
   const terminalBeforePersistence = terminalRecord(engine, active, faults.outcome, text, faults.primary, faults.secondary);
   await operations.persist('turn_outcome', terminalBeforePersistence);
   faults.latchCommit();
@@ -70,8 +72,8 @@ async function finalizeOnce(engine, active, text, options, operations, faults) {
   await faults.capture('cleanup', () => engine.tools?.close?.());
   if (engine.state.state === 'idle') engine.active = null;
   const terminalBeforeOutput = terminalRecord(engine, active, faults.outcome, text, faults.primary, faults.secondary);
-  // Both post-commit effects must start independently. A disconnected output
-  // consumer may hang instead of throwing, but it must not delay the outbox.
+  // Both post-commit effects are captured before the terminal record returns —
+  // pinned by AC-STATE-05: the caller's record must already carry the output fault.
   await Promise.all([
     faults.capture('output', () => engine.output(terminalBeforeOutput)),
     faults.capture('notification', () => engine.telegramNotifications?.terminal(terminalBeforeOutput)),

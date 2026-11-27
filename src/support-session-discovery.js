@@ -4,7 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { ContractError, requireExternalId } from './ids.js';
 import { recoverJournal } from './store.js';
 import { userDataPaths } from './product.js';
-import { MAX_CHILD_SESSIONS, validateSessionLineage } from './session-lineage.js';
+import { MAX_CHILD_SESSIONS, SESSION_LINEAGE_SCHEMA, validateSessionLineage } from './session-lineage.js';
 import { isDeepStrictEqual } from 'node:util';
 import { supportDiagnosticSummary } from './support-diagnostic-fields.js';
 
@@ -27,7 +27,7 @@ export async function discoverSupportSessions(seeds) {
       relations.set(record.payload.child_session_id, record.payload);
     }
     session.discovery = { ...journal.coverage, association_basis: 'explicit_parent_journal_links',
-      historical_associations: journal.records[0]?.payload?.session_lineage_schema === 'nna.session-lineage.v1'
+      historical_associations: journal.records[0]?.payload?.session_lineage_schema === SESSION_LINEAGE_SCHEMA
         ? 'recorded' : 'unknown' };
     for (const relation of relations.values()) {
       const lineage = validateSessionLineage(relation, relation.child_session_id);

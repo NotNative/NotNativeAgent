@@ -4,12 +4,9 @@
 // per-route operating points a dream diagnosis can learn from. Why derived
 // here rather than in the runner: the runner records raw facts per attempt;
 // deciding what they mean for a route is dream's learning judgment.
-import { governanceFingerprint } from './governance/contracts.js';
+import { ContractError } from './ids.js';
 import { capacityCandidate } from './dream-candidate-projection.js';
 
-function capacityCandidateFromPoint(point, evidenceId) {
-  return capacityCandidate({ ...point, evidenceId });
-}
 const MIN_SAMPLES_FOR_A_POINT = 5;
 const WAITING_QUEUE_MS = 50;
 
@@ -21,20 +18,38 @@ const WAITING_QUEUE_MS = 50;
 export async function observeCapacityCandidates({ engine, registry, evidenceId, limit = 10_000 }) {
   if (!engine?.telemetry) return [];
   try {
+    if (typeof registry?.observe !== 'function') {
+      throw new ContractError('capacity_evidence_failed', 'capacity observation requires a candidate registry');
+    }
     const rows = await engine.telemetry.query({ limit });
+    if (!Array.isArray(rows)) {
+      throw new ContractError('capacity_evidence_failed', 'capacity telemetry query did not return rows');
+    }
     const points = routeCapacityEvidence(rows);
     const observed = [];
     for (const point of points) {
-      observed.push(await registry.observe(capacityCandidateFromPoint(point, evidenceId)));
+      observed.push(await registry.observe(capacityCandidate({ ...point, evidenceId })));
     }
     return observed;
   } catch (error) {
-    try { engine.telemetry?.record('dream.capacity_evidence', 'failed', { code: error?.code ?? 'capacity_evidence_failed' }); }
-    catch { /* Observability cannot change diagnosis flow. */ }
+    try {
+      engine.telemetry?.record('dream.capacity_evidence', 'failed', {
+        code: error?.code ?? 'capacity_evidence_failed',
+        message: typeof error?.message === 'string' ? error.message.slice(0, 200) : null,
+      });
+    } catch { /* Observability cannot change diagnosis flow. */ }
     return [];
   }
 }
 
+// Why: a single identifier helper — the group key and the group literal duplicated the
+// fallback expression, and the 'unknown' fallback pooled unrelated providers into one
+// synthetic operating point; a row without any route identity is skipped instead.
+function routeIdOf(row) {
+  if (typeof row.route === 'string' && row.route.length > 0) return row.route;
+  if (typeof row.provider_profile === 'string' && row.provider_profile.length > 0) return row.provider_profile;
+  return null;
+}
 
 /** Derive per-route operating points from provider.request telemetry rows.
  *  A route earns a point at a concurrency level when enough attempts ran there
@@ -42,25 +57,37 @@ export async function observeCapacityCandidates({ engine, registry, evidenceId, 
  *  success at concurrency N is the evidence that N is sustainable. */
 export function routeCapacityEvidence(rows) {
   const requests = rows.filter((row) => row.event_name === 'provider.request'
-    && row.status === 'succeeded' && Number.isFinite(row.admitted_concurrency));
+    && row.status === 'succeeded'
+    // Why: a positive integer — concurrency 0, negative or fractional values come from
+    // clamped or corrupt records and cannot be a sustained operating point, and the
+    // candidate's success criterion cites concurrency + 1.
+    && Number.isSafeInteger(row.admitted_concurrency) && row.admitted_concurrency > 0
+    && routeIdOf(row) !== null);
   const groups = new Map();
   for (const row of requests) {
-    const key = `${row.route ?? row.provider_profile ?? 'unknown'}@${row.admitted_concurrency}`;
-    const group = groups.get(key) ?? { route: row.route ?? row.provider_profile ?? 'unknown',
-      concurrency: row.admitted_concurrency, waits: [] };
+    const route = routeIdOf(row);
+    const key = `${route}@${row.admitted_concurrency}`;
+    const group = groups.get(key) ?? { route, concurrency: row.admitted_concurrency, attempts: 0, waits: [] };
+    // Why: attempts and wait samples are counted separately — rows lacking a wait
+    // measurement still count as attempts at this concurrency, so a missing field
+    // cannot reject a valid operating point or understate the observed volume.
+    group.attempts += 1;
     if (Number.isFinite(row.queue_wait_ms)) group.waits.push(row.queue_wait_ms);
     groups.set(key, group);
   }
   const points = [];
   for (const group of groups.values()) {
-    if (group.waits.length < MIN_SAMPLES_FOR_A_POINT) continue;
+    if (group.attempts < MIN_SAMPLES_FOR_A_POINT || group.waits.length === 0) continue;
     const sorted = [...group.waits].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
+    // Why: a true median — the upper middle element biased the published value upward
+    // for even sample counts.
+    const middle = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
     const p95 = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)];
-    // Why sustained-with-queueing counts: waits at an admitted concurrency show
-    // demand exceeded the limit and the endpoint still held its latency.
-    if (median >= WAITING_QUEUE_MS || p95 >= WAITING_QUEUE_MS) {
-      points.push({ route: group.route, concurrency: group.concurrency, samples: group.waits.length,
+    // Why: conjunction — with the p95 index resolving to the maximum for small groups,
+    // a single outlier satisfied the disjunction and proposed a ceiling off five rows.
+    if (median >= WAITING_QUEUE_MS && p95 >= WAITING_QUEUE_MS) {
+      points.push({ route: group.route, concurrency: group.concurrency, samples: group.attempts,
         medianQueueWaitMs: median, p95QueueWaitMs: p95 });
     }
   }

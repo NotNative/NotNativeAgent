@@ -1,20 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   assignProviders, manifestFromConfig, profilesFromManifest,
-  withGlobalSpecialistRoutes, withPrimaryRoute, withProvider, withoutProvider,
+  withGlobalSpecialistRoutes, withPrimaryRoute, withProvider, withoutProvider, withoutRoleRoute,
+  SPECIALIST_ROUTE_ROLES,
 } from '../provider/route-configuration.js';
 import { resolveManifest } from '../config.js';
 import { ContractError } from '../ids.js';
 
+// Why: one business identifier — onboarding and manifest migration write the same id.
+const AUTO_DISCOVERED_PROVIDER_ID = 'auto-discovered-local';
+
 export function providerAdditionPlan(sessions, activeId, globalConfig, input) {
   if (!input || typeof input !== 'object') throw new ContractError('provider_input_invalid', 'provider input is required');
   let next = withProvider(globalConfig, input);
+  // Why: guarded like every other accessor here — a malformed global config must fail
+  // with the contract error, not a TypeError off Object.keys.
+  if (!globalConfig?.connectionRecords || typeof globalConfig.connectionRecords !== 'object') {
+    throw new ContractError('provider_input_invalid', 'the global provider catalog is unavailable');
+  }
   const ids = Object.keys(globalConfig.connectionRecords);
-  if (ids.length !== 1 || ids[0] !== 'auto-discovered-local') {
+  if (ids.length !== 1 || ids[0] !== AUTO_DISCOVERED_PROVIDER_ID) {
     return { next, entries: providerCatalogEntries(sessions, next.config) };
   }
   next = withPrimaryRoute(next.config, input.id, input.model);
-  next = withoutProvider(next.config, ids[0]);  const entries = [];
+  // Compat: the bootstrap provider is being retired — a migrated config can still
+  // assign it to global specialist routes, so clear those before the deletion or
+  // withoutProvider would refuse with provider_in_use.
+  for (const role of SPECIALIST_ROUTE_ROLES) {
+    if (next.config.routes?.[role]?.providerId === AUTO_DISCOVERED_PROVIDER_ID) {
+      next = withoutRoleRoute(next.config, role);
+    }
+  }
+  next = withoutProvider(next.config, AUTO_DISCOVERED_PROVIDER_ID);
+  const entries = [];
   for (const session of sessions.values()) {
     if (session.id === activeId) entries.push({ session, manifest: next.manifest, route: next.config.routes.primary });
     else {
@@ -31,7 +49,7 @@ export function routePresentation(config, route, prior = {}) {
   }
   return {
     ...prior, provider: route.providerId, model: route.model,
-    endpoint: config?.connectionRecords[route.providerId]?.endpoint ?? route.providerId,
+    endpoint: config?.connectionRecords?.[route.providerId]?.endpoint ?? route.providerId,
     ...(config?.launchOverrides?.ephemeral === true ? { temporaryRoute: true } : {}),
   };
 }
@@ -54,7 +72,9 @@ export function specialistRouteEntries(sessions, globalConfig) {
 }
 
 export function assertProviderUnused(sessions, globalConfig, id) {
-  const globalRoles = ['subagent', 'reviewer', 'vision'].filter((role) => {
+  // Why: shared role vocabulary — a new specialist role must be covered by this
+  // guard automatically, not skipped because a local list forgot it.
+  const globalRoles = SPECIALIST_ROUTE_ROLES.filter((role) => {
     const route = globalConfig?.routes?.[role];
     return route?.providerId === id && route.assigned !== false;
   });
@@ -65,6 +85,13 @@ export function assertProviderUnused(sessions, globalConfig, id) {
     const config = currentSessionConfig(session);
     if (config.routes?.primary?.providerId === id) {
       throw new ContractError('provider_in_use', `provider ${id} is the primary route in ${session.name}`);
+    }
+    // Why: sessions can hold conversation-scoped specialist assignments — a provider
+    // used only as a session's reviewer/subagent/vision route is still in use.
+    for (const role of SPECIALIST_ROUTE_ROLES) {
+      if (config.routes?.[role]?.providerId === id && config.routes[role].assigned !== false) {
+        throw new ContractError('provider_in_use', `provider ${id} is the ${role} route in ${session.name}`);
+      }
     }
   }
 }
@@ -78,8 +105,12 @@ function resolveCatalog(current, catalogConfig) {
   if (typeof primaryProviderId !== 'string') throw new ContractError('primary_route_required', 'current provider catalog has no primary route');
   const merged = profilesFromManifest(catalogManifest);
   const known = new Set(merged.map((provider) => provider.id));
+  // Why: carry over every provider a live session route still names — dropping a
+  // session-local specialist provider would leave the route unresolvable after the merge.
+  const referenced = new Set(Object.values(current.routes ?? {})
+    .map((route) => route?.providerId).filter((providerId) => typeof providerId === 'string'));
   for (const provider of currentProviders) {
-    if (provider.id === primaryProviderId && !known.has(provider.id)) merged.push(provider);
+    if (referenced.has(provider.id) && !known.has(provider.id)) merged.push(provider);
   }
   assignProviders(manifest, merged);
   return resolveManifest(manifest);

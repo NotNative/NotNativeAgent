@@ -3,7 +3,7 @@ import { ContractError, requireExternalId } from './ids.js';
 import { failureEnvelope } from './failure-envelope.js';
 import { physicalWireAllowance } from './reliability/context-budget.js';
 import { declaredAttachmentKeys, validAttachmentFilename, validLocalAttachmentPath } from './attachment-descriptor.js';
-import { isRecord } from './values.js';
+import { deepFreeze, isRecord } from './values.js';
 
 export const PROTOCOL_VERSION = Object.freeze({ major: 1, minor: 1 });
 /** Terminal turn outcomes exposed to protocol consumers and configuration validation. */
@@ -18,6 +18,10 @@ const PROTOCOL_LIMITS = Object.freeze({
   stringChars: 131_072, collectionItems: 4_096, attachments: 16,
   attachmentPathChars: 4_096, mimeTypeChars: 128,
 });
+// Security: a declared model window may raise the text caps above the protocol
+// defaults (a large-window model needs large submits), but never past this absolute
+// backstop — a huge or hostile window declaration must not buy unbounded parse sizes.
+const ABSOLUTE_TEXT_BYTES = 64 * 1_048_576;
 const PERMISSION_CHOICES = Object.freeze(['allow_once', 'allow_session', 'allow_workspace', 'deny', 'cancel']);
 const QUESTION_DECLINE_REASONS = Object.freeze(['dismissed', 'cancelled', 'timeout']);
 const QUESTION_COMMANDS = new Set(['question_response', 'question_decline']);
@@ -29,7 +33,13 @@ const INPUT_TYPES = new Set([
 export function parseProtocolLine(line, limits = {}) {
   if (typeof line !== 'string') throw new ContractError('malformed_json', 'input must be a text line');
   limits = isRecord(limits) ? limits : {};
-  const maxBytes = boundedProtocolLimit(limits.maxLineBytes, protocolTextAllowance(limits.contextWindowTokens, PROTOCOL_LIMITS.lineBytes));
+  // Why: the byte/depth/node keys are bounds while every other key is a capability or
+  // window flag; passing the whole bag into validateCommand made capability flags act
+  // as limits. contextWindowTokens stays in both: validateTree bounds strings with it
+  // and validateCommand derives the content allowance from it.
+  const { maxLineBytes, maxDepth, maxNodes, ...capabilities } = limits;
+  const bounded = { maxLineBytes, maxDepth, maxNodes, contextWindowTokens: limits.contextWindowTokens };
+  const maxBytes = boundedProtocolLimit(bounded.maxLineBytes, protocolTextAllowance(bounded.contextWindowTokens, PROTOCOL_LIMITS.lineBytes));
   if (Buffer.byteLength(line, 'utf8') > maxBytes) {
     throw new ContractError('line_too_large', `input exceeds ${maxBytes} bytes`);
   }
@@ -40,8 +50,8 @@ export function parseProtocolLine(line, limits = {}) {
     throw new ContractError('malformed_json', 'input is not valid JSON');
   }
   // Parsed input is bounded and schema-checked below.
-  validateTree(value, limits);
-  return validateCommand(value, limits);
+  validateTree(value, bounded);
+  return validateCommand(value, capabilities);
 }
 
 export function validateCommand(value, options = {}) {
@@ -68,11 +78,14 @@ export function validateCommand(value, options = {}) {
   if (value.type === 'question_response') validateQuestionResponse(value);
   if (value.type === 'question_decline') validateQuestionDecline(value);
   if (value.type === 'configuration_update' && !isRecord(value.manifest)) {
-    throw new ContractError('configuration_update_invalid', 'configuration update requires a complete manifest');
+    throw new ContractError('configuration_update_invalid', 'configuration update requires a manifest object');
   }
   if (value.type === 'initialize') validateInitialization(value);
   if (value.type === 'submit') validateAttachments(value.attachments);
-  return Object.freeze({ ...value, version: `${version.major}.${version.minor}` });
+  // Why: deep-frozen — nested attachments, answers, and manifest objects were only
+  // schema-checked, and a mutable reference would let a later consumer change a
+  // validated value after the bounds ran (validation as advice, not a guarantee).
+  return deepFreeze({ ...value, version: `${version.major}.${version.minor}` });
 }
 
 function validateInitialization(value) {
@@ -117,7 +130,8 @@ function validatePermissionDecision(value) {
 // The token is the wire `que_…` id, hence requireExternalId; no OC parity for
 // unknown-prefixed ids here — bounds mirror the permission decision contract.
 function validateQuestionResponse(value) {
-  requireExternalId(value.request_id, 'request_id');
+  // Why: no request_id check — validateCommand already required it for every command
+  // type; only the question-specific token and matrix are checked here.
   requireExternalId(value.question_token);
   const answers = value.answers;
   if (!Array.isArray(answers) || answers.length < 1 || answers.length > 8) {
@@ -132,7 +146,6 @@ function validateQuestionResponse(value) {
 }
 
 function validateQuestionDecline(value) {
-  requireExternalId(value.request_id, 'request_id');
   requireExternalId(value.question_token);
   if (value.reason !== undefined && !QUESTION_DECLINE_REASONS.includes(value.reason)) {
     throw new ContractError('question_request_invalid', 'decline reason is invalid');
@@ -178,16 +191,24 @@ function nextAction(code, retryable) {
 }
 
 function parseVersion(value) {
-  if (typeof value !== 'string' || !/^\d+\.\d+$/u.test(value)) {
+  // Why: bounded digits and safe integers — an unbounded minor like 1e20 stringified
+  // back into the frozen command as '1.1e+20', a non-canonical version identity.
+  if (typeof value !== 'string' || !/^\d{1,6}\.\d{1,6}$/u.test(value)) {
     throw new ContractError('invalid_version', 'version must be major.minor');
   }
   const [major, minor] = value.split('.').map(Number);
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor)) {
+    throw new ContractError('invalid_version', 'version must be major.minor');
+  }
   return { major, minor };
 }
 
 function validateContent(value, contextWindowTokens = null, allowEmpty = false) {
-  if (typeof value !== 'string' || value.length === 0 && !allowEmpty) {
-    throw new ContractError('invalid_content', 'submit content must be non-empty text');
+  // Why: explicit parentheses — the intended semantics are (empty && !allowEmpty), and
+  // the message names the content channel rather than one command, since steer and
+  // attachment_retry reach the same check.
+  if (typeof value !== 'string' || (value.length === 0 && !allowEmpty)) {
+    throw new ContractError('invalid_content', 'content must be non-empty text');
   }
   if (Buffer.byteLength(value, 'utf8') > protocolTextAllowance(contextWindowTokens, PROTOCOL_LIMITS.contentBytes)) {
     throw new ContractError('content_too_large', 'submit content exceeds token-derived input allowance');
@@ -197,6 +218,7 @@ function validateContent(value, contextWindowTokens = null, allowEmpty = false) 
 function validateTree(root, limits = {}) {
   const maxDepth = boundedProtocolLimit(limits.maxDepth, PROTOCOL_LIMITS.depth);
   const maxNodes = boundedProtocolLimit(limits.maxNodes, PROTOCOL_LIMITS.nodes);
+  const maxStringChars = protocolTextAllowance(limits.contextWindowTokens, PROTOCOL_LIMITS.stringChars);
   const stack = [{ value: root, depth: 0 }];
   const visited = new WeakSet();
   let count = 0;
@@ -210,13 +232,32 @@ function validateTree(root, limits = {}) {
     if (count > maxNodes || item.depth > maxDepth) {
       throw new ContractError('structure_too_large', 'input structure exceeds bounds');
     }
-    if (typeof item.value === 'string' && item.value.length > protocolTextAllowance(limits.contextWindowTokens, PROTOCOL_LIMITS.stringChars)) {
+    if (typeof item.value === 'string' && item.value.length > maxStringChars) {
       throw new ContractError('string_too_large', 'input string exceeds bound');
     }
     if (Array.isArray(item.value)) pushChildren(stack, item.value, item.depth);
-    else if (isRecord(item.value)) pushChildren(stack, Object.values(item.value), item.depth);
+    else if (isRecord(item.value)) {
+      const keys = Object.keys(item.value);
+      // Why: keys are walked explicitly, not just Object.values: key strings escaped
+      // every bound before, and prototype-like keys survived into the returned command
+      // where any later merge or spread could pollute Object.prototype.
+      if (keys.length > PROTOCOL_LIMITS.collectionItems) {
+        throw new ContractError('collection_too_large', 'collection exceeds bound');
+      }
+      for (const key of keys) {
+        count += 1;
+        if (count > maxNodes) throw new ContractError('structure_too_large', 'input structure exceeds bounds');
+        if (RESERVED_COMMAND_KEYS.has(key)) {
+          throw new ContractError('reserved_key', 'input object uses a reserved key');
+        }
+        if (key.length > maxStringChars) throw new ContractError('string_too_large', 'input string exceeds bound');
+        stack.push({ value: item.value[key], depth: item.depth + 1 });
+      }
+    }
   }
 }
+
+const RESERVED_COMMAND_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function boundedProtocolLimit(value, ceiling) {
   if (!Number.isSafeInteger(value) || value < 1) return ceiling;
@@ -224,8 +265,14 @@ function boundedProtocolLimit(value, ceiling) {
 }
 
 function protocolTextAllowance(contextWindowTokens, fallback) {
+  // Security: the token-derived allowance may raise the protocol default (pinned by
+  // headless-validation.test.js: a large-window model needs large submits), but never
+  // past ABSOLUTE_TEXT_BYTES — the window's trust basis is the runtime's measured model
+  // window, and the backstop keeps a hostile or mis-measured window from buying
+  // multi-hundred-MB parse sizes. Node, depth and collection bounds stay absolute.
   return Number.isSafeInteger(contextWindowTokens) && contextWindowTokens > 0
-    ? physicalWireAllowance(contextWindowTokens) : fallback;
+    ? Math.min(physicalWireAllowance(contextWindowTokens), Math.max(fallback, ABSOLUTE_TEXT_BYTES))
+    : fallback;
 }
 
 function pushChildren(stack, values, depth) {

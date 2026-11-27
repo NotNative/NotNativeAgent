@@ -196,6 +196,9 @@ export class TuiProjection {
 
   addSession(id, name, metadata, role = undefined) {
     if (this.sessions.size >= MAX_TUI_SESSIONS) throw new ContractError('tui_session_limit', 'interactive session limit reached');
+    // Invariant: re-attaching an id that is already projected must not silently
+    // replace it — that would discard records, history, editor state, and prompts.
+    if (this.sessions.has(id)) throw new ContractError('tui_session_limit', `session ${id} is already projected`);
     role ??= this.sessions.size === 0 ? 'primary' : 'standard';
     if (!['primary', 'standard'].includes(role)) throw new ContractError('tui_session_role', 'invalid session role');
     if (role === 'primary' && [...this.sessions.values()].some((session) => session.role === 'primary')) {
@@ -333,7 +336,9 @@ export class TuiProjection {
 
   openOverlay(value) {
     this.help = false;
-    this.overlay = Object.freeze({ ...value, offset: 0 });
+    // Why: normalize the selection — overlay builders are not required to carry one,
+    // and an undefined selected index would freeze NaN into the overlay state.
+    this.overlay = Object.freeze({ selected: 0, ...value, offset: 0 });
   }
 
   closeOverlay() {
@@ -413,6 +418,12 @@ function applyEvent(session, event) {
   }
   else if (event.type === 'turn_result') finishTurn(session, event);
   else if (event.type === 'error') session.state = 'failed';
+  // Invariant: a permission prompt lives only while the session waits for approval —
+  // any event that moves the session onward (approval, running tool, error, question)
+  // retires the stale prompt instead of pinning an unanswerable modal.
+  if (event.type !== 'permission_prompt' && session.state !== 'awaiting_approval') {
+    session.pendingPermission = null;
+  }
   if (!STATES.has(session.state)) throw new ContractError('tui_projection_state', 'invalid projected state');
 }
 

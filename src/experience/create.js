@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { CanonicalIngress } from '../ingress.js';
-import { newId } from '../ids.js';
+import { ContractError, newId } from '../ids.js';
 import { isGeneratedConversationName } from './conversation-title.js';
 import { routePresentation } from './provider-catalog.js';
 import { restoreDurablePresentation } from './transcript.js';
@@ -17,14 +17,18 @@ export async function attachCreatedSession(workspace, name, sessionId, options, 
   workspace.projection.addSession(sessionId, name, routePresentation(sessionConfig, primary, {
     workspace: sessionConfig.workspaceRoot,
   }), role);
-  workspace.projection.sessions.get(sessionId).commandCapabilities = { memoryAvailable: engine.memory.enabled,
+  // Why: one guarded lookup — a projection that fails to register must fail the
+  // attach with a contract error, not a TypeError three dereferences later.
+  const projected = workspace.projection.sessions.get(sessionId);
+  if (!projected) throw new ContractError('session_missing', 'the projection did not register the created session');
+  projected.commandCapabilities = { memoryAvailable: engine.memory.enabled,
     mcpReady: engine.mcp.status().some((item) => item.state === 'ready') };
   restoreDurablePresentation(workspace.projection, sessionId, engine.restoredJournalRecords, engine.transcript, {
     truncated: engine.resumeBoundary?.hasMore === true,
   });
-  workspace.projection.sessions.get(sessionId).work = engine.workStatus();
-  Object.assign(workspace.projection.sessions.get(sessionId), engine.resumeBoundary ?? { beforeSequence: null, hasMore: false });
-  restorePresentation(workspace.projection.sessions.get(sessionId), engine, options.presentation);
+  projected.work = engine.workStatus();
+  Object.assign(projected, engine.resumeBoundary ?? { beforeSequence: null, hasMore: false });
+  restorePresentation(projected, engine, options.presentation);
   workspace.projection.activate(sessionId);
   if (options.persist !== false) await workspace._savePoolRecoverable();
   workspace.onChange();
@@ -40,6 +44,8 @@ export async function rollbackCreatedSession(workspace, sessionId, engine, previ
     catch { /* Cleanup diagnostics cannot replace the original create failure. */ }
   }
   workspace.sessions.delete(sessionId);
+  // Why: sampled after the shutdown await but guarded by remove/activate — the
+  // projection still owns the failed tab if it was never torn down meanwhile.
   const failedTabWasActive = workspace.projection.activeId === sessionId;
   if (workspace.projection.sessions.has(sessionId)) workspace.projection.remove(sessionId);
   if (failedTabWasActive && previousActiveId && workspace.projection.sessions.has(previousActiveId)) {
@@ -49,4 +55,7 @@ export async function rollbackCreatedSession(workspace, sessionId, engine, previ
     try { await workspace._savePoolRecoverable(); }
     catch { /* The original create failure remains primary. */ }
   }
+  // Why: the rollback rewrote visible state — notify like the success path, or the
+  // host renders a stale session list after a failed create.
+  workspace.onChange();
 }

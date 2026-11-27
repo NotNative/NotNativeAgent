@@ -5,6 +5,9 @@ import { redactText } from '../redaction.js';
 const MAX_SOURCE_MESSAGES = 2;
 const MAX_TITLE_WORDS = 3;
 const MAX_TITLE_CHARACTERS = 48;
+// Why: the operator-named cap — deliberately longer than derived titles, which are
+// terse topics; one constant so the two bounds' relation is documented here.
+const MAX_NAME_LENGTH = 128;
 const TOKEN_PATTERN = /[\p{L}\p{N}][\p{L}\p{N}._+#'-]*/gu;
 const PRIVATE_TITLE_SOURCE = /(?:\bAKIA[A-Z0-9]{12,}\b|\bsk-[A-Za-z0-9_-]{8,}\b|\b[^\s@]+@[^\s@]+\.[^\s@]+\b|\+?\d[\d ()-]{7,}\d|(?:~[/\\]|[A-Za-z]:[\\/]|\/(?:home|Users|etc|var)\/))/u;
 
@@ -25,10 +28,12 @@ const FILLER = new Set([
 
 /** Extracts a stable, local 1–3 word topic without spending another model turn. */
 export function deriveConversationTitle(transcript) {
-  const messages = (transcript ?? [])
+  // Why: only arrays are traversable — a partially restored engine must yield no
+  // title, not a TypeError out of the async naming path.
+  const messages = Array.isArray(transcript) ? transcript
     .filter((item) => item?.type === 'message' && item.role === 'user' && typeof item.content === 'string')
     .slice(0, MAX_SOURCE_MESSAGES)
-    .map((item) => item.content);
+    .map((item) => item.content) : [];
   const selected = [];
   const seen = new Set();
   for (const source of messages) {
@@ -67,10 +72,13 @@ export async function maybeAutoNameConversation(workspace, session) {
 }
 
 export function renameWorkspaceConversation(workspace, name) {
-  if (typeof name !== 'string' || !name.trim() || name.length > 128 || /[\u0000-\u001f\u007f-\u009f]/u.test(name)) {
+  // Why: validate the trimmed value — a padded boundary-violating name must fail,
+  // and the 128 cap complements the derived-title cap of 48 (operator names are longer).
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  if (!trimmed || trimmed.length > MAX_NAME_LENGTH || /[\u0000-\u001f\u007f-\u009f]/u.test(trimmed)) {
     throw new ContractError('session_name_invalid', 'conversation name must be bounded printable text');
   }
-  name = name.trim();
+  name = trimmed;
   const session = workspace._active();
   if ([...workspace.sessions.values()].some((item) => item !== session && item.name === name)) {
     throw new ContractError('session_name_invalid', 'another conversation already has that name');

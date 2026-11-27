@@ -385,7 +385,12 @@ export class ExperienceEngine {
     this.#requirePrimaryMcpManagement();
     return withMcpCredentialMutation(this, () => this.#publishMcpConfiguration(withMcpServer(this.config, input)));
   }
-  saveMcpCredential(id, token) { return withMcpCredentialMutation(this, () => saveManagedMcpCredential(this.dataPaths, id, token)); }
+  saveMcpCredential(id, token) {
+    // Security: credential writes are MCP management — gated like every sibling
+    // mutation, or a specialist console could plant a primary-scoped credential.
+    this.#requirePrimaryMcpManagement();
+    return withMcpCredentialMutation(this, () => saveManagedMcpCredential(this.dataPaths, id, token));
+  }
   listMcpCredentials() { this.#requirePrimaryMcpManagement(); return listManagedMcpCredentials(this.dataPaths); }
   removeMcpCredential(reference, confirmUnshared = false) { this.#requirePrimaryMcpManagement(); return cleanupUnreferencedMcpCredential(this, reference, confirmUnshared, this.#creatingSessions); }
   async editMcpServer(id, input) { this.#requirePrimaryMcpManagement(); return withMcpCredentialMutation(this, () => this.#publishMcpConfiguration(withMcpServerUpdate(this.config, id, input))); }

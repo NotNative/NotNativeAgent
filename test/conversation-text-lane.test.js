@@ -118,3 +118,38 @@ test('lane construction is deterministic and tolerates malformed transcripts', (
   assert.deepEqual(buildConversationTextLane(undefined), EMPTY_CONVERSATION_TEXT_LANE);
   assert.deepEqual(buildConversationTextLane('not an array'), EMPTY_CONVERSATION_TEXT_LANE);
 });
+
+test('an authority binding is attached only to faithful, turn-identified utterances', async () => {
+  const { buildConversationTextLane, EMPTY_CONVERSATION_TEXT_LANE } = await import('../src/conversation-text-lane.js');
+  const intents = [
+    { turnId: 't1', content: 'normal utterance', sequence: 3 },
+    { turnId: 't2', content: 'token: sk-live-abcdef secret', sequence: 4 },
+    { turnId: 't3', content: 'long'.repeat(2_000), sequence: 5 },
+  ];
+  const transcript = [
+    { type: 'message', role: 'user', turnId: 't1', content: 'normal utterance' },
+    // Redaction rewrites the rendered text: the binding must stay silent.
+    { type: 'message', role: 'user', turnId: 't2', content: 'token: sk-live-abcdef secret' },
+    // Truncation rewrites the rendered text: the binding must stay silent.
+    { type: 'message', role: 'user', turnId: 't3', content: 'long'.repeat(2_000) },
+    // The turn identity was elided: an auditor could not verify the binding.
+    { type: 'message', role: 'user', turnId: 'x'.repeat(257), content: 'normal utterance' },
+  ];
+  const lane = buildConversationTextLane(transcript, intents);
+  const bound = lane.items.filter((item) => item.authority_sequence !== undefined);
+  assert.equal(bound.length, 1);
+  assert.equal(bound[0].content, 'normal utterance');
+  assert.equal(bound[0].turn_id, 't1');
+  // Lane items are frozen deeply; a certified item cannot be rewritten after the fact.
+  assert.throws(() => { lane.items[0].trust = 'kernel'; }, TypeError);
+  // An empty lane and a populated lane agree on their provenance labels.
+  assert.equal(EMPTY_CONVERSATION_TEXT_LANE.assembled_by, lane.assembled_by);
+  assert.equal(EMPTY_CONVERSATION_TEXT_LANE.source, lane.source);
+});
+
+test('duplicate same-turn utterances stay unbound', async () => {
+  const { buildConversationTextLane } = await import('../src/conversation-text-lane.js');
+  const intents = [{ turnId: 't1', content: 'repeat', sequence: 3 }, { turnId: 't1', content: 'repeat', sequence: 4 }];
+  const lane = buildConversationTextLane([{ type: 'message', role: 'user', turnId: 't1', content: 'repeat' }], intents);
+  assert.equal(lane.items[0].authority_sequence, undefined);
+});

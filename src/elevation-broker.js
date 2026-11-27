@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { ContractError } from './ids.js';
 
 const HELPER_PATH = fileURLToPath(new URL('./elevation-helper.js', import.meta.url));
+// Bounded: a helper result carries at most two 1 MiB output buffers plus framing.
+const MAX_RESULT_BYTES = 3 * 1_048_576;
+const CANCEL_FORCE_DELAY_MS = 5_000;
+const RESULT_DEGRADE_CODES = ['elevation_result_unavailable', 'elevation_result_invalid'];
 
 export class ElevationBroker {
   constructor(options = {}) {
@@ -24,10 +28,26 @@ export class ElevationBroker {
     if (!this.interactive || typeof this.interactive.run !== 'function') {
       throw new ContractError('elevation_interactive_required', 'elevation requires a local interactive Console');
     }
+    // Why: validate before any state — an unusable signal must fail the request up
+    // front instead of orphaning an already-spawned elevated launcher.
+    if (!signal || typeof signal.addEventListener !== 'function') {
+      throw new ContractError('elevation_signal_invalid', 'elevation requires an abort signal');
+    }
     const operation = await this.#prepare(request);
+    // The launcher promise must be tracked: if the interactive surface invokes it and
+    // then throws without awaiting, an unawaited rejection would escape and cleanup
+    // would delete the request/result files while the elevated helper is still running.
+    let pendingLaunch = null;
     try {
       let launched = false;
-      const launch = () => { launched = true; return this.#launch(operation, signal); };
+      const launch = () => {
+        launched = true;
+        pendingLaunch = this.#launch(operation, signal);
+        // Why: neutralize the unhandled-rejection path early; the original promise is
+        // still awaited below so the elevated process settles before cleanup.
+        pendingLaunch.catch(() => undefined);
+        return pendingLaunch;
+      };
       let status;
       try { status = await this.interactive.run(launch, elevationNotice(request)); }
       catch (error) {
@@ -39,8 +59,7 @@ export class ElevationBroker {
       let exists;
       try { exists = await resultExists(operation.resultPath); }
       catch (error) {
-        if (!['elevation_result_unavailable', 'elevation_result_invalid'].includes(error.code)) throw error;
-        return missingResult(status, error.code);
+        return degradeForResultError(error, status);
       }
       if (!exists) {
         if (status.authorization !== 'denied') return missingResult(status);
@@ -50,17 +69,18 @@ export class ElevationBroker {
           metadata: { elevated: false, exitCode: status.exitCode ?? null },
         };
       }
-      try { return await readResult(operation.resultPath); }
+      try { return await readResult(operation.resultPath, operation); }
       catch (error) {
-        if (!['elevation_result_unavailable', 'elevation_result_invalid'].includes(error.code)) throw error;
-        return missingResult(status, error.code);
+        return degradeForResultError(error, status);
       }
     } finally {
+      if (pendingLaunch) await pendingLaunch.catch(() => undefined);
       await rm(operation.directory, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
   async #prepare(request) {
+    validateRequestShape(request);
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     const root = await lstat(this.root);
     if (!root.isDirectory() || root.isSymbolicLink()
@@ -68,19 +88,42 @@ export class ElevationBroker {
       throw new ContractError('elevation_directory_unsafe', 'elevation request directory is not owned by this process');
     }
     await chmod(this.root, 0o700);
-    if (process.getuid && ((await lstat(this.root)).mode & 0o077) !== 0) {
+    const secured = await lstat(this.root);
+    if (process.getuid && ((secured.mode & 0o077) !== 0 || secured.uid !== process.getuid())) {
       throw new ContractError('elevation_directory_unsafe', 'elevation request directory is not private');
     }
+    // Security: bind the verification to the inode that is actually used. A local
+    // attacker on a shared tmp can swap this.root for a same-mode directory between
+    // the checks and mkdtemp; comparing dev/ino at every step fails closed on that.
+    const identity = { dev: secured.dev, ino: secured.ino };
     const directory = await mkdtemp(join(this.root, 'request-'));
-    await chmod(directory, 0o700).catch(() => undefined);
-    const requestPath = join(directory, 'request.json');
-    const resultPath = join(directory, 'result.json');
-    const cancelPath = join(directory, 'cancel.requested');
-    const record = elevationRecord(request, this.now());
-    const bytes = `${JSON.stringify(record)}\n`;
-    await writeFile(requestPath, bytes, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-    const digest = createHash('sha256').update(bytes).digest('hex');
-    return { directory, requestPath, resultPath, cancelPath, digest };
+    const used = await lstat(this.root);
+    if (used.dev !== identity.dev || used.ino !== identity.ino) {
+      await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+      throw new ContractError('elevation_directory_unsafe', 'elevation request directory changed during preparation');
+    }
+    try {
+      // Security: fail closed — an un-private per-request directory would expose the
+      // operator record and the elevated result to every local user.
+      await chmod(directory, 0o700);
+      const locked = await lstat(directory);
+      if (process.getuid && (locked.uid !== process.getuid() || (locked.mode & 0o077) !== 0)) {
+        throw new ContractError('elevation_directory_unsafe', 'elevation request directory is not private');
+      }
+      const requestPath = join(directory, 'request.json');
+      const resultPath = join(directory, 'result.json');
+      const cancelPath = join(directory, 'cancel.requested');
+      const record = elevationRecord(request, this.now());
+      const bytes = `${JSON.stringify(record)}\n`;
+      await writeFile(requestPath, bytes, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      return { directory, requestPath, resultPath, cancelPath, digest, requestId: request.id };
+    } catch (error) {
+      // Why: mkdtemp has already created state that execute's finally never sees when
+      // #prepare itself throws — clean it up so a failed preparation leaks nothing.
+      await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   async #launch(operation, signal) {
@@ -111,14 +154,43 @@ function elevationRecord(request, now) {
   });
 }
 
+// Why: the broker is a public API and must fail before creating any filesystem
+// state when handed a request the helper would only reject after elevation.
+function validateRequestShape(request) {
+  if (!request || typeof request.id !== 'string' || request.id.length < 1 || request.id.length > 180
+    || request.id.includes('\0')) {
+    throw new ContractError('elevation_args_invalid', 'elevation request id is invalid');
+  }
+  const args = request.args;
+  if (!args || typeof args !== 'object') throw new ContractError('elevation_args_invalid', 'elevation request requires args');
+  if (typeof args.executable !== 'string' || typeof args.cwd !== 'string') {
+    throw new ContractError('elevation_args_invalid', 'elevation request requires an executable and working directory');
+  }
+  if (!Array.isArray(args.args) || args.args.some((item) => typeof item !== 'string')) {
+    throw new ContractError('elevation_args_invalid', 'elevation request requires string arguments');
+  }
+  if (!Number.isSafeInteger(args.timeout_ms) || args.timeout_ms < 100 || args.timeout_ms > 3_600_000) {
+    throw new ContractError('elevation_args_invalid', 'elevation request timeout is out of range');
+  }
+  if (typeof args.expected_effect !== 'string' || args.expected_effect.length < 1) {
+    throw new ContractError('elevation_args_invalid', 'elevation request requires an expected effect');
+  }
+}
+
 export function elevationNotice(request) {
   const command = [request.args.executable, ...request.args.args].map((item) => JSON.stringify(item)).join(' ');
   return [
     `Command: ${command}`,
-    `Working directory: ${request.args.cwd}`,
-    `Expected effect: ${request.args.expected_effect}`,
+    // Security: model-supplied values are flattened to one line so a forged
+    // "Command:"/"Expected effect:" continuation cannot spoof the operator prompt.
+    `Working directory: ${promptLine(request.args.cwd)}`,
+    `Expected effect: ${promptLine(request.args.expected_effect)}`,
     'Authenticate only if this exactly matches the operation you approved.',
   ].join('\n');
+}
+
+function promptLine(value) {
+  return String(value).replace(/[\u0000-\u001f\u007f]+/gu, ' ');
 }
 
 function unixInvocation(broker, envelope) {
@@ -162,12 +234,17 @@ function windowsCommandLineArgument(value) {
 }
 
 function waitForLauncher(spawnProcess, invocation, signal) {
+  // Why: guard before spawning — an unusable signal must not leave an orphaned
+  // elevated launcher that nothing will ever await or kill.
+  if (!signal || typeof signal.addEventListener !== 'function') {
+    return Promise.reject(new ContractError('elevation_signal_invalid', 'elevation requires an abort signal'));
+  }
   return new Promise((resolve, reject) => {
     const child = spawnProcess(invocation.executable, invocation.args, invocation.options);
     let forceTimer = null;
     const abort = () => {
       Promise.resolve(invocation.cancel?.()).finally(() => {
-        forceTimer = setTimeout(() => child.kill('SIGTERM'), 5_000);
+        forceTimer = setTimeout(() => child.kill('SIGTERM'), CANCEL_FORCE_DELAY_MS);
         forceTimer.unref?.();
       });
     };
@@ -185,7 +262,14 @@ function waitForLauncher(spawnProcess, invocation, signal) {
   });
 }
 
-async function readResult(path) {
+async function readResult(path, operation) {
+  const metadata = await lstat(path).catch((error) => {
+    throw new ContractError('elevation_result_unavailable', 'elevated helper result is unreadable', { cause: error });
+  });
+  // Security: bound the read with the size the directory entry already reports.
+  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > MAX_RESULT_BYTES) {
+    throw new ContractError('elevation_result_invalid', 'elevated helper result is not a bounded regular file');
+  }
   let source;
   try { source = await readFile(path, 'utf8'); } catch (error) {
     throw new ContractError('elevation_result_unavailable', 'elevated helper result is unreadable', { cause: error });
@@ -195,6 +279,12 @@ async function readResult(path) {
     throw new ContractError('elevation_result_invalid', 'elevated helper returned an invalid result');
   }
   if (!validResult(result)) throw new ContractError('elevation_result_invalid', 'elevated helper returned an invalid result');
+  // Security: the result is only proof for this request — the helper must echo the
+  // request id and the sealed digest, so a planted result.json for another request
+  // (or no helper at all) cannot certify that this privileged command ran.
+  if (result.request_id !== operation.requestId || result.digest !== operation.digest) {
+    throw new ContractError('elevation_result_invalid', 'elevated helper result does not match this request');
+  }
   const content = JSON.stringify({
     exit_code: result.exit_code, signal: result.signal, stdout: result.stdout, stderr: result.stderr,
   }, null, 2);
@@ -208,7 +298,15 @@ function validResult(value) {
     && (value.exit_code === null || Number.isSafeInteger(value.exit_code))
     && (value.signal === null || typeof value.signal === 'string')
     && typeof value.stdout === 'string' && typeof value.stderr === 'string'
+    && typeof value.request_id === 'string' && typeof value.digest === 'string'
     && (value.status === 'succeeded' || typeof value.reason_code === 'string');
+}
+
+// Why: one allowlist so the tolerable result error codes cannot drift between the
+// exists-check and the read in execute.
+function degradeForResultError(error, status) {
+  if (!RESULT_DEGRADE_CODES.includes(error.code)) throw error;
+  return missingResult(status, error.code);
 }
 
 function missingResult(status, reasonCode = 'elevation_result_unavailable') {

@@ -59,6 +59,11 @@ export class EventHub {
 
   async dispatch(event, signal) {
     if (this.#closed) throw new ContractError('event_hub_closed', 'event hub is closed');
+    // Why: the contract error path must cover a nullish or malformed event too — a
+    // raw TypeError off a null event would bypass the observed dispatch-failure span.
+    if (!event || typeof event !== 'object' || typeof event.category !== 'string' || typeof event.phase !== 'string') {
+      throw new ContractError('invalid_event_payload', 'event dispatch requires a category/phase event object');
+    }
     validatePhase(event.category, event.phase);
     const snapshot = immutableSnapshot(event);
     const started = process.hrtime.bigint();
@@ -74,6 +79,9 @@ export class EventHub {
       let scheduled = 0;
       for (const item of nonblocking) scheduled += Number(this.#schedule(item, snapshot));
       for (const item of blocking) {
+        // Invariant: once the caller aborts, remaining blocking subscribers must not
+        // be invoked one by one just to each resolve as cancelled.
+        if (signal?.aborted) break;
         const result = await this.#invokeBlocking(item, snapshot, signal);
         results.push(result);
         if (result?.decision === 'deny' && phaseIsCancelable(event.category, event.phase)) {
@@ -92,14 +100,18 @@ export class EventHub {
   }
 
   async drain(timeoutMs = 10_000) {
+    // Why: validated eagerly — an invalid bound must fail the call deterministically,
+    // not only when the hub happens to be busy.
+    const bound = boundedInteger(timeoutMs, 10_000, 1, 60_000);
     const operations = [...this.#background.values()];
     if (operations.length === 0) return this.health();
     let timer;
-    await Promise.race([
-      Promise.allSettled(operations),
-      new Promise((resolve) => { timer = setTimeout(resolve, boundedInteger(timeoutMs, 10_000, 1, 60_000)); }),
-    ]);
-    clearTimeout(timer);
+    try {
+      await Promise.race([
+        Promise.allSettled(operations),
+        new Promise((resolve) => { timer = setTimeout(resolve, bound); }),
+      ]);
+    } finally { clearTimeout(timer); }
     return this.health();
   }
 
@@ -126,21 +138,37 @@ export class EventHub {
       return false;
     }
     const invocationId = newId('subscription');
-    const operation = invokeBounded(item, event, undefined, this.#observer).catch(() => undefined).finally(() => {
-      this.#background.delete(invocationId); this.#release(item);
-    });
-    this.#background.set(invocationId, operation);
+    // Invariant: the reservation is released when the HANDLER settles — a handler
+    // that outlives its bounded wait keeps its reservation and stays observable in
+    // #background, so drain()/health() cannot report readiness while it still runs.
+    const tracked = invokeBounded(item, event, undefined, this.#observer, {
+      onHandlerSettled: () => this.#release(item),
+      onEarlyReturn: (pending) => this.#trackStraggler(pending),
+    }).catch(() => undefined).finally(() => this.#background.delete(invocationId));
+    this.#background.set(invocationId, tracked);
     return true;
+  }
+
+  #trackStraggler(pending) {
+    const stragglerId = newId('subscription');
+    this.#background.set(stragglerId, pending
+      .catch(() => undefined)
+      .finally(() => this.#background.delete(stragglerId)));
   }
 
   async #invokeBlocking(item, event, signal) {
     if (!this.#reserve(item)) {
+      this.#dropped += 1;
       return item.record.failurePolicy === 'deny'
-        ? { decision: 'deny', code: 'subscriber_capacity' }
-        : { decision: 'continue', code: 'subscriber_capacity' };
+        ? { decision: 'deny', code: 'subscriber_capacity', status: 'dropped' }
+        : { decision: 'continue', code: 'subscriber_capacity', status: 'dropped' };
     }
-    try { return await invokeBounded(item, event, signal, this.#observer); }
-    finally { this.#release(item); }
+    // Why: the reservation outlives the bounded wait — release happens when the
+    // handler actually settles, so maxConcurrent bounds real concurrent handlers.
+    return invokeBounded(item, event, signal, this.#observer, {
+      onHandlerSettled: () => this.#release(item),
+      onEarlyReturn: (pending) => this.#trackStraggler(pending),
+    });
   }
 
   #reserve(item) {
@@ -179,6 +207,9 @@ export class EventHub {
     const index = this.#subscriptions.findIndex(({ record }) => record.id === id && record.order === order);
     if (index < 0) return false;
     const { record, handler } = this.#subscriptions[index];
+    // Why: an already queued or in-flight invocation keeps its captured timeoutMs —
+    // the new bound applies to future dispatches only; the returned record describes
+    // the subscription, not the in-flight invocation.
     const updated = Object.freeze({ ...record, timeoutMs });
     this.#subscriptions[index] = { record: updated, handler };
     return updated;
@@ -241,7 +272,8 @@ function compareSubscriptions(a, b) {
   return a.record.priority - b.record.priority || a.record.order - b.record.order;
 }
 
-async function invokeBounded(item, event, parentSignal, observer) {
+async function invokeBounded(item, event, parentSignal, observer, accounting = {}) {
+  const { onHandlerSettled = null, onEarlyReturn = null } = accounting;
   const controller = new AbortController();
   const spanId = newId('subscriber');
   const started = process.hrtime.bigint();
@@ -255,7 +287,10 @@ async function invokeBounded(item, event, parentSignal, observer) {
   });
   const operation = Promise.resolve()
     .then(() => item.handler(event, controller.signal))
-    .then((value) => ({ value }), (error) => ({ error }));
+    // Why: the settle callback fires exactly once, when the handler promise itself
+    // settles — including after a timeout or cancellation already returned.
+    .then((value) => { onHandlerSettled?.(); return { value }; },
+      (error) => { onHandlerSettled?.(); return { error }; });
   const cancellation = new Promise((resolve) => {
     if (item.record.cancellation !== 'propagate' || !parentSignal) return;
     const abort = () => { controller.abort(parentSignal.reason); resolve({ cancelled: true }); };
@@ -268,14 +303,27 @@ async function invokeBounded(item, event, parentSignal, observer) {
   try {
     const settled = await Promise.race([operation, timeout, cancellation]);
     if (Object.hasOwn(settled, 'error')) throw settled.error;
-    if (settled.timeout || settled.cancelled) throw new Error(settled.cancelled ? 'subscriber cancelled' : 'subscriber timeout');
+    if (settled.timeout || settled.cancelled) {
+      // Why: the handler is still executing past the bounded wait — hand it to the
+      // caller's accounting before reporting the timeout or cancellation.
+      onEarlyReturn?.(operation);
+      throw new Error(settled.cancelled ? 'subscriber cancelled' : 'subscriber timeout');
+    }
     assertOutputBound(settled.value, item.record.resourceBounds.maxOutputBytes);
     observe(observer, 'subscriberFinished', event, item.record, spanId, settled.value, elapsedMs(started));
     return settled.value;
   } catch (error) {
     observe(observer, 'subscriberFailed', event, item.record, spanId, error, elapsedMs(started));
-    if (item.record.failurePolicy === 'deny') return { decision: 'deny', code: 'subscriber_failure' };
-    return { decision: 'continue' };
+    const decision = item.record.failurePolicy === 'deny' ? 'deny' : 'continue';
+    // Why: timeout and cancellation must stay distinguishable from a handler failure —
+    // the collapsed decision previously hid which subscribers were bounded-out.
+    const timedOut = error?.message === 'subscriber timeout';
+    const cancelled = error?.message === 'subscriber cancelled';
+    return {
+      decision,
+      code: timedOut ? 'subscriber_timeout' : cancelled ? 'subscriber_cancelled' : 'subscriber_failure',
+      status: timedOut ? 'timeout' : cancelled ? 'cancelled' : 'failed',
+    };
   } finally {
     clearTimeout(timer); removeParent();
   }

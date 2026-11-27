@@ -105,6 +105,12 @@ function query(options = {}) {
   for (const [column, value] of [['session_id', options.sessionId], ['turn_id', options.turnId], ['event_name', options.eventName], ['status', options.status]]) {
     if (typeof value === 'string' && value.length > 0) { clauses.push(`${column} = ?`); parameters.push(value); }
   }
+  // Why (OCR dream-coordinator finding #2, high): an exclusive id floor lets callers
+  // paginate past the newest-window limit and harvest evidence older than one page
+  // without re-reading committed rows.
+  if (Number.isSafeInteger(options.afterId) && options.afterId >= 0) {
+    clauses.push('id > ?'); parameters.push(options.afterId);
+  }
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = db.prepare(`SELECT * FROM events ${where} ORDER BY id DESC LIMIT ?`).all(...parameters, limit);
   return rows.reverse().map(decode);

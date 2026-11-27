@@ -55,13 +55,20 @@ export async function queueClipboardContent(workspace) {
   const root = managedRoot ? join(managedRoot, 'clipboard-ingress') : null;
   if (root) await mkdir(root, { recursive: true, mode: 0o700 });
   const path = root ? join(root, `clipboard-${Date.now()}-${randomUUID()}.png`) : null;
+  // Why: enabled attachments without a managed store must fail with a contract
+  // error — an image reader called with a null path cannot publish its result.
+  if (config.attachments.enabled && !path) {
+    throw new ContractError('clipboard_image_unavailable', 'the active session has no managed attachment store');
+  }
   try {
     const content = await reader(config.attachments.enabled ? path : null, config.attachments.maxBytes);
     if (content.kind !== 'image') return { action: 'paste', text: content.text };
     requireAttachmentCapacity(config, activeSession(workspace));
     return { action: 'attachment', attachment: await queueConsoleAttachment(workspace, path) };
   } finally {
-    if (path && !workspace.projection.active()?.pendingAttachments.some((item) => item.path === path)) {
+    // Why: compare resolved identities — the queue stores resolve(...), so a
+    // textual comparison against the un-normalised join could miss and leak the file.
+    if (path && !workspace.projection.active()?.pendingAttachments.some((item) => resolve(item.path) === resolve(path))) {
       await rm(path, { force: true }).catch(() => undefined);
     }
   }
@@ -71,12 +78,14 @@ export async function queuePastedImagePaths(workspace, text) {
   const paths = pastedPaths(text);
   if (paths.length === 0) return [];
   const session = activeSession(workspace);
-  const start = session.pendingAttachments.length;
   const queued = [];
   for (const path of paths) {
     try { queued.push(await queueConsoleAttachment(workspace, path)); }
     catch (error) {
-      session.pendingAttachments.length = start;
+      // Why: roll back exactly what this loop queued — truncating from `start`
+      // would discard descriptors an interleaved attach appended meanwhile.
+      const rolledBack = new Set(queued);
+      session.pendingAttachments = session.pendingAttachments.filter((item) => !rolledBack.has(item));
       workspace.onChange();
       if (error.code === 'ENOENT' || error.code === 'attachment_type_unsupported') return [];
       throw error;

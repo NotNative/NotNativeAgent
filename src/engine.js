@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { armMissionDeadline, assertMissionBudget, AuthorityRecord, authorizeAndPersistTurn, missionFailureForError, persistAuthenticatedIntent } from './authority.js';
+import { armMissionDeadline, assertMissionBudget, authorizeAndPersistTurn, missionFailureForError, persistAuthenticatedIntent } from './authority.js';
 import { appendRecoveryHint } from './context.js';
 import { EventFactory } from './event-factory.js';
 import { EventHub, phaseIsCancelable } from './events.js';
@@ -40,7 +40,7 @@ import { continueAfterExactToolBoundary } from './engine/tool-recovery.js';
 import { updateToolFailures } from './engine/tool-failures.js';
 import { continueAfterTerminalDeclaration, persistSupervisedResponse } from './engine/terminal-declaration.js';
 import { completionEvidence, completionEvidenceHint } from './engine/completion-evidence.js';
-import { validateSessionLineage } from './session-lineage.js'; import { forkIngestContract } from './persistence/fork-records.js';
+import { validateSessionLineage, SESSION_LINEAGE_SCHEMA } from './session-lineage.js'; import { forkIngestContract } from './persistence/fork-records.js';
 import { supportConfiguration } from './support-configuration.js';
 import { initializeReviewerCarry, refreshReviewerCompletion, reviewerCompletionHint } from './engine/reviewer-completion.js';
 import { steerEngineTurn } from './engine/steering.js';
@@ -118,12 +118,15 @@ export class SessionEngine {
   }
   async submit(command, principal) {
     if (this.state.state !== 'idle') return this.#rejectBusy(command);
-    const turn = this.lifecycles.start('turn');
-    this.active = createActiveTurn(turn.id, command.request_id, this.config.recovery, this.reliability);
-    const active = this.active; initializeReviewerCarry(active, this.latestTurnOutcome); active.principal = principal;
-    active.enrichment.skills = this.skills.beginTurn();
+    let turn = null;
+    let active = null;
     let operation;
     try {
+      turn = this.lifecycles.start('turn');
+      this.active = createActiveTurn(turn.id, command.request_id, this.config.recovery, this.reliability);
+      active = this.active;
+      initializeReviewerCarry(active, this.latestTurnOutcome); active.principal = principal;
+      active.enrichment.skills = this.skills.beginTurn();
       this.state.transition('preparing_turn', { trigger: 'submission_accepted', turnId: turn.id });
       active.prompt = command.content; setInitialCapabilityPhase(active, command.content);
       await persistAuthenticatedIntent(this.authority, command.content, principal, (intent) => this.#persist('authority_intent', intent), { turnId: turn.id });
@@ -138,6 +141,12 @@ export class SessionEngine {
       await emitEngineStatus(this, 'preparing', active);
       operation = this.#runTurn(command.content, command.attachments ?? [], command.retry_attachment_id ?? null);
     } catch (error) {
+      // Invariant: a turn whose activation throws must close its lifecycle and fail the
+      // request — otherwise the engine reports busy forever and a later submit orphans it.
+      if (!active) {
+        if (turn) this.lifecycles.finish(turn.id, 'failed');
+        throw error;
+      }
       operation = this.#finalize('failed', '', normalizeFailure(missionFailureForError(active, error), false, this.active?.turnId));
     }
     operation.then(
@@ -272,7 +281,7 @@ export class SessionEngine {
         (route) => primaryProviderRequest(this, route, context, reasoningMode, active),
         primaryProviderDeadlines(this.config), active, context);
     } catch (error) {
-      if (error.code !== 'provider_context_limit') throw error;
+      if (error?.code !== 'provider_context_limit') throw error;
       return recoverProviderContextLimit(this, error, active, {
         settleAttempt: (outcome) => this.#settleAttempt(active, outcome), settleStep: (outcome) => this.#settleStep(active, outcome),
         recordRecovery: (action) => this.#recordRecovery(action, active),
@@ -367,8 +376,13 @@ export class SessionEngine {
         ...action, turnId: active.turnId, stepId: active.stepId, lifecycleId: lifecycle.id,
       });
       applied = true;
-    } finally { this.lifecycles.finish(lifecycle.id, applied ? 'applied' : 'failed'); }
-    await this.#publish('recovery.terminal', 'recovery', 'terminal', active, 'applied');
+    } finally {
+      this.lifecycles.finish(lifecycle.id, applied ? 'applied' : 'failed');
+      // Invariant: a published recovery terminal must never attest an outcome that was
+      // not journalled — persistence failure reports 'failed', not 'applied'. Published
+      // in finally so a failed journal append still closes the recovery phase.
+      await this.#publish('recovery.terminal', 'recovery', 'terminal', active, applied ? 'applied' : 'failed');
+    }
   }
   async #consumeSteering(active) {
     const consumed = [];
@@ -380,22 +394,29 @@ export class SessionEngine {
       const consumedRecord = { id: steering.id, consumedAt: new Date().toISOString(), message };
       // Security: commit intent and consumption together. Replaying either alone would
       // lose the authenticated direction or apply it a second time after a crash.
-      await persistAuthenticatedIntent(this.authority, steering.content, steering.principal, async (intent) => {
-        await this.#persist('steering_consumed', { ...consumedRecord, intent });
-      }, { turnId: active.turnId });
-      this.transcript.push(message);
-      this.steering.shift();
-      active.authority = this.authority.snapshot(this.config);
-      // Why: a terminal declaration was made against the pre-steering intent. Authenticated
-      // steering changes that intent, so the model must explicitly declare the new outcome.
-      active.terminalDeclaration = null; active.provisionalFinal = null;
-      active.conversationIntent = projectConversationIntent(active.authority, { anchor: active.prompt });
-      active.approvedProposal = resolveApprovedAssistantProposal(this.transcript, steering.content)
-        || active.approvedProposal;
-      this.reliability.externalEvidence(active, steering.id);
-      active.toolConstraints = clearAuthorityConstraints(active.toolConstraints);
-      this.lifecycles.finish(lifecycle.id, 'consumed');
-      await this.#publish('steering.terminal', 'steering', 'terminal', active, 'consumed');
+      // The lifecycle is closed on every path: a failed commit leaves 'failed', never
+      // an unpaired steering.started record.
+      let consumedSteering = false;
+      try {
+        await persistAuthenticatedIntent(this.authority, steering.content, steering.principal, async (intent) => {
+          await this.#persist('steering_consumed', { ...consumedRecord, intent });
+        }, { turnId: active.turnId });
+        this.transcript.push(message);
+        this.steering.shift();
+        active.authority = this.authority.snapshot(this.config);
+        // Why: a terminal declaration was made against the pre-steering intent. Authenticated
+        // steering changes that intent, so the model must explicitly declare the new outcome.
+        active.terminalDeclaration = null; active.provisionalFinal = null;
+        active.conversationIntent = projectConversationIntent(active.authority, { anchor: active.prompt });
+        active.approvedProposal = resolveApprovedAssistantProposal(this.transcript, steering.content)
+          || active.approvedProposal;
+        this.reliability.externalEvidence(active, steering.id);
+        active.toolConstraints = clearAuthorityConstraints(active.toolConstraints);
+        consumedSteering = true;
+      } finally {
+        this.lifecycles.finish(lifecycle.id, consumedSteering ? 'consumed' : 'failed');
+        if (consumedSteering) await this.#publish('steering.terminal', 'steering', 'terminal', active, 'consumed');
+      }
       consumed.push(steering.id);
     }
     return Object.freeze(consumed);
@@ -430,9 +451,11 @@ export class SessionEngine {
   async #publish(name, category, phase, active, outcome = null, payload = {}) {
     const event = this.eventFactory.create(name, category, phase, active, payload, outcome);
     const signal = phaseIsCancelable(category, phase) ? active?.controller?.signal : undefined;
-    const dispatch = await this.events.dispatch(event, signal);
+    // Invariant: the journal append precedes dispatch, so the durable record is the
+    // authoritative prefix of what was published — a crash cannot leave a
+    // client-visible event without a journal record to replay.
     await this.#persist('lifecycle_event', event);
-    return dispatch;
+    return this.events.dispatch(event, signal);
   }
   async #persist(type, payload) {
     return persistEngineRecord(this, type, payload);
@@ -442,11 +465,11 @@ export class SessionEngine {
       : this.storeFactory(root ?? this.dataPaths.sessions ?? userDataPaths().sessions, this.sessionId, { persistenceDeadlineMs: this.config.limits.persistenceFlushMs });
   }
   async #createSessionRecord() {
-    await this.store.append('session_created', {
+    await this.#persist('session_created', {
       sessionId: this.sessionId, runtimeId: this.runtimeId,
       lineage: this.sessionLineage,
       diagnostic_configuration: supportConfiguration(this.config),
-      session_lineage_schema: 'nna.session-lineage.v1',
+      session_lineage_schema: SESSION_LINEAGE_SCHEMA,
       configVersion: this.config.version, manifestProvenance: this.config.provenance,
       executionManifest: this.config.executionManifest, mission: this.config.mission, workspaceRoot: this.config.workspaceRoot,
     });
@@ -456,7 +479,9 @@ export class SessionEngine {
       turnId, outcome: 'failed', reason: 'process_interrupted', replayed: false,
       detected_at: new Date().toISOString(),
     };
-    await this.store.append('turn_interrupted', record);
+    // Why: through the #persist seam like every other writer, so validation and
+    // persistence telemetry apply locally instead of relying on caller guards.
+    await this.#persist('turn_interrupted', record);
     this.recoveryNotices.push(Object.freeze(record));
   }
   async #repairInterruptedTools(repairs) {

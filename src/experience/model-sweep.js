@@ -20,8 +20,11 @@ export async function sweepWorkspaceModels(workspace, options = {}) {
     credentialResolver: engine?.credentialResolver, sessionId: engine?.sessionId,
   });
   const deadlineMs = workspace.options?.providerCapabilityDeadlineMs ?? DEFAULT_CAPABILITY_DEADLINE_MS;
-  const profiles = Object.values(config.connectionRecords).slice(0, MAX_CONNECTIONS);
-  const groups = groupByConnection(profiles);
+  // Why: connectionRecords is keyed by model-selection id and can hold more rows than
+  // connections — group by connection first, then bound the CONNECTION count, or the
+  // cap silently drops whole endpoints behind their selections.
+  const groups = groupByConnection(Object.values(config.connectionRecords)).slice(0, MAX_CONNECTIONS);
+  const profiles = groups.flatMap((group) => group.profiles);
   const rows = [];
   const seen = new Set();
   const onRow = typeof options.onRow === 'function' ? options.onRow : () => undefined;

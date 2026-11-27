@@ -73,7 +73,10 @@ export class DreamCoordinator {
   async #eligible() {
     if (!this.config.dream.enabled || this.workspace.sessions.size === 0) return false;
     for (const session of this.workspace.sessions.values()) {
-      if (session.engine.state.state !== 'idle') return false;
+      // Why: optional chaining, matching #engine() — a session without a live engine or
+      // state snapshot is not idle, and a throw here would abort the arbiter's
+      // scheduling cycle instead of merely reporting "not eligible".
+      if (session.engine?.state?.state !== 'idle') return false;
     }
     return this.store.pendingPacket(this.runtimeKey) !== null || (await this.#newEvidence()).length > 0;
   }
@@ -84,7 +87,10 @@ export class DreamCoordinator {
     if (packet.stage === 2) return this.#projectMemory(packet, request);
     if (packet.stage === 3) return this.#reconcileNnm(packet, request);
     if (packet.stage === 4) return this.#scanNnmHygiene(packet, request);
-    throw Object.assign(new Error('unsupported dream packet stage'), { code: 'dream_stage_invalid' });
+    // Why: finish instead of throw — an unknown stage reached here would be re-selected
+    // every idle interval and fail identically forever, permanently blocking harvest.
+    this.store.finishPacket(packet.id, 'dream_stage_invalid');
+    return { code: 'dream_stage_invalid', packet_id: packet.id };
   }
   async #harvest({ trigger, signal }) {
     const started = performance.now();
@@ -128,10 +134,7 @@ export class DreamCoordinator {
       this.state.lastResult = result;
       return result;
     } catch (error) {
-      this.store.finish(run.id, signal.aborted ? 'cancelled' : 'failed', {
-        resultCode: signal.aborted ? 'activity_cancelled' : (error.code ?? 'harvest_failed'),
-        durationMs: performance.now() - started,
-      });
+      this.#releaseRun(run, started, signal, error, 'harvest_failed');
       throw error;
     }
   }
@@ -154,7 +157,7 @@ export class DreamCoordinator {
       for (const issue of packet.payload.diagnosis?.issues ?? []) {
         if (signal.aborted) throw cancelled();
         if (issue.code !== 'repeated_reason') continue;
-        candidates.push(await registry.observe(reliabilityCandidate(issue, packet.governance_evidence_id)));
+        candidates.push(await registry.observe(reliabilityCandidate(issue, packet.governance_evidence_id, this.runtimeKey)));
       }
       const skillCandidates = await observeSkillRequests({
         records: this.#transcriptRecords(), turnRefs: packet.payload.turn_refs,
@@ -183,10 +186,7 @@ export class DreamCoordinator {
     } catch (error) {
       const settled = this.#settleUnavailableEvidence(run, packet, started, error);
       if (settled) return settled;
-      this.store.finish(run.id, signal.aborted ? 'cancelled' : 'failed', {
-        resultCode: signal.aborted ? 'activity_cancelled' : (error.code ?? 'diagnosis_failed'),
-        durationMs: performance.now() - started,
-      });
+      this.#releaseRun(run, started, signal, error, 'diagnosis_failed');
       throw error;
     }
   }
@@ -241,10 +241,7 @@ export class DreamCoordinator {
     } catch (error) {
       const settled = this.#settleUnavailableEvidence(run, packet, started, error);
       if (settled) return settled;
-      this.store.finish(run.id, signal.aborted ? 'cancelled' : 'failed', {
-        resultCode: signal.aborted ? 'activity_cancelled' : (error.code ?? 'project_memory_failed'),
-        durationMs: performance.now() - started,
-      });
+      this.#releaseRun(run, started, signal, error, 'project_memory_failed');
       throw error;
     }
   }
@@ -279,7 +276,10 @@ export class DreamCoordinator {
       if (signal.aborted) throw cancelled();
       // Why: NNM records an analyzer exception before retrying the same turn with the same receipt ID.
       // Defer admission so a later completed receipt does not collide with immutable governance identity.
-      const withinWait = Date.now() - Date.parse(packet.created_at) < 900_000;
+      // Why fail open: an unparsable packet timestamp must not take the terminal
+      // timeout path with zero receipts — a still-pending receipt would never be admitted.
+      const withinWait = Number.isFinite(Date.parse(packet.created_at))
+        && Date.now() - Date.parse(packet.created_at) < NNM_RECEIPT_ADMISSION_WAIT_MS;
       const pendingCode = withinWait && (receipts.length === 0 ? 'nnm_receipt_pending'
         : receipts.some((receipt) => receipt.may_retry) ? 'nnm_receipt_retry_pending' : null);
       if (pendingCode) {
@@ -308,10 +308,7 @@ export class DreamCoordinator {
       if (TERMINAL_OPTIONAL_RECEIPT_ERRORS.has(error?.code)) return this.#finishNnmSkipped(run, packet, started, error.code);
       const settled = this.#settleUnavailableEvidence(run, packet, started, error);
       if (settled) return settled;
-      this.store.finish(run.id, signal.aborted ? 'cancelled' : 'failed', {
-        resultCode: signal.aborted ? 'activity_cancelled' : (error.code ?? 'nnm_reconciliation_failed'),
-        durationMs: performance.now() - started,
-      });
+      this.#releaseRun(run, started, signal, error, 'nnm_reconciliation_failed');
       throw error;
     }
   }
@@ -357,10 +354,7 @@ export class DreamCoordinator {
       if (TERMINAL_OPTIONAL_RECEIPT_ERRORS.has(error?.code)) return this.#finishHygiene(run, packet, started, error.code);
       const settled = this.#settleUnavailableEvidence(run, packet, started, error);
       if (settled) return settled;
-      this.store.finish(run.id, signal.aborted ? 'cancelled' : 'failed', {
-        resultCode: signal.aborted ? 'activity_cancelled' : (error.code ?? 'nnm_hygiene_failed'),
-        durationMs: performance.now() - started,
-      });
+      this.#releaseRun(run, started, signal, error, 'nnm_hygiene_failed');
       throw error;
     }
   }
@@ -412,6 +406,20 @@ export class DreamCoordinator {
       throw error;
     }
   }
+  // Why: the same guarded release #commitStage uses in every catch path — a failing
+  // finish must not mask the original failure, and a run left non-terminal keeps the
+  // active-run unique index rejecting every future begin with dream_run_active,
+  // permanently stalling the pipeline.
+  #releaseRun(run, started, signal, error, fallbackCode) {
+    try {
+      this.store.finish(run.id, signal.aborted ? 'cancelled' : 'failed', {
+        resultCode: signal.aborted ? 'activity_cancelled' : (error?.code ?? fallbackCode),
+        durationMs: performance.now() - started,
+      });
+    } catch (releaseError) {
+      throw new AggregateError([error, releaseError], 'dream stage failure and run release both failed');
+    }
+  }
   #settleUnavailableEvidence(run, packet, started, error) {
     const result = settleUnavailableEvidence(this.store, {
       runtimeKey: this.runtimeKey, configVersion: this.config.version,
@@ -424,7 +432,22 @@ export class DreamCoordinator {
     const engine = this.#engine(false);
     if (!engine) return [];
     const watermark = this.store.watermark(this.runtimeKey)?.turn_sequence ?? 0;
-    const rows = await engine.telemetry.query({ limit: 10_000 });
+    // Why: paginate past the query's newest-window limit with the watermark pushed into
+    // the store query — the previous single 10k-row fetch permanently skipped any
+    // unharvested evidence older than the newest window once the log exceeded it.
+    const rows = [];
+    let afterId = watermark;
+    for (let page = 0; page < 100; page += 1) {
+      const batch = await engine.telemetry.query({ limit: 10_000, afterId });
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      rows.push(...batch);
+      afterId = batch.at(-1).id;
+      if (batch.length < 10_000) break;
+    }
+    // Why: sort defensively — the window derivation and watermark commit assume
+    // ascending ids; an upstream ordering change must not invert the evidence window
+    // or roll the committed watermark backwards.
+    rows.sort((left, right) => left.id - right.id);
     return rows.filter((row) => row.id > watermark && row.turn_id && terminalEvidence(row));
   }
   #engine(required = true) {
@@ -469,15 +492,29 @@ function cancelled() { return Object.assign(new Error('dream stage cancelled by 
 function nnmHook(health) {
   return health?.bundles?.find((item) => item.bundle === 'notnative-memory' && item.status === 'loaded') ?? null;
 }
-function supportsReceipts(version) {
+// Why: named — the receipt-admission grace window is a contract timing value, not an
+// inline detail of one stage.
+const NNM_RECEIPT_ADMISSION_WAIT_MS = 900_000;
+// Why: named contract floors — a hook version bump is one constant edit, not a
+// rewrite of two copies of the same comparison skeleton.
+const MIN_RECEIPT_HOOK_VERSION = [1, 5, 2];
+const MIN_HYGIENE_HOOK_VERSION = [1, 6];
+
+function versionAtLeast(version, floor) {
   const parts = String(version ?? '').split('.').map(Number);
-  return parts.length === 3 && parts.every(Number.isSafeInteger)
-    && (parts[0] > 1 || (parts[0] === 1 && (parts[1] > 5 || (parts[1] === 5 && parts[2] >= 2))));
+  if (parts.length !== 3 || !parts.every(Number.isSafeInteger)) return false;
+  for (let index = 0; index < floor.length; index += 1) {
+    if (parts[index] > floor[index]) return true;
+    if (parts[index] < floor[index]) return false;
+  }
+  return true;
+}
+
+function supportsReceipts(version) {
+  return versionAtLeast(version, MIN_RECEIPT_HOOK_VERSION);
 }
 function supportsHygiene(version) {
-  const parts = String(version ?? '').split('.').map(Number);
-  return parts.length === 3 && parts.every(Number.isSafeInteger)
-    && (parts[0] > 1 || (parts[0] === 1 && parts[1] >= 6));
+  return versionAtLeast(version, MIN_HYGIENE_HOOK_VERSION);
 }
 async function registerProjectDecisions(engine, decisions, scope, signal) {
   const evidenceRefs = [], sections = {};

@@ -7,6 +7,8 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MAX_OUTPUT_BYTES = 1_048_576;
+const CANCEL_POLL_INTERVAL_MS = 100;
+const TREE_KILL_GRACE_MS = 2_000;
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   main().catch((error) => {
@@ -19,7 +21,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
 async function main() {
   const envelope = parseEnvelope(process.argv.slice(2));
   const request = await consumeRequest(envelope);
-  const result = await execute(request, envelope.cancelPath);
+  const result = await execute(request, envelope);
   await writeResult(envelope.resultPath, result);
 }
 
@@ -38,31 +40,40 @@ export function resultOwnerForDirectory(directory, effectiveUid, environment) {
   if (!directory.isDirectory() || directory.isSymbolicLink()) throw new Error('invalid_result_owner');
   if (effectiveUid !== 0) return null;
   if ((directory.mode & 0o077) !== 0) throw new Error('invalid_result_owner');
-  const hasSudoOwner = environment.SUDO_UID !== undefined || environment.SUDO_GID !== undefined;
+  // Why: both sudo values are required and both are cross-checked against the result
+  // directory — a half-populated sudo environment must not pin an arbitrary group.
+  const hasSudoOwner = environment.SUDO_UID !== undefined && environment.SUDO_GID !== undefined;
   if (!hasSudoOwner) return { uid: directory.uid, gid: directory.gid };
   const uid = Number(environment.SUDO_UID); const gid = Number(environment.SUDO_GID);
   if (!Number.isSafeInteger(uid) || uid < 0 || !Number.isSafeInteger(gid) || gid < 0
-    || uid !== directory.uid) throw new Error('invalid_result_owner');
+    || uid !== directory.uid || gid !== directory.gid) throw new Error('invalid_result_owner');
   return { uid, gid };
 }
 
 function parseEnvelope(argv) {
   if (argv.length !== 2 || argv[0] !== '--envelope') throw new Error('invalid_envelope');
   const value = JSON.parse(Buffer.from(argv[1], 'base64url').toString('utf8'));
-  if (!value || !isAbsolute(value.requestPath) || !isAbsolute(value.resultPath) || !isAbsolute(value.cancelPath)
-    || !/^[0-9a-f]{64}$/u.test(value.digest)) throw new Error('invalid_envelope');
+  const paths = [value?.requestPath, value?.resultPath, value?.cancelPath];
+  // Why: explicit string guards — isAbsolute would throw a TypeError for non-strings
+  // and surface as elevation_helper_failed instead of the machine-readable code.
+  if (paths.some((path) => typeof path !== 'string' || !isAbsolute(path))
+    || typeof value?.digest !== 'string' || !/^[0-9a-f]{64}$/u.test(value.digest)) throw new Error('invalid_envelope');
   const root = dirname(resolve(value.requestPath));
-  if ([value.resultPath, value.cancelPath].some((path) => dirname(resolve(path)) !== root)) throw new Error('invalid_envelope');
+  if (paths.slice(1).some((path) => dirname(resolve(path)) !== root)) throw new Error('invalid_envelope');
   return value;
 }
 
 async function consumeRequest(envelope) {
-  const bytes = await readFile(envelope.requestPath);
+  // Security: claim before reading. The envelope travels on the launcher command line
+  // (process listings, logs), so a second helper invocation with the same envelope
+  // must lose atomically — rename is the exactly-once gate; the loser gets ENOENT.
+  const consumed = `${envelope.requestPath}.consumed`;
+  await rename(envelope.requestPath, consumed);
+  const bytes = await readFile(consumed);
+  // The digest is verified after the claim: a tampered request is burned, not run.
   const actual = Buffer.from(createHash('sha256').update(bytes).digest('hex'));
   const expected = Buffer.from(envelope.digest);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error('request_drift');
-  const consumed = `${envelope.requestPath}.consumed`;
-  await rename(envelope.requestPath, consumed);
   const request = JSON.parse(bytes.toString('utf8'));
   validateRequest(request);
   return request;
@@ -89,20 +100,32 @@ function validateRequest(value) {
     || value.timeout_ms < 100 || value.timeout_ms > 3_600_000) throw new Error('invalid_request:timeout');
 }
 
-async function execute(request, cancelPath) {
+async function execute(request, envelope) {
+  // Security: the result must bind itself to this request — the broker verifies the
+  // echoed id and digest before treating the result as proof that the command ran.
+  const binding = { request_id: request.request_id, digest: envelope.digest };
   try {
-    const result = await runExact(request, cancelPath);
+    const result = await runExact(request, envelope.cancelPath);
     return {
       status: result.exit_code === 0 ? 'succeeded' : 'failed',
-      reason_code: result.exit_code === 0 ? 'elevated_process_succeeded' : 'elevated_process_nonzero',
+      reason_code: elevatedReasonCode(result),
+      ...binding,
       ...result,
     };
   } catch (error) {
     return {
       status: 'failed', reason_code: elevationFailureCode(error),
       exit_code: null, signal: null, stdout: '', stderr: String(error.code ?? error.message ?? 'elevated_process_failed'),
+      ...binding,
     };
   }
+}
+
+export function elevatedReasonCode(result) {
+  // Why: a signal death is not a non-zero exit — the reported reason stays truthful.
+  if (result.exit_code === 0) return 'elevated_process_succeeded';
+  if (result.exit_code === null && result.signal !== null) return 'elevated_process_signalled';
+  return 'elevated_process_nonzero';
 }
 
 function elevationFailureCode(error) {
@@ -116,15 +139,20 @@ export function runExact(request, cancelPath, options = {}) {
   const spawnProcess = options.spawnProcess ?? spawn;
   const terminate = options.terminateTree ?? terminateTree;
   const checkAccess = options.access ?? access;
-  return new Promise((resolve, reject) => {
+  return new Promise((resolveRun, reject) => {
     const child = spawnProcess(request.executable, request.args, {
       cwd: request.cwd, shell: false, windowsHide: true, detached: process.platform !== 'win32',
       env: safeEnvironment(process.env),
     });
+    // Why: stdin is intentionally unused — end it so a command that reads stdin gets
+    // deterministic EOF instead of blocking until timeout, and drop EPIPE errors.
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end();
     const stdout = [];
     const stderr = [];
     let bytes = 0;
     let settled = false;
+    const settle = () => { settled = true; cleanup(); };
     const consume = (kind, chunk) => {
       if (settled) return;
       const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -133,7 +161,7 @@ export function runExact(request, cancelPath, options = {}) {
       if (kind === 'stdout') stdout.push(value); else stderr.push(value);
     };
     const rejectOnce = (error) => {
-      if (settled) return; settled = true; cleanup();
+      if (settled) return; settle();
       Promise.resolve().then(() => terminate(child)).then(
         () => reject(error),
         () => reject(error),
@@ -142,14 +170,16 @@ export function runExact(request, cancelPath, options = {}) {
     const timer = setTimeout(() => rejectOnce(new Error('timeout')), request.timeout_ms);
     const cancellation = setInterval(async () => {
       try { await checkAccess(cancelPath); rejectOnce(new Error('cancelled')); } catch { /* not cancelled */ }
-    }, 100);
+    }, CANCEL_POLL_INTERVAL_MS);
     cancellation.unref?.();
     const onStdout = (chunk) => consume('stdout', chunk);
     const onStderr = (chunk) => consume('stderr', chunk);
     const onError = (error) => rejectOnce(error);
+    // Contract: 'close' not 'exit' — exit can fire while stdio pipes still hold
+    // buffered output; resolving on close keeps the reported stdout/stderr complete.
     const onExit = (code, signal) => {
-      if (settled) return; settled = true; cleanup();
-      resolve({
+      if (settled) return; settle();
+      resolveRun({
         exit_code: code,
         signal,
         stdout: Buffer.concat(stdout).toString('utf8'),
@@ -162,12 +192,12 @@ export function runExact(request, cancelPath, options = {}) {
       child.stdout.removeListener('data', onStdout);
       child.stderr.removeListener('data', onStderr);
       child.removeListener('error', onError);
-      child.removeListener('exit', onExit);
+      child.removeListener('close', onExit);
     };
     child.stdout.on('data', onStdout);
     child.stderr.on('data', onStderr);
     child.once('error', onError);
-    child.once('exit', onExit);
+    child.once('close', onExit);
   });
 }
 
@@ -178,7 +208,7 @@ async function terminateTree(child) {
       const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], {
         windowsHide: true, stdio: 'ignore', shell: false,
       });
-      const timer = setTimeout(() => { killer.kill('SIGKILL'); resolveKill(); }, 2_000);
+      const timer = setTimeout(() => { killer.kill('SIGKILL'); resolveKill(); }, TREE_KILL_GRACE_MS);
       killer.once('error', () => { clearTimeout(timer); child.kill('SIGKILL'); resolveKill(); });
       killer.once('exit', () => { clearTimeout(timer); resolveKill(); });
     });

@@ -12,7 +12,9 @@ export const CONTEXT_PRESSURE = Object.freeze({
   aggressive: 0.70,
   compact: 0.75,
 });
-const READ_TOOLS = new Set(['fs_read', 'fs_read_lines', 'fs_read_text']);
+// Why: the authoritative read-tool surface is shared with completion evidence — one
+// exhaustive enumeration so new granular readers cannot be under-counted silently.
+export const READ_TOOLS = new Set(['fs_read', 'fs_read_lines', 'fs_read_text']);
 
 export function contextPressurePolicy(
   compression = CONTEXT_PRESSURE.receipts,

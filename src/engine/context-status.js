@@ -2,10 +2,9 @@
 import { activeContextRecords, buildContext, measureContext } from '../context.js';
 import { estimateContextTokens } from '../reliability/context-budget.js';
 import { buildColdEvidence } from '../reliability/cold-context.js';
-import { providerRequest } from './runtime-helpers.js';
+import { providerRequest, synchronizeWorkCadence } from './runtime-helpers.js';
 import { ContractError } from '../ids.js';
 import { shouldInspectProject } from '../project-intake.js';
-import { synchronizeWorkCadence } from './runtime-helpers.js';
 
 const INTERACTIVE_SURFACE = 'interactive_tui';
 const CONTEXT_STATUS_EVENT = 'context_status';
@@ -118,13 +117,15 @@ export async function emitCurrentContextUsage(engine, active, stepId = active.st
 }
 
 function recordColdEvidence(engine, active, catalog) {
-  if (!catalog) return;
+  // Why: guarded — buildColdEvidence is an indirect reliability collaborator whose
+  // shape is not contract-checked here; a fingerprint-less catalog cannot be deduped.
+  if (!catalog?.fingerprint) return;
   active.coldEvidenceFingerprints ??= new Set();
   if (active.coldEvidenceFingerprints.has(catalog.fingerprint)) return;
   active.coldEvidenceFingerprints.add(catalog.fingerprint);
   engine.telemetry?.record(COLD_EVIDENCE_TELEMETRY, 'indexed', {
     available_records: catalog.available_records, available_turns: catalog.available_turns,
-    record_types: catalog.record_types, relevant_hints: catalog.hints.length,
+    record_types: catalog.record_types, relevant_hints: catalog.hints?.length ?? 0,
     catalog_fingerprint: catalog.fingerprint,
   }, { turnId: active.turnId, stepId: active.stepId });
 }

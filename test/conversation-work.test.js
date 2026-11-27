@@ -682,3 +682,120 @@ test('footer shows elapsed time for the active turn and clears it when idle', ()
   session.activeTurnId = null;
   assert.doesNotMatch(sessionStatusLine(session, 180, '', 126_000), /2m 05s/u);
 });
+
+test('a rejected snapshot names the invariant that failed, not just the code', async () => {
+  const { requireConversationWorkSnapshot } = await import('../src/conversation-work-projection.js');
+  const task = (id, status = 'pending') => ({ id, title: 't', status });
+  assert.throws(() => requireConversationWorkSnapshot({ revision: -1, tasks: [], goal: null }), /revision/u);
+  assert.throws(() => requireConversationWorkSnapshot({ revision: 0, tasks: [task('T1'), task('T1')], goal: null }), /unique/u);
+  assert.throws(() => requireConversationWorkSnapshot({ revision: 0,
+    tasks: Array.from({ length: 65 }, (_, index) => task(`T${index + 1}`)), goal: null }), /at most 64/u);
+  assert.throws(() => requireConversationWorkSnapshot({ revision: 0,
+    tasks: [task('T1', 'in_progress'), task('T2', 'in_progress')], goal: null }), /in progress/u);
+});
+
+test('the work tool validator enforces the nested task schema and conditional invariants', async () => {
+  const definitions = new Map(conversationWorkDefinitions(new ConversationWork()).map((item) => [item.name, item]));
+  const plan = definitions.get('work_plan');
+  // A task item missing its required title is rejected, not waved through.
+  await assert.rejects(plan.validate({ objective: 'goal', tasks: [{ status: 'pending' }] }),
+    { code: 'tool_schema_invalid' });
+  // An unknown task-item property is rejected (additionalProperties: false).
+  await assert.rejects(plan.validate({ objective: 'goal', tasks: [{ title: 't', extra: 1 }] }),
+    { code: 'tool_schema_invalid' });
+  // A completed goal without evidence fails at the schema boundary with field guidance.
+  await assert.rejects(plan.validate({ objective: 'goal', goal_status: 'completed', tasks: [] }),
+    /goal_evidence/u);
+  // A completed task without detail fails at the schema boundary.
+  await assert.rejects(plan.validate({ objective: 'goal', tasks: [{ title: 't', status: 'completed' }] }),
+    /tasks\..*detail/u);
+  // Prototype-chain keys do not pass the unknown-argument check.
+  await assert.rejects(plan.validate({ objective: 'goal', tasks: [], toString: 'inherited' }),
+    { code: 'tool_schema_invalid' });
+  // A non-BMP title at the declared code-point bound is accepted (UTF-16 length no).
+  const title = '字'.repeat(512);
+  const valid = await plan.validate({ objective: 'goal', tasks: [{ title }] });
+  assert.equal(valid.resolved.scope, 'conversation_work');
+});
+
+test('goal-invariant mutations cannot journal a state that restore refuses', async () => {
+  const records = [];
+  const work = new ConversationWork({ persist: async (type, payload) => records.push({ type, payload }) });
+  await work.setGoal('Ship the release');
+  await work.addTask('Write the notes');
+  await work.updateTask('T1', 'completed', 'notes written');
+  await work.completeGoal('shipped and verified');
+  // A completed goal cannot regain unfinished tasks: the journaled state would be
+  // unrecoverable on the next restore.
+  await assert.rejects(work.updateTask('T1', 'pending'), { code: 'goal_tasks_unfinished' });
+  await assert.rejects(work.addTask('sneaky new task'), { code: 'goal_tasks_unfinished' });
+  // A blocked goal cannot gain actionable tasks either.
+  const blocked = new ConversationWork({ persist: async () => undefined });
+  await blocked.setGoal('Blocked goal');
+  await blocked.addTask('Only task');
+  await blocked.updateTask('T1', 'blocked', 'waiting on vendor');
+  await blocked.blockGoal('vendor outage');
+  await assert.rejects(blocked.updateTask('T1', 'in_progress'), { code: 'goal_tasks_actionable' });
+  await assert.rejects(blocked.addTask('sneaky new task'), { code: 'goal_tasks_actionable' });
+  // The journaled records restore cleanly — the original hole made restore throw.
+  const restored = new ConversationWork({ persist: async () => undefined });
+  restored.restore(records.map((record) => ({ type: record.type, payload: record.payload })));
+  assert.equal(restored.snapshot().goal.status, 'completed');
+});
+
+test('clearing is always journaled, whatever the caller passes', async () => {
+  const records = [];
+  const work = new ConversationWork({ persist: async (type, payload) => records.push({ type, payload }) });
+  await work.setGoal('Doomed goal');
+  await work.clear({ persist: false });
+  assert.equal(records.filter((record) => record.type === 'work_state').length, 2);
+  const restored = new ConversationWork({ persist: async () => undefined });
+  restored.restore(records.map((record) => ({ type: record.type, payload: record.payload })));
+  assert.equal(restored.snapshot().goal, null);
+  assert.equal(restored.snapshot().tasks.length, 0);
+});
+
+test('committing a completion that was never staged is a conflict, not success', async () => {
+  const work = new ConversationWork({ persist: async () => undefined });
+  await work.setGoal('Active goal');
+  await assert.rejects(work.commitPendingCompletion('deliverable:1'), { code: 'completion_not_staged' });
+});
+
+test('an async telemetry rejection cannot crash the process after a committed mutation', async () => {
+  const work = new ConversationWork({
+    persist: async () => undefined,
+    telemetry: { record: () => Promise.reject(new Error('telemetry socket down')) },
+  });
+  const snapshot = await work.setGoal('Observed goal');
+  assert.equal(snapshot.revision, 1);
+  // Give the rejected promise a tick; an unhandled rejection would fail the test run.
+  await new Promise((tick) => setTimeout(tick, 20));
+});
+
+test('the mutation lock is released before the observation phase', async () => {
+  let releaseOutput;
+  const outputGate = new Promise((settled) => { releaseOutput = settled; });
+  const work = new ConversationWork({ persist: async () => undefined, output: () => outputGate });
+  const clearing = work.setGoal('Goal during slow output');
+  await new Promise((tick) => setTimeout(tick, 10));
+  // The state has committed; a concurrent mutation must not be rejected with
+  // work_revision_conflict merely because the consumer is slow.
+  const adding = work.addTask('Task during slow output');
+  releaseOutput();
+  const [goalSnapshot, taskSnapshot] = await Promise.all([clearing, adding]);
+  assert.equal(goalSnapshot.revision, 1);
+  assert.equal(taskSnapshot.revision, 2);
+});
+
+test('a restore older than the live state is refused instead of rewinding', async () => {
+  const work = new ConversationWork({ persist: async () => undefined });
+  await work.setGoal('Live goal');
+  const stale = JSON.parse(JSON.stringify(work.snapshot()));
+  await work.addTask('Live task');
+  assert.throws(() => work.restore([{ type: 'work_state', payload: stale }]),
+    { code: 'work_state_invalid' });
+  assert.equal(work.snapshot().tasks.length, 1);
+  // Replay of the identical state stays idempotent.
+  work.restore([{ type: 'work_state', payload: JSON.parse(JSON.stringify(work.snapshot())) }]);
+  assert.equal(work.snapshot().revision, 2);
+});

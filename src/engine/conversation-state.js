@@ -31,6 +31,11 @@ export class ConversationRegistry {
     if (typeof sessionId !== 'string' || sessionId.length === 0) {
       throw new ContractError('session_id_invalid', 'a conversation identity is required');
     }
+    // Why: engine accessors read state/lifecycles/authority off this value — storing
+    // an arbitrary object (or explicit null) would fail far away with a TypeError.
+    if (!(state instanceof ConversationState)) {
+      throw new ContractError('session_state_invalid', 'a conversation requires ConversationState');
+    }
     if (this.#states.has(sessionId)) {
       throw new ContractError('session_duplicate', `conversation ${sessionId} is already attached`);
     }

@@ -15,12 +15,16 @@ export async function availableWorkspaceModels(workspace) {
   const { router, route } = resolvePrimaryRoute(workspace);
   const provider = router.provider(route);
   if (!provider || typeof provider.capabilities !== 'function') return [route.model];
+  // Invariant: discovery failure propagates to the UI boundary, which owns the
+  // fallback and the failure report (pinned by the model-discovery UI tests).
   const value = await boundedProviderCapabilities(
     provider, workspace.options?.providerCapabilityDeadlineMs ?? DEFAULT_CAPABILITY_DEADLINE_MS,
   );
   const models = Array.isArray(value?.models)
     ? value.models.filter((item) => typeof item === 'string' && item.length > 0 && item.length <= MAX_MODEL_ID_LENGTH) : [];
-  return [...new Set([route.model, ...models])].sort((left, right) => left.localeCompare(right)).slice(0, MAX_DISCOVERED_MODELS);
+  // Why: explicit locale-free ordering — the sort result decides which entries
+  // survive the discovery cap, so it must not depend on the host's ICU collation.
+  return [...new Set([route.model, ...models])].sort((left, right) => left < right ? -1 : left > right ? 1 : 0).slice(0, MAX_DISCOVERED_MODELS);
 }
 
 export async function qualifyWorkspaceModel(workspace) {
@@ -28,10 +32,12 @@ export async function qualifyWorkspaceModel(workspace) {
   const provider = router.provider(route);
   if (!provider) throw new ContractError('provider_unavailable', 'the active model provider is unavailable');
   const capabilityDeadline = workspace.options?.providerCapabilityDeadlineMs;
+  // Why: a non-numeric option must not produce a NaN timeout — fall back to the default.
+  const boundedDeadline = Number.isSafeInteger(capabilityDeadline) && capabilityDeadline > 0 ? capabilityDeadline : null;
   let result;
   try { result = await qualifyModel(provider, route, {
-    timeoutMs: capabilityDeadline
-      ? Math.max(MIN_QUALIFICATION_TIMEOUT_MS, capabilityDeadline * QUALIFICATION_DEADLINE_MULTIPLIER)
+    timeoutMs: boundedDeadline
+      ? Math.max(MIN_QUALIFICATION_TIMEOUT_MS, boundedDeadline * QUALIFICATION_DEADLINE_MULTIPLIER)
       : DEFAULT_QUALIFICATION_TIMEOUT_MS,
   }); } catch (error) {
     const code = ['qualification_timeout', 'qualification_output_too_large'].includes(error?.code)

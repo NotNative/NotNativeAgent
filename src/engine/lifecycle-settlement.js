@@ -19,22 +19,28 @@ function validateSettlement(engine, active, publish) {
 }
 
 export async function settleEngineAttempt(engine, active, outcome, publish) {
-  const attemptId = active.attemptId;
-  if (attemptId === null || attemptId === undefined) return;
-  active.attemptId = null;
-  engine.lifecycles.finish(attemptId, outcome);
-  await publish('provider_attempt.terminal', 'provider_attempt', 'terminal', {
-    ...active, attemptId,
-  }, outcome);
+  validateSettlement(engine, active, publish);
+  // Why: finish the registry claim BEFORE clearing the id — if finish() throws the id
+  // must remain available for a retry, not be lost with the record stuck active.
+  await settleChild(engine, active, 'attemptId', outcome, publish, 'provider_attempt.terminal', 'provider_attempt');
 }
 
 export async function settleEngineStep(engine, active, outcome, publish) {
-  const stepId = active.stepId;
-  if (stepId === null || stepId === undefined) return;
-  active.stepId = null;
-  engine.lifecycles.finish(stepId, outcome);
-  await publish('model_step.terminal', 'model_step', 'terminal', {
-    ...active, stepId,
+  validateSettlement(engine, active, publish);
+  const stepId = await settleChild(engine, active, 'stepId', outcome, publish, 'model_step.terminal', 'model_step');
+  // Why: context usage is observability — its failure must not fail the settlement
+  // that already committed, nor surface as a lifecycle fault.
+  try { await emitCurrentContextUsage(engine, active, stepId); }
+  catch { /* observability cannot replace a settled step */ }
+}
+
+async function settleChild(engine, active, field, outcome, publish, event, entity) {
+  const id = active[field];
+  if (id === null || id === undefined) return null;
+  engine.lifecycles.finish(id, outcome);
+  active[field] = null;
+  await publish(event, entity, 'terminal', {
+    ...active, [field]: id,
   }, outcome);
-  await emitCurrentContextUsage(engine, active, stepId);
+  return id;
 }

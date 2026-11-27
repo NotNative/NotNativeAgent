@@ -22,6 +22,11 @@ export function providerRequest(engine, route, context, options = {}) {
   const surface = typeof engine.tools.providerSurface === 'function'
     ? engine.tools.providerSurface(query)
     : { definitions: engine.tools.providerDefinitions(query), receipt: null };
+  // Why: shape-checked — a registry returning a malformed surface must fail with a
+  // contract error, not dereference undefined on every provider request.
+  if (!surface || !Array.isArray(surface.definitions)) {
+    throw new ContractError('provider_surface_invalid', 'provider tool surface returned no definition list');
+  }
   const tools = surface.definitions;
   if (options.active) options.active.providerToolSurface = surface.receipt;
   const catalog = toolCatalogContext(engine.tools.catalogSnapshot?.() ?? engine.tools.snapshot?.() ?? [], tools);
@@ -36,7 +41,7 @@ export function providerRequest(engine, route, context, options = {}) {
   // The assembled request is a boundary value. Provider adapters must not mutate shared turn state through it.
   const toolCallMode = route.profile?.toolCallMode ?? 'single';
   const request = Object.freeze({
-    model: route.model, messages: flattenedMessages,
+    model: route.model, messages: Object.freeze(flattenedMessages),
     tools, temperature: route.temperature, toolCallMode,
     ...(toolCallMode === 'single' ? { parallelToolCalls: false } : {}),
     maxOutputTokens: boundedOutputTokens(route.maxOutputTokens, options.outputReserveTokens),
@@ -44,7 +49,20 @@ export function providerRequest(engine, route, context, options = {}) {
     ...(reasoning.enableThinking === undefined ? {} : { enableThinking: reasoning.enableThinking }),
     ...(options.reasoningMode ? { reasoningMode: options.reasoningMode } : {}),
   });
-  return attachProviderRequestMetadata(request, { injectedMessageIndexes: [], accountingSections });
+  // Why: the injected indexes must describe the FLATTENED wire order — the pre-flatten
+  // indexes shift when leading system messages merge, and consumers rely on them to
+  // attribute injected guidance in the dispatched request.
+  return attachProviderRequestMetadata(request, {
+    injectedMessageIndexes: injectedIndexesAfterFlatten(ordered.messages, ordered.injectedMessageIndexes),
+    accountingSections,
+  });
+}
+
+function injectedIndexesAfterFlatten(orderedMessages, injectedMessageIndexes) {
+  let index = 0;
+  while (orderedMessages[index]?.role === 'system') index += 1;
+  if (index <= 1) return injectedMessageIndexes;
+  return injectedMessageIndexes.map((position) => (position < index ? 0 : position - (index - 1)));
 }
 
 function insertGeneratedSystemMessages(messages, stable, volatile, stablePrefixLength) {
@@ -88,21 +106,11 @@ function flattenLeadingSystemMessages(messages) {
 
 function providerAccountingSections(messages, context, injectedIndexes) {
   const injected = new Set(injectedIndexes);
-  // Compatibility: flattening the leading system messages merges several context
-  // sources into one. Attribute it to them all, so engine-authored compaction and
-  // recovery guidance stays visible instead of becoming unattributed transport bytes.
-  const mergedCount = Math.max(0, context.length - (messages.length - injected.size));
-  let leading = 0;
-  while (context[leading]?.role === 'system') leading += 1;
+  // Invariant: toProviderMessages maps the context 1:1 and the injected messages are
+  // accounted separately, so each wire message attributes to exactly one source.
   let contextIndex = 0;
   return messages.map((message, index) => {
     if (injected.has(index)) return { id: 'request.injected_system', message };
-    if (mergedCount > 1 && contextIndex < leading) {
-      const sources = context.slice(0, leading);
-      contextIndex = leading;
-      return { id: `context.${sectionLabel(sources.find((item) => item.provenance !== 'engine_policy'
-        && item.provenance !== 'application_policy')?.provenance ?? sources[0]?.provenance)}`, message };
-    }
     const provenance = context[contextIndex]?.provenance;
     contextIndex += 1;
     return { id: `context.${sectionLabel(provenance)}`, message };
@@ -273,9 +281,16 @@ export function blockToolRequests(active, requestFingerprints) {
   return revision;
 }
 
+const REASONING_OFF_RESERVE_TOKENS = 16_000;
+const DISCOVERY_PLATEAU_STREAK = 12;
+const WORK_CONVERGENCE_FIRST_STEPS = 8;
+const WORK_CONVERGENCE_INTERVAL_STEPS = 16;
+
 export function discoveryCheckpoint(reliability, active, behavior) {
   const count = behavior?.readOnlyBatchStreak ?? 0;
-  if (count === 12) {
+  // Why: named plateau threshold — the checkpoint fires once the read-only discovery
+  // streak reaches the plateau and the streak is reset by the checkpoint consumer.
+  if (count === DISCOVERY_PLATEAU_STREAK) {
     return reliability.behavioralCheckpoint(active, 'read_only_discovery_plateau', 'review_discovery_progress', count, {
       observable_state_revision: active.observableStateRevision ?? 0,
     });
@@ -285,7 +300,7 @@ export function discoveryCheckpoint(reliability, active, behavior) {
 
 export function workConvergenceCheckpoint(reliability, active, work) {
   const count = synchronizeWorkCadence(active, work)?.stepsSinceUpdate ?? 0;
-  if (count !== 8 && (count === 0 || count % 16 !== 0)) return null;
+  if (count !== WORK_CONVERGENCE_FIRST_STEPS && (count === 0 || count % WORK_CONVERGENCE_INTERVAL_STEPS !== 0)) return null;
   const current = work?.tasks?.find((task) => task.status === 'in_progress')
     ?? work?.tasks?.find((task) => task.status !== 'completed');
   return reliability.behavioralCheckpoint(active, 'work_convergence', 'review_work_convergence', count, {
@@ -303,7 +318,7 @@ export function modelStepRequestOptions(reasoningMode, active, routeBudget = act
   const normalReserve = Number.isSafeInteger(plannedReserve) && plannedReserve > 0
     ? plannedReserve : undefined;
   const outputReserveTokens = reasoningMode === 'off'
-    ? Math.min(normalReserve ?? 16_000, 16_000)
+    ? Math.min(normalReserve ?? REASONING_OFF_RESERVE_TOKENS, REASONING_OFF_RESERVE_TOKENS)
     : normalReserve;
   return {
     reasoningMode,

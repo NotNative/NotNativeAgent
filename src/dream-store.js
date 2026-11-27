@@ -8,6 +8,10 @@ import { migrateDreamRunOwner, recoverInterruptedDreamRuns, unverifiedActiveDrea
 import { sha256Hex } from './digests.js';
 
 const TERMINAL = new Set(['cancelled', 'completed', 'failed', 'skipped']);
+const PACKET_FIRST_STAGE = 1;
+const PACKET_LAST_STAGE = 8;
+const QUARANTINED_PACKET_CODE = 'malformed_payload_quarantined';
+const QUARANTINED_CANDIDATE_REASON = 'malformed_durable_payload';
 const CANDIDATE_STATES = new Set([
   'observed', 'gathering', 'ready', 'validating', 'proposed', 'active',
   'rejected', 'expired', 'regressed', 'rolled_back',
@@ -45,6 +49,9 @@ export class DreamStore {
     if (typeof action !== 'function' || this.pendingObservations !== null) {
       throw new ContractError('dream_transaction_invalid', 'dream transaction requires one synchronous operation');
     }
+    // Contract: action must be fully synchronous. A thenable result is rejected after
+    // the fact because an async action's statements past its first await would run
+    // outside this transaction and auto-commit; callers must not pass async actions.
     this.db.exec('BEGIN IMMEDIATE');
     this.pendingObservations = [];
     try {
@@ -110,6 +117,18 @@ export class DreamStore {
   }
   commitWatermark(input) {
     this.#ready();
+    // Why: validated like every other writer — the watermark table's runtime_key has no
+    // NOT NULL constraint, so an unvalidated call could insert a NULL-keyed row that
+    // watermark() can never retrieve, and untyped integers would fail as raw SqliteError.
+    const runtimeKey = boundedId(input.runtimeKey, 'runtime key');
+    const turnSequence = boundedCounter(input.turnSequence, 'turn sequence');
+    const stage = boundedCounter(input.stage, 'watermark stage');
+    // Why: numeric generations are legal — the manifest's config.version is a number.
+    const configGeneration = input.configGeneration === undefined || input.configGeneration === null
+      ? null
+      : typeof input.configGeneration === 'number' && Number.isSafeInteger(input.configGeneration)
+        ? String(input.configGeneration)
+        : boundedId(input.configGeneration, 'config generation');
     const now = new Date().toISOString();
     this.db.prepare(`INSERT INTO dream_watermarks
       (runtime_key, session_id, turn_sequence, stage, config_generation, updated_at)
@@ -117,9 +136,8 @@ export class DreamStore {
       ON CONFLICT(runtime_key) DO UPDATE SET session_id=excluded.session_id,
       turn_sequence=excluded.turn_sequence, stage=excluded.stage,
       config_generation=excluded.config_generation, updated_at=excluded.updated_at`)
-      .run(input.runtimeKey, input.sessionId ?? null, input.turnSequence ?? 0,
-        input.stage ?? 0, input.configGeneration ?? null, now);
-    return this.watermark(input.runtimeKey);
+      .run(runtimeKey, input.sessionId ?? null, turnSequence, stage, configGeneration, now);
+    return this.watermark(runtimeKey);
   }
   begin(input) {
     this.#ready();
@@ -134,9 +152,14 @@ export class DreamStore {
           input.evidenceEnd ?? null, now, input.providerFingerprint ?? null, input.inputFingerprint ?? null,
           JSON.stringify(this.ownerIdentity));
     } catch (error) {
-      if (String(error?.message).includes('idx_dream_runs_active')
-          || String(error?.message).includes('UNIQUE constraint failed: dream_runs.runtime_key')) {
+      // Why: the partial index never appears in SQLite's UNIQUE message (it names
+      // columns), so the conflict is recognized by the column set; a reused caller-
+      // supplied run id is a different defect and gets its own contract error.
+      if (String(error?.message).includes('UNIQUE constraint failed: dream_runs.runtime_key')) {
         throw new ContractError('dream_run_active', 'another process already owns idle maintenance for this workspace');
+      }
+      if (String(error?.message).includes('UNIQUE constraint failed: dream_runs.id')) {
+        throw new ContractError('dream_state_invalid', 'dream run id already exists');
       }
       throw error;
     }
@@ -180,12 +203,21 @@ export class DreamStore {
     const evidenceId = boundedId(input.evidenceId, 'governance evidence id');
     const payload = boundedPacket(input.payload);
     const now = new Date().toISOString();
-    this.db.prepare(`INSERT INTO dream_packets
-      (id, runtime_key, stage, state, evidence_start, evidence_end, governance_evidence_id,
-       payload, payload_fingerprint, created_at, updated_at)
-      VALUES (?, ?, 1, 'pending', ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, runtimeKey, input.evidenceStart ?? null, input.evidenceEnd ?? null,
-        evidenceId, JSON.stringify(payload), sha256Hex(JSON.stringify(payload)), now, now);
+    try {
+      this.db.prepare(`INSERT INTO dream_packets
+        (id, runtime_key, stage, state, evidence_start, evidence_end, governance_evidence_id,
+         payload, payload_fingerprint, created_at, updated_at)
+        VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, runtimeKey, PACKET_FIRST_STAGE, input.evidenceStart ?? null, input.evidenceEnd ?? null,
+          evidenceId, JSON.stringify(payload), sha256Hex(JSON.stringify(payload)), now, now);
+    } catch (error) {
+      // Why: mapped like begin() — the partial pending index aborts with a raw
+      // SqliteError that callers cannot classify.
+      if (String(error?.message).includes('UNIQUE constraint failed: dream_packets.runtime_key')) {
+        throw new ContractError('dream_state_invalid', 'another pending evidence packet exists for this workspace');
+      }
+      throw error;
+    }
     return this.packet(id);
   }
   pendingPacket(runtimeKey) {
@@ -199,20 +231,34 @@ export class DreamStore {
     const packet = this.packet(id);
     if (!packet) throw new ContractError('dream_packet_missing', 'dream evidence packet does not exist');
     if (packet.state !== 'pending') return packet;
-    this.db.prepare("UPDATE dream_packets SET state='completed', result_code=?, updated_at=? WHERE id=?")
+    // Why: the state guard matches finish()'s pattern — a concurrent terminal write
+    // must make this call an idempotent no-op, not clobber the result code.
+    const update = this.db.prepare("UPDATE dream_packets SET state='completed', result_code=?, updated_at=? WHERE id=? AND state='pending'")
       .run(boundedId(resultCode, 'packet result code'), new Date().toISOString(), id);
+    if (update.changes === 0) return this.packet(id);
     return this.packet(id);
   }
   advancePacket(id, stage, resultCode) {
     this.#ready();
-    const packet = this.packet(id);
-    if (!packet || packet.state !== 'pending' || !Number.isSafeInteger(stage)
-        || stage !== packet.stage + 1 || stage > 8) {
+    if (!Number.isSafeInteger(stage) || stage < PACKET_FIRST_STAGE + 1 || stage > PACKET_LAST_STAGE) {
       throw new ContractError('dream_packet_transition_invalid', 'dream evidence packet stage transition is invalid');
     }
-    this.db.prepare('UPDATE dream_packets SET stage=?, result_code=?, updated_at=? WHERE id=?')
-      .run(stage, boundedId(resultCode, 'packet result code'), new Date().toISOString(), id);
-    return this.packet(id);
+    // Why: check-and-update inside one immediate transaction with a state-and-stage
+    // guard — the store is multi-process, and two writers reading the same stage could
+    // otherwise skip a stage or advance an already-completed packet. Runs inline when
+    // already inside a caller's transaction (see #atomic).
+    return this.#atomic(() => {
+      const packet = this.packet(id);
+      if (!packet || packet.state !== 'pending' || stage !== packet.stage + 1) {
+        throw new ContractError('dream_packet_transition_invalid', 'dream evidence packet stage transition is invalid');
+      }
+      const update = this.db.prepare("UPDATE dream_packets SET stage=?, result_code=?, updated_at=? WHERE id=? AND state='pending' AND stage=?")
+        .run(stage, boundedId(resultCode, 'packet result code'), new Date().toISOString(), id, packet.stage);
+      if (update.changes === 0) {
+        throw new ContractError('dream_packet_transition_invalid', 'dream evidence packet stage transition is invalid');
+      }
+      return this.packet(id);
+    });
   }
   packet(id) {
     this.#ready();
@@ -221,50 +267,65 @@ export class DreamStore {
   }
   observeCandidate(input) {
     this.#ready();
-    const candidate = normalizeCandidate(input);
-    const existing = this.candidate(candidate.id);
-    if (existing) {
-      if (existing.payload_fingerprint !== candidate.payloadFingerprint
-          || existing.kind !== candidate.kind || existing.scope_fingerprint !== candidate.scopeFingerprint) {
-        throw new ContractError('dream_candidate_drift', 'candidate identity was reused with different content');
+    // Why: read-compare-update inside one immediate transaction — the store is
+    // multi-process, and the merge path reads evidence_refs and confidence before
+    // writing them back wholesale, so two concurrent observers could silently drop
+    // each other's evidence and recurrence history. Runs inline when already inside
+    // a caller's transaction (see #atomic).
+    return this.#atomic(() => {
+      const candidate = normalizeCandidate(input);
+      const existing = this.candidate(candidate.id);
+      if (existing) {
+        if (existing.payload_fingerprint !== candidate.payloadFingerprint
+            || existing.kind !== candidate.kind || existing.scope_fingerprint !== candidate.scopeFingerprint) {
+          throw new ContractError('dream_candidate_drift', 'candidate identity was reused with different content');
+        }
+        // Replaying the same evidence after a stage checkpoint failure is not a new recurrence.
+        const priorRefs = new Set(existing.evidence_refs);
+        const newEvidence = candidate.evidenceRefs.some((ref) => !priorRefs.has(ref));
+        this.db.prepare(`UPDATE improvement_candidates SET recurrence_count=recurrence_count+?,
+          confidence=?, evidence_refs=?, updated_at=? WHERE id=?`)
+          .run(newEvidence ? 1 : 0, Math.max(Number(existing.confidence), candidate.confidence),
+            JSON.stringify([...new Set([...existing.evidence_refs, ...candidate.evidenceRefs])].slice(-64)),
+            new Date().toISOString(), candidate.id);
+        return this.candidate(candidate.id);
       }
-      // Replaying the same evidence after a stage checkpoint failure is not a new recurrence.
-      const priorRefs = new Set(existing.evidence_refs);
-      const newEvidence = candidate.evidenceRefs.some((ref) => !priorRefs.has(ref));
-      this.db.prepare(`UPDATE improvement_candidates SET recurrence_count=recurrence_count+?,
-        confidence=?, evidence_refs=?, updated_at=? WHERE id=?`)
-        .run(newEvidence ? 1 : 0, Math.max(Number(existing.confidence), candidate.confidence),
-          JSON.stringify([...new Set([...existing.evidence_refs, ...candidate.evidenceRefs])].slice(-64)),
-          new Date().toISOString(), candidate.id);
+      const now = new Date().toISOString();
+      this.db.prepare(`INSERT INTO improvement_candidates
+        (id, runtime_key, kind, scope_kind, scope_fingerprint, state, confidence,
+         recurrence_count, evidence_refs, expected_benefit, success_criteria, risk_class,
+         expires_at, payload, payload_fingerprint, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'observed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(candidate.id, candidate.runtimeKey, candidate.kind, candidate.scopeKind,
+          candidate.scopeFingerprint, candidate.confidence, candidate.recurrenceCount,
+          JSON.stringify(candidate.evidenceRefs), candidate.expectedBenefit,
+          JSON.stringify(candidate.successCriteria), candidate.riskClass, candidate.expiresAt,
+          JSON.stringify(candidate.payload), candidate.payloadFingerprint, now, now);
       return this.candidate(candidate.id);
-    }
-    const now = new Date().toISOString();
-    this.db.prepare(`INSERT INTO improvement_candidates
-      (id, runtime_key, kind, scope_kind, scope_fingerprint, state, confidence,
-       recurrence_count, evidence_refs, expected_benefit, success_criteria, risk_class,
-       expires_at, payload, payload_fingerprint, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'observed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(candidate.id, candidate.runtimeKey, candidate.kind, candidate.scopeKind,
-        candidate.scopeFingerprint, candidate.confidence, candidate.recurrenceCount,
-        JSON.stringify(candidate.evidenceRefs), candidate.expectedBenefit,
-        JSON.stringify(candidate.successCriteria), candidate.riskClass, candidate.expiresAt,
-        JSON.stringify(candidate.payload), candidate.payloadFingerprint, now, now);
-    return this.candidate(candidate.id);
+    });
   }
   transitionCandidate(id, state, detail = {}) {
     this.#ready();
     if (!CANDIDATE_STATES.has(state)) throw new ContractError('dream_candidate_state_invalid', 'candidate state is invalid');
-    const current = this.candidate(id);
-    if (!current) throw new ContractError('dream_candidate_missing', 'candidate does not exist');
-    if (!CANDIDATE_TRANSITIONS[current.state]?.has(state)) {
-      throw new ContractError('dream_candidate_transition_invalid', `candidate cannot transition from ${current.state} to ${state}`);
-    }
-    const rejectionReason = state === 'rejected' ? boundedText(detail.reason, 512, 'rejection reason') : null;
-    const supersededBy = detail.supersededBy === undefined ? null : boundedId(detail.supersededBy, 'superseding candidate');
-    this.db.prepare(`UPDATE improvement_candidates SET state=?, rejection_reason=?,
-      superseded_by=?, updated_at=? WHERE id=?`)
-      .run(state, rejectionReason, supersededBy, new Date().toISOString(), id);
-    return this.candidate(id);
+    // Why: check-and-update inside one immediate transaction with a state guard — the
+    // store is multi-process, and two writers reading the same prior state could
+    // otherwise overwrite each other (active->regressed clobbering active->expired).
+    return this.#atomic(() => {
+      const current = this.candidate(id);
+      if (!current) throw new ContractError('dream_candidate_missing', 'candidate does not exist');
+      if (!CANDIDATE_TRANSITIONS[current.state]?.has(state)) {
+        throw new ContractError('dream_candidate_transition_invalid', `candidate cannot transition from ${current.state} to ${state}`);
+      }
+      const rejectionReason = state === 'rejected' ? boundedText(detail.reason, 512, 'rejection reason') : null;
+      const supersededBy = detail.supersededBy === undefined ? null : boundedId(detail.supersededBy, 'superseding candidate');
+      const update = this.db.prepare(`UPDATE improvement_candidates SET state=?, rejection_reason=?,
+        superseded_by=?, updated_at=? WHERE id=? AND state=?`)
+        .run(state, rejectionReason, supersededBy, new Date().toISOString(), id, current.state);
+      if (update.changes === 0) {
+        throw new ContractError('dream_candidate_transition_invalid', 'candidate changed during transition');
+      }
+      return this.candidate(id);
+    });
   }
   candidate(id) {
     this.#ready();
@@ -287,7 +348,13 @@ export class DreamStore {
     const cutoff = new Date(now - this.retentionDays * 86_400_000).toISOString();
     const runs = Number(this.db.prepare("DELETE FROM dream_runs WHERE finished_at < ? AND state IN ('cancelled','completed','failed','skipped')").run(cutoff).changes);
     const packets = Number(this.db.prepare("DELETE FROM dream_packets WHERE updated_at < ? AND state = 'completed'").run(cutoff).changes);
-    return runs + packets;
+    // Why: candidates were never pruned — expired rows and quarantined poison rows
+    // grew the full-scan tables without bound for the lifetime of the store.
+    const candidates = Number(this.db.prepare(`DELETE FROM improvement_candidates
+      WHERE (expires_at IS NOT NULL AND expires_at < ?)
+      OR (state = 'rejected' AND rejection_reason = '${QUARANTINED_CANDIDATE_REASON}' AND updated_at < ?)`)
+      .run(cutoff, cutoff).changes);
+    return runs + packets + candidates;
   }
   status() {
     this.#ready();
@@ -311,7 +378,13 @@ export class DreamStore {
     } finally {
       this.activeRunIds.clear();
       try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
-      finally { this.db.close(); this.db = null; this.ownerIdentity = null; }
+      finally {
+        // Why: nulled in nested finallys — a close() that throws must still leave the
+        // store torn down, or #ready() keeps passing against a half-closed connection
+        // and a later initialize() short-circuits on the stale db field.
+        try { this.db.close(); }
+        finally { this.db = null; this.ownerIdentity = null; }
+      }
     }
   }
   #observed(phase, run) {
@@ -319,17 +392,28 @@ export class DreamStore {
     try { this.observe?.(Object.freeze({ phase, run: Object.freeze({ ...run }) })); }
     catch { /* maintenance observability cannot break maintenance durability */ }
   }
+  // Why: a re-entrancy shim — the coordinator's #commitStage already wraps whole
+  // stage bodies in one transaction, so a state helper called inside it must run its
+  // guarded update inline instead of starting a nested BEGIN IMMEDIATE.
+  #atomic(action) {
+    if (this.pendingObservations !== null) return action();
+    return this.transaction(action);
+  }
   #packetValue(row) {
     const packet = parsePacket(row);
     if (packet) return packet;
-    this.db.prepare("UPDATE dream_packets SET state='completed', result_code='malformed_payload_quarantined', updated_at=? WHERE id=?")
+    // Why: guarded — parsePacket keeps failing for the same row, so an unguarded
+    // update re-querantines and refreshes updated_at on every read, pinning the row
+    // to the newest page slot and re-extending its retention forever.
+    this.db.prepare(`UPDATE dream_packets SET state='completed', result_code='${QUARANTINED_PACKET_CODE}', updated_at=? WHERE id=? AND result_code IS NOT '${QUARANTINED_PACKET_CODE}'`)
       .run(new Date().toISOString(), row.id);
     return null;
   }
   #candidateValue(row) {
     const candidate = parseCandidate(row);
     if (candidate) return candidate;
-    this.db.prepare("UPDATE improvement_candidates SET state='rejected', rejection_reason='malformed_durable_payload', updated_at=? WHERE id=?")
+    // Why: guarded — same idempotency contract as the packet quarantine above.
+    this.db.prepare(`UPDATE improvement_candidates SET state='rejected', rejection_reason='${QUARANTINED_CANDIDATE_REASON}', updated_at=? WHERE id=? AND rejection_reason IS NOT '${QUARANTINED_CANDIDATE_REASON}'`)
       .run(new Date().toISOString(), row.id);
     return null;
   }
@@ -438,8 +522,16 @@ function storedObject(text, maximumBytes) {
 
 function boundedPacket(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ContractError('dream_packet_invalid', 'dream packet must be an object');
+  // Why: one serialization — the size bound and the fingerprint must be computed over
+  // exactly the encoded form that is persisted.
   const encoded = JSON.stringify(value);
   if (Buffer.byteLength(encoded, 'utf8') > 32_768) throw new ContractError('dream_packet_invalid', 'dream packet exceeds 32 KiB');
+  // Why: screened like candidate payloads — packets embed session and governance
+  // evidence and are the more likely carrier of tokens into durable storage.
+  if (hasSecretField(value)) throw new ContractError('dream_packet_secret_forbidden', 'dream packet may not contain secret-bearing fields');
+  if (/-----BEGIN [A-Z ]+PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._~+/-]+=*/u.test(encoded)) {
+    throw new ContractError('dream_packet_secret_forbidden', 'dream packet appears to contain secret material');
+  }
   return structuredClone(value);
 }
 
@@ -480,6 +572,10 @@ function boundedId(value, label) {
 }
 function boundedDigest(value) {
   if (typeof value !== 'string' || !/^[a-f0-9]{64}$/u.test(value)) throw new ContractError('dream_candidate_invalid', 'scope fingerprint must be sha256');
+  return value;
+}
+function boundedCounter(value, label) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new ContractError('dream_state_invalid', `${label} must be a non-negative integer`);
   return value;
 }
 function boundedNumber(value) {

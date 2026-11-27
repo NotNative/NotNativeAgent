@@ -16,11 +16,22 @@ export class EventFactory {
 
   create(name, category, phase, correlation = {}, payload = {}, outcome = null) {
     correlation ??= {};
-    if (!correlation || typeof correlation !== 'object' || Array.isArray(correlation)
+    payload ??= {};
+    // Why: the identity triple is validated like the correlation — a misspelled name
+    // or phase would otherwise persist into the hash-chained lifecycle journal.
+    if (typeof name !== 'string' || !name || typeof category !== 'string' || !category
+      || typeof phase !== 'string' || !phase
+      || !correlation || typeof correlation !== 'object' || Array.isArray(correlation)
       || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      throw new ContractError('event_contract_invalid', 'event correlation and payload must be objects');
+      throw new ContractError('event_contract_invalid', 'event identity, correlation, and payload must be valid');
     }
-    const immutablePayload = deepFreeze(structuredClone(payload));
+    // Why: a non-cloneable payload must fail as the contract error, not as a raw
+    // DataCloneError from structuredClone.
+    let cloned;
+    try { cloned = structuredClone(payload); } catch {
+      throw new ContractError('event_contract_invalid', 'event payload must be structured-cloneable');
+    }
+    const immutablePayload = deepFreeze(cloned);
     this.#sequence += 1;
     return Object.freeze({
       schema_version: EVENT_SCHEMA_VERSION, event_id: newId('event'), event_name: name,

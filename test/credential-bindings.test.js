@@ -123,3 +123,35 @@ test('configuration accepts structured provider, MCP bearer, stdio-target, and c
   assert.equal(config.mcpServers[0].headerCredentials['X-API-Key'].secretId, 'sec_header');
   assert.equal(config.mcpServers[1].credentialTarget, 'SERVER_TOKEN');
 });
+
+test('header credential validation sanitizes keys, dedupes case-insensitively, and bounds values', async () => {
+  const { validateCredentialHeaders, httpCredentialValue, CredentialResolver } = await import('../src/credential-bindings.js');
+  // A failed header key is quoted and truncated in the message, never raw.
+  await assert.throws(() => validateCredentialHeaders({ 'bad\r\nX-Injected: 1': { source: 'environment', name: 'TOKEN' } }),
+    (error) => error.code === 'invalid_mcp_headers' && !error.message.includes('\r') && error.message.includes('"bad'));
+  // Case-insensitive duplicates are refused; the effective header must not depend on
+  // object insertion order.
+  await assert.throws(() => validateCredentialHeaders({
+    'X-Api-Key': { source: 'environment', name: 'A' }, 'x-api-key': { source: 'environment', name: 'B' },
+  }), /declared more than once/u);
+  // The value bound is the HTTP Latin-1 range: a CJK credential fails at the contract
+  // boundary, not inside the fetch layer.
+  assert.throws(() => httpCredentialValue('保密凭据'), { code: 'credential_value_invalid' });
+  assert.throws(() => httpCredentialValue('a'.repeat(2_049)), { code: 'credential_value_invalid' });
+  assert.equal(httpCredentialValue('café-token-Ü'), 'café-token-Ü');
+  // An omitted context is a contract error, not an opaque TypeError.
+  const broker = { withSecret: async (id, options, consume) => consume({ Key: 42 }) };
+  const resolver = new CredentialResolver({ secretBroker: broker });
+  await assert.rejects(resolver.withCredential({ source: 'secret', secretId: 'sec_ab', field: 'Key' }, undefined,
+    () => undefined), { code: 'credential_consumer_invalid' });
+  // A non-text secret field value fails at the contract boundary.
+  await assert.rejects(resolver.withCredential({ source: 'secret', secretId: 'sec_ab', field: 'Key' },
+    { purpose: 'p', destination: 'd', consumer: 'c' }, (value) => value),
+    { code: 'credential_value_invalid' });
+  // Inherited environment members are not credentials.
+  const inherited = Object.create({ constructor: 'polluted' });
+  await assert.rejects(
+    new CredentialResolver({ environment: inherited }).withCredential(
+      { source: 'environment', name: 'constructor' }, { purpose: 'p' }, (value) => value),
+    { code: 'missing_credential' });
+});

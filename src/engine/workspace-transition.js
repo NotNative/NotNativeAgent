@@ -6,8 +6,10 @@ import { pathIdentity } from '../path-identity.js';
 
 export async function changeEngineWorkspace(engine, target, operations = {}) {
   assertWorkspaceTransition(engine);
-  const previousWorkspace = engine.tools.paths.root;
   const prepared = await engine.tools.prepareWorkspaceRoot(target);
+  // Why: re-read after the await — an overlapping transition must not commit against
+  // a stale previous-root snapshot in the durable record.
+  const previousWorkspace = engine.tools.paths.root;
   if (pathIdentity(previousWorkspace, prepared.root)) {
     return Object.freeze({ previousWorkspace, workspaceRoot: prepared.root, changed: false });
   }
@@ -28,10 +30,8 @@ export async function changeEngineWorkspace(engine, target, operations = {}) {
 }
 
 export async function restoreEngineWorkspace(engine, target) {
-  if (!target || pathIdentity(engine.tools.paths.root, target)) return false;
-  if (engine.config.executionManifest !== null || integrationBoundSurface(engine)) {
-    throw new ContractError('workspace_change_forbidden', 'authenticated host workspace scope is immutable');
-  }
+  if (!target || !engine?.tools?.paths || pathIdentity(engine.tools.paths.root, target)) return false;
+  assertWorkspaceScopeMutable(engine);
   const prepared = await engine.tools.prepareWorkspaceRoot(target);
   const nextConfig = workspaceConfig(engine.config, prepared.root, engine.config.version);
   const nextPendingConfig = engine.pendingConfig
@@ -41,19 +41,27 @@ export async function restoreEngineWorkspace(engine, target) {
     new ProjectGuidance(prepared.root, { telemetry: engine.telemetry }),
     new ProjectIntake(prepared.root, { telemetry: engine.telemetry }),
   );
+  // Why: the restored root is a real workspace transition — the same transition
+  // telemetry the change path emits, so projections observe the post-restore root.
+  engine.telemetry?.record('workspace.transition', 'succeeded', {
+    changed: true, config_version: nextConfig.version, restored: true,
+  }, { turnId: engine.active?.turnId ?? null });
   return true;
 }
 
 function commitWorkspace(engine, prepared, config, pendingConfig, guidance, intake) {
   // Invariant: every workspace-dependent owner changes only after validation and durable
   // recording. All operations below are bounded in-memory assignments and cannot partially fail.
+  // The authority snapshot is computed before any swap so an arbitrary snapshot failure
+  // cannot leave the engine half-transitioned.
+  const authoritySnapshot = engine.active ? engine.authority.snapshot(config) : null;
   engine.tools.commitWorkspaceRoot(prepared);
   engine.config = config;
   if (engine.pendingConfig) engine.pendingConfig = pendingConfig;
   engine.projectGuidance = guidance;
   engine.projectIntake = intake;
   if (engine.active) {
-    engine.active.authority = engine.authority.snapshot(config);
+    engine.active.authority = authoritySnapshot;
     engine.active.enrichment.projectIntake = null;
     engine.active.contextMeasurementEnrichment = null;
   }
@@ -81,14 +89,21 @@ function workspaceConfig(config, workspaceRoot, version = config.version + 1) {
 }
 
 function assertWorkspaceTransition(engine) {
-  if (!engine?.tools || !engine?.config || typeof engine.tools.prepareWorkspaceRoot !== 'function') {
+  if (!engine?.tools || !engine?.config || !engine.tools.paths
+    || typeof engine.tools.prepareWorkspaceRoot !== 'function') {
     throw new ContractError('workspace_change_unavailable', 'working directory transition is unavailable');
   }
-  if (engine.config.executionManifest !== null || integrationBoundSurface(engine)) {
-    throw new ContractError('workspace_change_forbidden', 'authenticated host workspace scope is immutable');
-  }
+  assertWorkspaceScopeMutable(engine);
   if (!engine.active) {
     throw new ContractError('workspace_change_unavailable', 'working directory transition requires an active reviewed tool call');
+  }
+}
+
+// Why: one shared scope-immutability check — the change and restore paths must not
+// drift on which surfaces and manifests may never move their workspace.
+function assertWorkspaceScopeMutable(engine) {
+  if (engine.config.executionManifest !== null || integrationBoundSurface(engine)) {
+    throw new ContractError('workspace_change_forbidden', 'authenticated host workspace scope is immutable');
   }
 }
 

@@ -4,10 +4,13 @@ import { ContractError, newId, requireExternalId } from './ids.js';
 import { persistEngineRecord } from './engine/persistence.js';
 
 export const MAX_CHILD_SESSIONS = 1024;
+// Why: single source for the lineage schema identifier — writers, validators, and
+// discovery consumers must not drift when the schema version changes.
+export const SESSION_LINEAGE_SCHEMA = 'nna.session-lineage.v1';
 
 export function createSessionLineage(engine, childSessionId, agentType, launch = {}) {
   return validateSessionLineage({
-    schema: 'nna.session-lineage.v1', child_session_id: childSessionId,
+    schema: SESSION_LINEAGE_SCHEMA, child_session_id: childSessionId,
     parent_session_id: engine.sessionId, parent_turn_id: engine.active?.turnId ?? null,
     parent_step_id: engine.active?.stepId ?? null,
     launching_tool_request_id: launch.toolRequestId ?? null,
@@ -18,7 +21,7 @@ export function createSessionLineage(engine, childSessionId, agentType, launch =
 
 export function validateSessionLineage(value, childSessionId) {
   if (value === null || value === undefined) return null;
-  if (value.schema !== 'nna.session-lineage.v1' || value.child_session_id !== childSessionId
+  if (value.schema !== SESSION_LINEAGE_SCHEMA || value.child_session_id !== childSessionId
     || value.parent_session_id === childSessionId || !['general', 'planner', 'coder', 'tester', 'reviewer'].includes(value.agent_type)) {
     throw new ContractError('session_history_invalid', 'session lineage is invalid');
   }

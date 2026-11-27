@@ -220,3 +220,61 @@ function zipEntries(archive) {
   }
   return entries;
 }
+
+test('credential material inside object keys is redacted before the archive is written', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-bundle-keyredact-'));
+  const secretKey = `sk_live_${'a'.repeat(16)}`;
+  const engine = {
+    sessionId: 'session-key-privacy', config: {}, telemetry: { async flush() {}, async supportSnapshot() {
+      return { format: 1, rows: [], open_spans: [] };
+    } },
+    // Why: a map keyed by the raw credential string — keys never went through the
+    // redactor before this fix.
+    async health() { return { status: 'ok', [secretKey]: 'material' }; },
+    reviewerAudit() { return []; }, governanceAudit() { return []; },
+  };
+  const bundle = new DiagnosticBundle({ engine, supportRoot: root });
+  const result = await bundle.create(join(root, 'keyredact.zip'));
+  const content = zipEntries(await readFile(result.path)).map((entry) => entry.content.toString('utf8')).join('\n');
+  assert.doesNotMatch(content, new RegExp(secretKey, 'u'));
+});
+
+test('every marker the redactors emit passes the privacy gate instead of aborting the bundle', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-bundle-markers-'));
+  const engine = {
+    sessionId: 'session-marker-clean', config: {}, telemetry: { async flush() {}, async supportSnapshot() {
+      return { format: 1, rows: [{ credentials_note: '[redacted:depth-limit]', other_credentials: '[nna-redacted:secret_1]',
+        access_token: '[redacted private key]', session_token: '[redacted:cycle]' }], open_spans: [] };
+    } },
+    async health() { return { status: 'ok' }; },
+    reviewerAudit() { return []; }, governanceAudit() { return []; },
+  };
+  const bundle = new DiagnosticBundle({ engine, supportRoot: root });
+  const result = await bundle.create(join(root, 'markers.zip'));
+  assert.match(result.path, /\.zip$/u);
+});
+
+test('an unsupported telemetry snapshot degrades one trace without aborting the bundle', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-bundle-tracegap-'));
+  const engine = {
+    sessionId: 'session-trace-gap', config: {}, telemetry: { async flush() {} },
+    async health() { return { status: 'ok' }; },
+    reviewerAudit() { return []; }, governanceAudit() { return []; },
+  };
+  const bundle = new DiagnosticBundle({ engine, supportRoot: root });
+  const result = await bundle.create(join(root, 'tracegap.zip'));
+  const manifest = JSON.parse(zipEntries(await readFile(result.path))
+    .find((entry) => entry.name === 'manifest.json').content.toString('utf8'));
+  assert.equal(manifest.sessions[0].trace_coverage.reason, 'snapshot_unsupported');
+  // A snapshot missing rows/open_spans degrades to empty arrays, not a TypeError.
+  const sparseEngine = {
+    sessionId: 'session-trace-sparse', config: {}, telemetry: { async flush() {}, async supportSnapshot() {
+      return { format: 1 };
+    } },
+    async health() { return { status: 'ok' }; },
+    reviewerAudit() { return []; }, governanceAudit() { return []; },
+  };
+  const sparse = new DiagnosticBundle({ engine: sparseEngine, supportRoot: root });
+  const sparseResult = await sparse.create(join(root, 'sparse.zip'));
+  assert.match(sparseResult.path, /\.zip$/u);
+});

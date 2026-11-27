@@ -38,16 +38,15 @@ export async function compactWorkspaceConversation(workspace, sessionId, options
 }
 
 function refreshProjectedContext(workspace, projected, session, result) {
-  workspace.projection.apply(session.id, historicalCompactionEvent(result));
-  const tokens = compactionTokenMeasurements(result.fact);
-  if (Number.isFinite(result.afterBytes)) {
-    projected.contextBytes = result.afterBytes;
-  }
-  projected.contextTokens = tokens.after;
+  // Why: an engine result without a fact carries no compaction measurement — guard
+  // both fields symmetrically so a null token reading cannot wipe the projection.
+  const tokens = compactionTokenMeasurements(result?.fact ?? null);
+  if (result?.fact) workspace.projection.apply(session.id, historicalCompactionEvent(result, tokens));
+  if (Number.isFinite(result?.afterBytes)) projected.contextBytes = result.afterBytes;
+  if (tokens.after !== null) projected.contextTokens = tokens.after;
 }
 
-function historicalCompactionEvent(result) {
-  const tokens = compactionTokenMeasurements(result.fact);
+function historicalCompactionEvent(result, tokens = compactionTokenMeasurements(result.fact)) {
   return {
     type: 'context_compaction_status', status: 'completed', historical: true,
     before_estimated_tokens: tokens.before,
@@ -57,10 +56,11 @@ function historicalCompactionEvent(result) {
 }
 
 function resetProjectedTranscript(workspace, projected, session) {
-  projected.records = [];
+  // Why: restore validates the engine transcript first and rebuilds the records —
+  // a transcript-shaped failure must leave the projection untouched, not emptied.
+  restoreTranscript(workspace.projection, session.id, session.engine.transcript);
   projected.expandedTurns.clear();
   projected.detailedTurns.clear();
-  restoreTranscript(workspace.projection, session.id, session.engine.transcript);
 }
 
 function persistWorkspaceContext(workspace) {
@@ -79,9 +79,14 @@ export function requestConversationClear(workspace) {
 export async function confirmConversationClear(workspace) {
   const projected = workspace.projection.active();
   if (!projected?.confirmClear) throw new ContractError('clear_confirmation_missing', 'request /clear conversation before confirming');
-  const result = await clearWorkspaceConversation(workspace, projected.id, { notice: true });
-  projected.confirmClear = false;
-  return result;
+  try {
+    return await clearWorkspaceConversation(workspace, projected.id, { notice: true });
+  } finally {
+    // Why: the confirmation disarms on every outcome — a failed clear must not leave
+    // the session armed for a later /confirm that destroys without fresh consent.
+    projected.confirmClear = false;
+    workspace.onChange();
+  }
 }
 
 export async function clearWorkspaceConversation(workspace, sessionId, options = {}) {

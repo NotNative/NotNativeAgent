@@ -93,7 +93,8 @@ test('compaction continues after a status subscriber fails at start', async () =
   assert.deepEqual(statuses, ['started', 'completed']);
   assert.deepEqual(telemetry.filter((row) => row.event === 'context.compaction_status_output'), [
     { event: 'context.compaction_status_output', status: 'failed',
-      detail: { status: 'started', reason_code: 'subscriber_disconnected' } },
+      detail: { status: 'started', reason_code: 'subscriber_disconnected',
+        error_name: 'Error', error_message: 'status subscriber disconnected' } },
   ]);
   assert.deepEqual(run.terminals, ['completed']);
   assert.equal(run.facts.length, 1);

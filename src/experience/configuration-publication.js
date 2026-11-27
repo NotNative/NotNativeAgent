@@ -4,6 +4,7 @@ import { prepareEngineConfiguration, publishEngineConfiguration } from '../runti
 import { prepareWorkspaceSource } from './configuration-source.js';
 
 export async function publishConfigurationBatch(entries, options = {}) {
+  if (!Array.isArray(entries)) throw new ContractError('workspace_configuration_invalid', 'configuration publication requires a session entry array');
   const prepare = options.prepare ?? prepareEngineConfiguration;
   const prepared = entries.map(({ session, manifest }) => ({
     session,
@@ -23,6 +24,9 @@ export async function publishConfigurationBatch(entries, options = {}) {
       && Object.isExtensible(failure.reason)) {
       failure.reason.secondaryFailures = [...(failure.reason.secondaryFailures ?? []), ...secondaryFailures];
     }
+    // Invariant: the pre-publish workspace bump is rolled back only when NO engine
+    // applied — if any engine is running the new config, the workspace view must match it.
+    if (results.every((item) => item.status === 'rejected')) await options.rollbackPublish?.();
     if (saved?.persistence === 'saved') {
       const error = new ContractError('configuration_saved_not_applied', 'configuration was saved, but runtime application failed', { cause: failure.reason });
       error.persistedRevision = saved.persistedRevision;
@@ -42,15 +46,25 @@ export function publishWorkspaceConfiguration(workspace, entries, next, intent) 
   const source = prepareWorkspaceSource(workspace, next, intent);
   next.manifest = source.next.manifest;
   next.config = source.next.config;
+  let previousWorkspaceConfig = null;
   return publishConfigurationBatch(entries.map((entry) => ({ ...entry, manifest: source.rebase(entry.manifest) })), {
+    // Compatibility: a workspace without an explicit preparer falls back to the
+    // engine-default preparation (pinned by configuration-source-publication tests).
     prepare: workspace.options.configurationPreparer,
     persist: source.persist,
-    beforePublish: () => { workspace.config = advanceWorkspaceConfig(workspace, next.config); },
+    beforePublish: () => {
+      previousWorkspaceConfig = workspace.config;
+      workspace.config = advanceWorkspaceConfig(workspace, next.config);
+    },
+    rollbackPublish: () => { if (previousWorkspaceConfig) workspace.config = previousWorkspaceConfig; },
   });
 }
 
 export function advanceWorkspaceConfig(workspace, config) {
-  if (!config || typeof config !== 'object' || !Number.isSafeInteger(workspace?.config?.version)) {
+  if (!config || typeof config !== 'object') {
+    throw new ContractError('workspace_configuration_invalid', 'next workspace configuration is invalid');
+  }
+  if (!Number.isSafeInteger(workspace?.config?.version)) {
     throw new ContractError('workspace_configuration_invalid', 'workspace configuration version is unavailable');
   }
   return Object.freeze({ ...config, version: workspace.config.version + 1 });

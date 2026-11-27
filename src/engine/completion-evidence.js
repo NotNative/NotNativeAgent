@@ -1,27 +1,49 @@
 // SPDX-License-Identifier: Apache-2.0
+import { READ_TOOLS } from '../reliability/context-pressure.js';
+import { toolLifecycleStatus } from '../tools/tool-result-contract.js';
 
-// Why: fs_read and the granular read tools all produce authoritative file observations.
-// Completion evidence must count each distinct callable surface.
-const READ_TOOLS = new Set(['fs_read', 'fs_read_lines', 'fs_read_text']);
+// Why: business identifiers live in named constants so a rename cannot partially
+// update the evidence counts. READ_TOOLS is shared with context-pressure — one
+// exhaustive read surface, so a new granular reader cannot silently under-count.
+const TERMINAL_TOOL = 'turn_finish';
+const VERIFY_TOOL = 'project_verify';
+
+const EMPTY_EVIDENCE = Object.freeze({
+  schema: 'nna.completion-evidence.v1', tool_requests: 0, tool_results: 0,
+  succeeded: 0, non_success: 0, unique_files_read: 0, project_verifications: 0,
+  tool_names: Object.freeze([]),
+});
 
 export function completionEvidence(transcript, turnId) {
+  // Why: a nullish turn id must not aggregate every record with a missing turn id
+  // into one turn's authoritative counts.
+  if (turnId === null || turnId === undefined) return EMPTY_EVIDENCE;
   const records = Array.isArray(transcript) ? transcript.filter((item) => turnIdentity(item) === turnId) : [];
-  const requests = records.filter((item) => item.type === 'tool_request' && item.toolName !== 'turn_finish');
+  const requests = records.filter((item) => item.type === 'tool_request' && item.toolName !== TERMINAL_TOOL);
   const results = pairToolResults(records);
   const successful = requests.filter((request) => lifecycle(results.get(request)) === 'succeeded');
   // Compatibility: new sealed requests store canonical path, while durable journals written
   // before shared argument normalization may still contain file_path.
   const filesRead = new Set(successful.filter((request) => READ_TOOLS.has(request.toolName))
-    .map((request) => request.args?.path ?? request.args?.file_path).filter((path) => typeof path === 'string'));
+    .map((request) => pathOf(request)).filter((path) => path !== null));
   const toolNames = [...new Set(requests.map((item) => item.toolName))].sort();
   return Object.freeze({
     schema: 'nna.completion-evidence.v1', tool_requests: requests.length,
     tool_results: results.size,
     succeeded: successful.length, non_success: requests.length - successful.length,
     unique_files_read: filesRead.size,
-    project_verifications: successful.filter((request) => request.toolName === 'project_verify').length,
+    project_verifications: successful.filter((request) => request.toolName === VERIFY_TOOL).length,
     tool_names: Object.freeze(toolNames),
   });
+}
+
+function pathOf(request) {
+  const canonical = request.args?.path;
+  // Why: nonempty() like the identity helpers — a present-but-blank path is not a
+  // file observation, and a non-string canonical path must still try the legacy key.
+  if (typeof canonical === 'string' && canonical.length > 0) return canonical;
+  const legacy = request.args?.file_path;
+  return typeof legacy === 'string' && legacy.length > 0 ? legacy : null;
 }
 
 function pairToolResults(records) {
@@ -29,7 +51,7 @@ function pairToolResults(records) {
   const byCall = new Map();
   const paired = new Map();
   for (const record of records) {
-    if (record.toolName === 'turn_finish') continue;
+    if (record.toolName === TERMINAL_TOOL) continue;
     if (record.type === 'tool_request') {
       enqueue(byRequestId, nonempty(record.requestId), record);
       enqueue(byCall, callKey(record), record);
@@ -76,4 +98,6 @@ export function completionEvidenceHint(evidence) {
 }
 
 function turnIdentity(item) { return item?.turnId ?? item?.turn_id ?? null; }
-function lifecycle(item) { return item?.toolLifecycleStatus ?? item?.status ?? null; }
+// Compatibility: toolLifecycleStatus also honors the snake_case fallback and the
+// legacy review outcomes of pre-normalization durable records.
+function lifecycle(item) { return toolLifecycleStatus(item); }

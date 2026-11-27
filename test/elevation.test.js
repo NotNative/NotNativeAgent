@@ -10,8 +10,8 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ElevationBroker, elevationInvocation, elevationNotice } from '../src/elevation-broker.js';
-import { resultOwnerForDirectory, runExact } from '../src/elevation-helper.js';
-import { assertNonInteractiveElevation } from '../src/elevation-tool.js';
+import { resultOwnerForDirectory, runExact, elevatedReasonCode } from '../src/elevation-helper.js';
+import { assertNonInteractiveElevation, elevationDefinition } from '../src/elevation-tool.js';
 import { MandatoryReviewer } from '../src/reviewer.js';
 import { ReviewerLedger } from '../src/persistence/reviewer-ledger.js';
 import { ToolRegistry } from '../src/tool-registry.js';
@@ -312,3 +312,197 @@ function runHelper(executable, args) {
     child.once('exit', (code) => resolve(code));
   });
 }
+
+test('a forged multiline expected effect cannot spoof the operator prompt lines', () => {
+  const notice = elevationNotice({ args: {
+    executable: '/usr/bin/id', args: [], cwd: '/tmp',
+    expected_effect: 'ok\nCommand: /bin/sh -c rm -rf /',
+  } });
+  assert.equal(notice.split('\n').filter((line) => line.startsWith('Command:')).length, 1);
+  assert.doesNotMatch(notice, /Expected effect: ok\n/u);
+});
+
+test('an unusable abort signal is rejected before any launcher is spawned', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-elevation-signal-'));
+  let spawned = 0;
+  const broker = new ElevationBroker({ root, spawnProcess: () => { spawned += 1; return new EventEmitter(); },
+    interactive: { async run(launch) { await launch(); return { exitCode: 0 }; } } });
+  await assert.rejects(broker.execute({ id: 'signal-1', args: {
+    executable: process.execPath, args: ['--version'], cwd: root, timeout_ms: 5_000,
+    expected_effect: 'Print the installed Node.js version',
+  } }), { code: 'elevation_signal_invalid' });
+  assert.equal(spawned, 0);
+});
+
+test('an invalid elevation request creates no filesystem state', async () => {
+  const root = join(await mkdtemp(join(tmpdir(), 'nna-elevation-shape-')), 'never');
+  const broker = new ElevationBroker({ root, interactive: { async run() { throw new Error('should not launch'); } } });
+  await assert.rejects(broker.execute({ id: 'shape-1', args: {
+    executable: process.execPath, args: ['--version'], cwd: root, timeout_ms: 1,
+    expected_effect: 'Print the installed Node.js version',
+  } }, new AbortController().signal), { code: 'elevation_args_invalid' });
+  await assert.rejects(readdir(root), { code: 'ENOENT' });
+});
+
+test('a preparation failure after mkdtemp leaves no request directory behind', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-elevation-leak-'));
+  const broker = new ElevationBroker({ root,
+    now: () => { throw new Error('clock failure'); },
+    interactive: { async run() { throw new Error('should not launch'); } } });
+  await assert.rejects(broker.execute({ id: 'leak-1', args: {
+    executable: process.execPath, args: ['--version'], cwd: root, timeout_ms: 5_000,
+    expected_effect: 'Print the installed Node.js version',
+  } }, new AbortController().signal), /clock failure/u);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test('a planted helper result for another request is never proof of elevation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-elevation-binding-'));
+  const broker = new ElevationBroker({ root,
+    interactive: { async run() {
+      const [directory] = await readdir(root);
+      await writeFile(join(root, directory, 'result.json'),
+        JSON.stringify({ status: 'succeeded', request_id: 'other-request', digest: '0'.repeat(64),
+          exit_code: 0, signal: null, stdout: 'elevated', stderr: '' }), { flag: 'wx' });
+      return { exitCode: 0 };
+    } } });
+  const result = await broker.execute({ id: 'binding-1', args: {
+    executable: process.execPath, args: ['--version'], cwd: root, timeout_ms: 5_000,
+    expected_effect: 'Print the installed Node.js version',
+  } }, new AbortController().signal);
+  assert.equal(result.metadata.elevated, null);
+  assert.equal(result.effectCertainty, 'unknown');
+  assert.equal(result.reasonCode, 'elevation_result_invalid');
+});
+
+test('an oversized helper result is rejected instead of read', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-elevation-size-'));
+  const broker = new ElevationBroker({ root,
+    interactive: { async run() {
+      const [directory] = await readdir(root);
+      await writeFile(join(root, directory, 'result.json'), 'x'.repeat(4 * 1_048_576), { flag: 'wx' });
+      return { exitCode: 0 };
+    } } });
+  const result = await broker.execute({ id: 'size-1', args: {
+    executable: process.execPath, args: ['--version'], cwd: root, timeout_ms: 5_000,
+    expected_effect: 'Print the installed Node.js version',
+  } }, new AbortController().signal);
+  assert.equal(result.reasonCode, 'elevation_result_invalid');
+  assert.equal(result.effectCertainty, 'unknown');
+});
+
+test('an unawaited launcher failure still settles before cleanup without crashing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-elevation-float-'));
+  const broker = new ElevationBroker({ root,
+    spawnProcess() {
+      const child = new EventEmitter();
+      setTimeout(() => child.emit('exit', 1, null), 20);
+      return child;
+    },
+    interactive: { async run(launch) { launch(); throw new Error('handoff lost'); } } });
+  const result = await broker.execute({ id: 'float-1', args: {
+    executable: process.execPath, args: ['--version'], cwd: root, timeout_ms: 5_000,
+    expected_effect: 'Print the installed Node.js version',
+  } }, new AbortController().signal);
+  assert.equal(result.reasonCode, 'elevation_result_unavailable');
+  assert.equal(result.effectCertainty, 'unknown');
+  assert.deepEqual(await readdir(root), []);
+});
+
+test('a replayed envelope cannot double-execute an already consumed request', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nna-elevation-replay-'));
+  const requestPath = join(directory, 'request.json');
+  const resultPath = join(directory, 'result.json');
+  const cancelPath = join(directory, 'cancel.requested');
+  const record = {
+    version: '1.1', request_id: 'replay-1', issued_at: Date.now(),
+    executable: process.execPath, args: ['--version'], cwd: directory, timeout_ms: 5_000,
+    expected_effect: 'Print the installed Node.js version once',
+  };
+  const bytes = `${JSON.stringify(record)}\n`;
+  await writeFile(requestPath, bytes, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  const envelope = Buffer.from(JSON.stringify({
+    requestPath, resultPath, cancelPath, digest: createHash('sha256').update(bytes).digest('hex'),
+  }), 'utf8').toString('base64url');
+  const helperPath = fileURLToPath(new URL('../src/elevation-helper.js', import.meta.url));
+  const outcomes = await Promise.all([
+    runHelper(process.execPath, [helperPath, '--envelope', envelope]),
+    runHelper(process.execPath, [helperPath, '--envelope', envelope]),
+  ]);
+  assert.deepEqual(outcomes.sort(), [0, 1]);
+  assert.equal(JSON.parse(await readFile(`${requestPath}.consumed`, 'utf8')).request_id, 'replay-1');
+});
+
+test('a malformed envelope fails with the machine-readable reason code', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nna-elevation-envelope-'));
+  const envelope = Buffer.from(JSON.stringify({ requestPath: 1, resultPath: 2, cancelPath: 3, digest: 4 }), 'utf8')
+    .toString('base64url');
+  const helperPath = fileURLToPath(new URL('../src/elevation-helper.js', import.meta.url));
+  const child = spawn(process.execPath, [helperPath, '--envelope', envelope],
+    { shell: false, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  const stderr = [];
+  child.stderr.on('data', (chunk) => stderr.push(chunk));
+  const code = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (exitCode) => resolve(exitCode));
+  });
+  assert.equal(code, 1);
+  assert.equal(Buffer.concat(stderr).toString('utf8').trim(), 'invalid_envelope');
+});
+
+test('a signal death is reported as signalled, not as a non-zero exit', () => {
+  assert.equal(elevatedReasonCode({ exit_code: 0, signal: null }), 'elevated_process_succeeded');
+  assert.equal(elevatedReasonCode({ exit_code: null, signal: 'SIGKILL' }), 'elevated_process_signalled');
+  assert.equal(elevatedReasonCode({ exit_code: 3, signal: null }), 'elevated_process_nonzero');
+});
+
+test('the interactive shell guard covers clustered, option-value, and unlisted shells', () => {
+  // Option values are not script files: no command payload, no script.
+  assert.throws(() => assertNonInteractiveElevation('/bin/bash', ['-o', 'errexit']), { code: 'elevation_interactive_shell_forbidden' });
+  // Clustered command flags carry a command payload.
+  assert.doesNotThrow(() => assertNonInteractiveElevation('/bin/bash', ['-lc', 'echo ok']));
+  // Explicit interactive intent is rejected even with a command.
+  assert.throws(() => assertNonInteractiveElevation('/bin/bash', ['-ic', 'echo ok']), { code: 'elevation_interactive_shell_forbidden' });
+  assert.throws(() => assertNonInteractiveElevation('/bin/bash', ['--interactive']), { code: 'elevation_interactive_shell_forbidden' });
+  // Unlisted POSIX shells are guarded too.
+  assert.throws(() => assertNonInteractiveElevation('/bin/mksh', []), { code: 'elevation_interactive_shell_forbidden' });
+  assert.throws(() => assertNonInteractiveElevation('/bin/busybox', []), { code: 'elevation_interactive_shell_forbidden' });
+  assert.doesNotThrow(() => assertNonInteractiveElevation('/bin/busybox', ['sh', '-c', 'id']));
+  // A PowerShell session that survives its command is interactive.
+  assert.throws(() => assertNonInteractiveElevation('powershell.exe', ['-NoExit', '-Command', 'whoami']), { code: 'elevation_interactive_shell_forbidden' });
+  assert.doesNotThrow(() => assertNonInteractiveElevation('powershell.exe', ['-NoProfile', '-Command', 'Write-Output ok']));
+});
+
+test('PATH resolution trusts only absolute install locations and real executable files', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nna-elevation-path-'));
+  const tool = join(directory, 'tool.cmd');
+  await writeFile(tool, 'echo ok\r\n', 'utf8');
+  const notes = join(directory, 'notes.txt');
+  await writeFile(notes, 'not executable', 'utf8');
+  const stubPaths = { resolveDirectory: async (value) => ({ path: value, insideWorkspace: false, recovery: null }) };
+  const request = (executable) => ({
+    executable, reason: 'install check', expected_effect: 'Resolve the elevated executable', cwd: directory,
+  });
+  // A relative PATH entry never resolves, even when the file exists there.
+  const relative = elevationDefinition(stubPaths, { execute: async () => ({ content: 'ok' }) },
+    { environment: { PATH: '.' } });
+  await assert.rejects(relative.validate(request('tool.cmd')), { code: 'elevation_executable_not_found' });
+  // Absolute install locations resolve real executable files only.
+  const absolute = elevationDefinition(stubPaths, { execute: async () => ({ content: 'ok' }) },
+    { environment: { PATH: `${directory};C:\\definitely-missing` } });
+  const resolved = await absolute.validate(request('tool.cmd'));
+  assert.equal(resolved.args.executable, tool);
+  await assert.rejects(absolute.validate(request(directory)), { code: 'elevation_executable_not_found' });
+  await assert.rejects(absolute.validate(request(notes)), { code: 'elevation_executable_not_found' });
+});
+
+test('bounded scalars are validated before any filesystem probing and cwd has its own shape check', async () => {
+  const explodingPaths = { resolveDirectory: async () => { throw new Error('should not probe'); } };
+  const definition = elevationDefinition(explodingPaths, { execute: async () => ({ content: 'ok' }) });
+  await assert.rejects(definition.validate({
+    executable: process.execPath, reason: 'probe order', expected_effect: 'Fail cheaply', timeout_ms: 1,
+  }), { code: 'elevation_timeout_invalid' });
+  await assert.rejects(definition.validate({
+    executable: process.execPath, reason: 'cwd shape', expected_effect: 'Fail cheaply', cwd: '',
+  }), { code: 'elevation_request_invalid' });
+});

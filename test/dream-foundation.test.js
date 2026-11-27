@@ -911,3 +911,155 @@ function manifest(extra = {}) {
 function createHashForTest(value) {
   return governanceFingerprint(value).slice(0, 32);
 }
+
+test('harvest paginates past the newest-window limit instead of skipping older evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-dream-paginate-'));
+  // 15,000 terminal rows: the previous single 10k fetch silently skipped ids 1..5000
+  // and committed the watermark past them.
+  const allRows = Array.from({ length: 15_000 }, (_, index) => ({
+    id: index + 1, event_name: 'tool.execute', status: 'succeeded',
+    session_id: 'session', turn_id: `turn-${index + 1}`,
+  }));
+  const telemetry = {
+    query: async ({ limit, afterId = 0 }) => allRows.filter((row) => row.id > afterId).slice(0, limit),
+    record: () => undefined,
+  };
+  const governance = new GovernanceEngine({ sessionId: 'session' });
+  await governance.initialize();
+  const config = resolveManifest(manifest({ workspace_root: root }));
+  const workspace = { sessions: new Map([['session', { engine: { state: { state: 'idle' }, telemetry, governance } }]]) };
+  const coordinator = new DreamCoordinator({ workspace, config, path: join(root, 'dream.db') });
+  await coordinator.initialize();
+  const result = await coordinator.runNow();
+  assert.equal(result.state, 'completed');
+  assert.equal(result.result.code, 'harvest_complete');
+  assert.equal(result.result.packet.records, 15_000);
+  const watermark = coordinator.status().watermark;
+  assert.ok(watermark.turn_sequence >= 15_000, JSON.stringify(watermark));
+  coordinator.close();
+});
+
+test('a session without a live engine state is not idle instead of crashing the probe', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-dream-eligible-'));
+  const telemetry = { query: async () => [], record: () => undefined };
+  const config = resolveManifest(manifest({ workspace_root: root }));
+  // The engine exists but has not published a state snapshot yet (mid-start).
+  const workspace = { sessions: new Map([['session', { engine: { telemetry } }]]) };
+  const coordinator = new DreamCoordinator({ workspace, config, path: join(root, 'dream.db') });
+  await coordinator.initialize();
+  const result = await coordinator.runNow();
+  // The probe reports ineligibility instead of a TypeError aborting the arbiter cycle.
+  assert.equal(result.state, 'skipped');
+  assert.equal(result.reason, 'ineligible');
+  coordinator.close();
+});
+
+test('a packet at an unsupported stage is finished instead of blocking harvest forever', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-dream-stage-'));
+  const telemetry = { query: async () => [], record: () => undefined };
+  const governance = new GovernanceEngine({ sessionId: 'session' });
+  await governance.initialize();
+  const config = resolveManifest(manifest({ workspace_root: root }));
+  const workspace = { sessions: new Map([['session', { engine: { state: { state: 'idle' }, telemetry, governance } }]]) };
+  const coordinator = new DreamCoordinator({ workspace, config, path: join(root, 'dream.db') });
+  await coordinator.initialize();
+  const store = coordinator.store;
+  const packet = store.savePacket({ runtimeKey: coordinator.runtimeKey,
+    evidenceStart: 1, evidenceEnd: 2, evidenceId: 'evidence_x', payload: { session_refs: [], turn_refs: [] } });
+  // advancePacket refuses to create an invalid stage, so the corrupt packet is planted
+  // the way a corrupt journal would produce it: directly in the store.
+  const raw = new DatabaseSync(join(root, 'dream.db'));
+  raw.prepare('UPDATE dream_packets SET stage = 5 WHERE id = ?').run(packet.id);
+  raw.close();
+  assert.notEqual(store.pendingPacket(coordinator.runtimeKey), null);
+  const result = await coordinator.runNow();
+  assert.equal(result.result.code, 'dream_stage_invalid');
+  assert.equal(store.pendingPacket(coordinator.runtimeKey), null);
+  coordinator.close();
+});
+
+test('settlement refuses a packet without an evidence end instead of rewinding the watermark', async () => {
+  const { settleUnavailableEvidence } = await import('../src/dream-evidence-settlement.js');
+  const calls = [];
+  const store = {
+    transaction: (action) => action(),
+    finishPacket: (id, code) => calls.push(['finishPacket', id, code]),
+    finish: (id, state, details) => calls.push(['finish', id, state]),
+    commitWatermark: (input) => calls.push(['commitWatermark', input]),
+  };
+  // A packet whose evidence_end is missing: the settlement must fail its contract
+  // check instead of committing turn_sequence 0 and rewinding the pipeline.
+  assert.throws(() => settleUnavailableEvidence(store, {
+    runtimeKey: 'runtime', configVersion: 'v1',
+    run: { id: 'run_1' },
+    packet: { id: 'packet_1', evidence_end: null },
+    started: 0,
+    error: Object.assign(new Error('gone'), { code: 'learning_evidence_missing' }),
+  }), { code: 'maintenance_evidence_context_invalid' });
+  assert.equal(calls.length, 0);
+  // A valid packet settles and commits the real watermark.
+  const result = settleUnavailableEvidence(store, {
+    runtimeKey: 'runtime', configVersion: 'v1',
+    run: { id: 'run_1' },
+    packet: { id: 'packet_1', evidence_end: 42 },
+    started: 0,
+    error: Object.assign(new Error('gone'), { code: 'learning_evidence_missing' }),
+  });
+  assert.equal(result.code, 'maintenance_evidence_unavailable');
+  assert.deepEqual(calls[2][1], { runtimeKey: 'runtime', sessionId: null, turnSequence: 42, stage: 0, configGeneration: 'v1' });
+  // A failed release still surfaces the original error as cause, not a bare contract error.
+  const failingStore = {
+    transaction: () => { throw new Error('db busy'); },
+    finish: () => { throw new Error('release stuck'); },
+    finishPacket: () => undefined,
+    commitWatermark: () => undefined,
+  };
+  await assert.throws(() => settleUnavailableEvidence(failingStore, {
+    runtimeKey: 'runtime', configVersion: 'v1', run: { id: 'run_2' },
+    packet: { id: 'packet_2', evidence_end: 7 }, started: 0,
+    error: Object.assign(new Error('gone'), { code: 'learning_evidence_ineligible' }),
+  }), (error) => error.code === 'maintenance_evidence_settlement_failed'
+    && error.cause instanceof AggregateError
+    && error.cause.errors.some((inner) => inner.message === 'db busy')
+    && error.cause.errors.some((inner) => inner.message === 'release stuck'));
+});
+
+test('the dream store validates watermark commits, maps packet conflicts, and screens packet secrets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-dream-store-guards-'));
+  const store = new DreamStore({ path: join(root, 'dream.db') });
+  await store.initialize();
+  // A missing runtime key cannot insert a NULL-keyed watermark row.
+  assert.throws(() => store.commitWatermark({ turnSequence: 3 }), { code: 'dream_candidate_invalid' });
+  // Numeric manifest versions are legal generations.
+  store.commitWatermark({ runtimeKey: 'runtime', turnSequence: 3, stage: 1, configGeneration: 1 });
+  assert.equal(store.watermark('runtime').config_generation, '1');
+  // A second pending packet for the same workspace maps to a domain error.
+  store.savePacket({ runtimeKey: 'runtime', evidenceStart: 1, evidenceEnd: 2, evidenceId: 'evidence_a', payload: { n: 1 } });
+  assert.throws(() => store.savePacket({ runtimeKey: 'runtime', evidenceStart: 3, evidenceEnd: 4, evidenceId: 'evidence_b', payload: { n: 2 } }),
+    { code: 'dream_state_invalid' });
+  // Packet payloads are secret-screened like candidate payloads.
+  assert.throws(() => store.savePacket({ runtimeKey: 'runtime', evidenceStart: 3, evidenceEnd: 4,
+    evidenceId: 'evidence_c', payload: { api_key: 'value' } }), { code: 'dream_packet_secret_forbidden' });
+  store.close();
+});
+
+test('quarantining a malformed durable row is idempotent across reads', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-dream-quarantine-'));
+  const store = new DreamStore({ path: join(root, 'dream.db') });
+  await store.initialize();
+  store.db.prepare(`INSERT INTO improvement_candidates
+    (id, runtime_key, kind, scope_kind, scope_fingerprint, state, confidence, recurrence_count,
+     evidence_refs, expected_benefit, success_criteria, risk_class, payload, payload_fingerprint,
+     created_at, updated_at)
+    VALUES ('candidate_broken', 'runtime', 'k', 'workspace', '${'a'.repeat(64)}', 'observed', 0.5, 1,
+     '[]', 'benefit', '[]', 'low', 'not-json', '${'0'.repeat(64)}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`)
+    .run();
+  const first = store.candidate('candidate_broken');
+  assert.equal(first, null);
+  const firstStamp = store.db.prepare('SELECT updated_at FROM improvement_candidates WHERE id = ?').get('candidate_broken').updated_at;
+  store.candidate('candidate_broken');
+  store.candidates();
+  const secondStamp = store.db.prepare('SELECT updated_at FROM improvement_candidates WHERE id = ?').get('candidate_broken').updated_at;
+  assert.equal(secondStamp, firstStamp);
+  store.close();
+});

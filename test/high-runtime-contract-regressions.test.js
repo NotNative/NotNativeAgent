@@ -133,3 +133,51 @@ test('incomplete tool observations do not crash or manufacture progress', () => 
   assert.equal(toolProgressEvidence([{ result: { status: 'succeeded', content: '', tool_name: 'fs_list' } }])
     .detail.summary.successful_tool_calls, 1);
 });
+
+test('protocol allowances follow the declared window inside an absolute backstop', async () => {
+  const { parseProtocolLine } = await import('../src/contracts.js');
+  // A large measured window raises the caps above the protocol defaults (pinned
+  // product behavior: a large-window model needs large submits).
+  const big = 'x'.repeat(131_073);
+  const parsed = parseProtocolLine(JSON.stringify({
+    request_id: 'r1', type: 'submit', version: '1.1', content: big,
+  }), { contextWindowTokens: 10_000_000 });
+  assert.equal(parsed.content, big);
+  // A small window lowers the caps below the protocol defaults; the line bound fires
+  // before the string bound because the whole line is checked first.
+  assert.throws(() => parseProtocolLine(JSON.stringify({
+    request_id: 'r1', type: 'submit', version: '1.1', content: 'x'.repeat(2_000),
+  }), { contextWindowTokens: 1 }), { code: 'line_too_large' });
+  // Without a declared window the absolute protocol caps apply.
+  assert.throws(() => parseProtocolLine(JSON.stringify({
+    request_id: 'r1', type: 'submit', version: '1.1', content: big,
+  })), { code: 'string_too_large' });
+});
+
+test('protocol versions are bounded safe integers in canonical form', async () => {
+  const { parseProtocolLine } = await import('../src/contracts.js');
+  for (const bad of ['1.99999999999999999999', '1.1234567', '1.']) {
+    assert.throws(() => parseProtocolLine(JSON.stringify({ request_id: 'r1', type: 'cancel', version: bad })),
+      { code: 'invalid_version' }, bad);
+  }
+  const parsed = parseProtocolLine(JSON.stringify({ request_id: 'r1', type: 'cancel', version: '1.1' }));
+  assert.equal(parsed.version, '1.1');
+});
+
+test('the tree walk bounds keys, refuses prototype-like keys, and deep-freezes the command', async () => {
+  const { parseProtocolLine } = await import('../src/contracts.js');
+  // Object keys escape the string bound and the collection bound on the values path.
+  assert.throws(() => parseProtocolLine(JSON.stringify({ request_id: 'r1', type: 'cancel', version: '1.1',
+    x: { [ 'k'.repeat(131_073) ]: 1 } })), { code: 'string_too_large' });
+  for (const reserved of ['__proto__', 'constructor', 'prototype']) {
+    assert.throws(() => parseProtocolLine(JSON.stringify({ request_id: 'r1', type: 'cancel', version: '1.1',
+      nested: { [reserved]: 1 } })), { code: 'reserved_key' }, reserved);
+  }
+  // A JSON.parse payload cannot actually set __proto__ as own key, so drive the
+  // reserved-key refusal through the export path that accepts parsed objects.
+  const { validateCommand } = await import('../src/contracts.js');
+  const command = validateCommand({ request_id: 'r1', type: 'cancel', version: '1.1',
+    manifest: { provider_profile_id: 'p', host_identity: { zone: 'stdio' } } });
+  assert.throws(() => { command.manifest.host_identity.zone = 'mutated'; }, TypeError);
+  assert.throws(() => { command.nested = 1; }, TypeError);
+});

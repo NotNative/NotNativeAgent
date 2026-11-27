@@ -144,3 +144,40 @@ test('NNM governance receipts reject oversized journals', async () => {
   const reader = new NnmGovernanceReceipts({ read: async () => 'x'.repeat(4_194_305) });
   await assert.rejects(() => reader.matching({ workspaceRoot: 'x', turnIds: [] }), { code: 'nnm_receipts_too_large' });
 });
+
+test('receipt admission bounds turn ids, validates categories, and rejects hostile timestamps', async () => {
+  const { admitNnmReceipt, admitHygieneReceipt } = await import('../src/dream-governance-admission.js');
+  const workspace = 'D:\\work';
+  const governance = new GovernanceEngine({ sessionId: 'session-admission' });
+  await governance.initialize();
+  const engine = { governance };
+  const receipt = (over = {}) => ({
+    receipt_id: createHash('sha256').update(JSON.stringify(over)).digest('hex'),
+    turn_id: 'turn-1', status: 'completed', completed_at: '2026-10-22T10:11:12.123456+00:00',
+    stored: 1, facts_stored: 0, relationships_stored: 0, candidates: 0, summary_stored: true, ...over,
+  });
+  // An over-long turn id escapes as the receipt code, not a governance reference error.
+  await assert.rejects(admitNnmReceipt(engine, receipt({ turn_id: 't'.repeat(505) }), workspace),
+    { code: 'nnm_receipt_invalid' });
+  assert.doesNotThrow(() => admitNnmReceipt(engine, receipt({ turn_id: 't'.repeat(504) }), workspace));
+  // A hostile timestamp fails at the receipt boundary, not inside governance.
+  for (const bad of ['2026-10-22', 'Nov 20 2026', '1969-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z']) {
+    await assert.rejects(admitNnmReceipt(engine, receipt({ completed_at: bad }), workspace),
+      { code: 'nnm_receipt_invalid' }, bad);
+  }
+  // Hygiene categories are validated per entry before fingerprinting.
+  await assert.rejects(admitHygieneReceipt(engine, hygieneReceipt(workspace, { candidates: 1, categories: { memory: Number.NaN } }), workspace),
+    { code: 'nnm_hygiene_receipt_invalid' });
+  await assert.rejects(admitHygieneReceipt(engine, hygieneReceipt(workspace, { candidates: 1, categories: { memory: -1 } }), workspace),
+    { code: 'nnm_hygiene_receipt_invalid' });
+  const admitted = await admitHygieneReceipt(engine, hygieneReceipt(workspace, { candidates: 0, categories: { memory: 2, stale: 0 } }), workspace);
+  assert.equal(admitted.kind, 'nnm_hygiene_receipt');
+});
+
+function hygieneReceipt(workspace, over = {}) {
+  return {
+    receipt_id: createHash('sha256').update(JSON.stringify(over)).digest('hex'),
+    completed_at: '2026-10-22T10:11:12.123456+00:00', candidates: 0,
+    categories: { memory: 0 }, ...over,
+  };
+}

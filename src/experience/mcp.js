@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../ids.js';
+
+const MCP_CREATION_BARRIER_MS = 10_000;
 import { McpManager } from '../mcp-manager.js';
 import { ToolRegistry } from '../tool-registry.js';
 import { CredentialResolver } from '../credential-bindings.js';
@@ -23,6 +25,11 @@ export function configuredMcpStatus(config, engine) {
 }
 
 export async function deleteConfiguredMcpServer(workspace, id, publish) {
+  // Why: shape-guarded like configuredMcpStatus — a malformed resolved config must
+  // fail with the contract error, not a TypeError off find().
+  if (!Array.isArray(workspace.config?.mcpServers)) {
+    throw new ContractError('mcp_server_invalid', 'the active configuration has no MCP server list');
+  }
   const server = workspace.config.mcpServers.find((entry) => entry.id === id);
   const next = withoutMcpServer(workspace.config, id);
   const result = await publish(next);
@@ -52,10 +59,18 @@ export async function cleanupUnreferencedMcpCredential(workspace, reference, con
   if (CREDENTIAL_CLEANUP.has(workspace) || MCP_MUTATIONS.has(workspace)) {
     throw new ContractError('mcp_credentials_busy', 'MCP configuration or credential cleanup is in progress');
   }
+  // Why: the creation barrier is bounded — an unbounded wait would hang the cleanup
+  // (and the whole console) on one wedged session creation.
+  if (!creatingSessions || typeof creatingSessions.values !== 'function') {
+    throw new ContractError('mcp_credentials_busy', 'session creation tracking is unavailable');
+  }
   CREDENTIAL_CLEANUP.add(workspace);
   try {
     // Invariant: creations admitted before cleanup settle before the reference census; new creations are refused meanwhile.
-    await Promise.allSettled([...creatingSessions.values()]);
+    await Promise.race([
+      Promise.allSettled([...creatingSessions.values()]),
+      new Promise((resolve) => setTimeout(resolve, MCP_CREATION_BARRIER_MS)),
+    ]);
     return await deleteUnreferencedMcpCredential(workspace, reference);
   } finally { CREDENTIAL_CLEANUP.delete(workspace); }
 }
@@ -87,15 +102,19 @@ export async function testConfiguredMcpServer(options, id) {
   const registry = new ToolRegistry(options.config.workspaceRoot, {
     webSearchConfigPath: options.webSearchConfigPath, webSearchClient: options.webSearchClient,
   });
-  await registry.initialize();
-  const manager = new McpManager({
-    registry, configs: [{ ...server, enabled: true }], transportFactory: options.transportFactory,
-    credentialResolver: new CredentialResolver({ secretBroker: options.secretBroker }),
-  });
+  // Why: the registry is the first owned resource — its initialization belongs inside
+  // the guarded region so a failure cannot leak installed registry resources.
+  let manager = null;
   let operationError = null;
   try {
+    await registry.initialize();
+    manager = new McpManager({
+      registry, configs: [{ ...server, enabled: true }], transportFactory: options.transportFactory,
+      credentialResolver: new CredentialResolver({ secretBroker: options.secretBroker }),
+    });
     const [result] = await manager.initialize();
     const status = manager.status()[0];
+    if (!result || !status) throw new ContractError('mcp_connection_failed', 'MCP server connection test returned no connection state', true);
     if (result.status !== MCP_READY) {
       throw new ContractError(status.lastError ?? 'mcp_connection_failed', 'MCP server connection test failed', true);
     }
@@ -106,9 +125,15 @@ export async function testConfiguredMcpServer(options, id) {
     throw error;
   } finally {
     const cleanupFailures = [];
-    await manager.close().catch((error) => cleanupFailures.push(error));
+    await manager?.close().catch((error) => cleanupFailures.push(error));
     await registry.close().catch((error) => cleanupFailures.push(error));
-    if (operationError) operationError.cleanupFailures = cleanupFailures;
-    else if (cleanupFailures.length > 0) throw new AggregateError(cleanupFailures, 'MCP connection test cleanup failed');
+    // Why: only extensible thrown values carry cleanup failures — attaching to a
+    // frozen or primitive throw would raise inside finally and mask the original.
+    if (operationError && cleanupFailures.length > 0 && operationError instanceof Error
+      && Object.isExtensible(operationError)) {
+      operationError.cleanupFailures = cleanupFailures;
+    } else if (!operationError && cleanupFailures.length > 0) {
+      throw new AggregateError(cleanupFailures, 'MCP connection test cleanup failed');
+    }
   }
 }

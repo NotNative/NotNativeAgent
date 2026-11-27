@@ -60,3 +60,35 @@ function request(providerCallId, toolName, args) {
 function result(providerCallId, toolName, toolLifecycleStatus) {
   return { type: 'tool_result', turnId: 'turn-1', providerCallId, toolName, toolLifecycleStatus };
 }
+
+test('a nullish turn id yields zero evidence instead of aggregating unowned records', () => {
+  const transcript = [
+    { type: 'tool_request', providerCallId: 'no-turn', toolName: 'fs_read', args: { path: 'src/x.js' } },
+    { type: 'tool_result', providerCallId: 'no-turn', toolName: 'fs_read', toolLifecycleStatus: 'succeeded' },
+  ];
+  const evidence = completionEvidence(transcript, null);
+  assert.equal(evidence.tool_requests, 0);
+  assert.equal(evidence.succeeded, 0);
+  assert.equal(evidence.unique_files_read, 0);
+});
+
+test('blank paths are not file observations and a non-string canonical path still tries the legacy key', () => {
+  const transcript = [
+    request('blank-1', 'fs_read', { path: '' }), result('blank-1', 'fs_read', 'succeeded'),
+    { ...request('legacy-1', 'fs_read', { path: 7, file_path: 'src/legacy.js' }), requestId: 'req-legacy' },
+    { ...result('legacy-1', 'fs_read', 'succeeded'), requestId: 'req-legacy' },
+  ];
+  const evidence = completionEvidence(transcript, 'turn-1');
+  assert.equal(evidence.succeeded, 2);
+  assert.equal(evidence.unique_files_read, 1);
+});
+
+test('snake_case lifecycle statuses of pre-normalization records are recognized', () => {
+  const transcript = [
+    request('snake-1', 'fs_read', { path: 'src/a.js' }),
+    { ...result('snake-1', 'fs_read', null), tool_lifecycle_status: 'succeeded' },
+  ];
+  const evidence = completionEvidence(transcript, 'turn-1');
+  assert.equal(evidence.succeeded, 1);
+  assert.equal(evidence.unique_files_read, 1);
+});

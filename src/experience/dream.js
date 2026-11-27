@@ -36,6 +36,9 @@ export async function initializeWorkspaceDream(workspace) {
 }
 
 export async function runWorkspaceDreamCommand(workspace, action) {
+  // Why: startup may still be in flight — await the shared startup promise instead of
+  // refusing a command the operator typed during initialization.
+  if (!workspace.dream && workspace.dreamStartup) await workspace.dreamStartup.catch(() => undefined);
   if (!workspace.dream) throw new ContractError('dream_unavailable', 'idle maintenance is not initialized');
   const [actionName, id, ...reasonParts] = String(action ?? '').trim().split(/\s+/u);
   const command = actionName || DREAM_ACTION.status;

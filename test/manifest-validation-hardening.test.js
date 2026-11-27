@@ -206,3 +206,20 @@ test('provider projection drops an assistant message with neither content nor to
   const wire = toProviderMessages(context);
   assert.equal(wire.find((message) => message.tool_calls)?.tool_calls[0].function.arguments, '{"p":1}');
 });
+
+test('a non-object or ambiguously disabled dream block fails instead of staying enabled', async () => {
+  const { validateDream } = await import('../src/dream-config.js');
+  for (const bad of [false, 'off', [], 0]) {
+    assert.throws(() => validateDream(bad, null), { code: 'dream_state_invalid' }, String(bad));
+  }
+  assert.throws(() => validateDream({ enabled: 'false' }, null), { code: 'dream_state_invalid' });
+  assert.throws(() => validateDream({ enabled: 0 }, null), { code: 'dream_state_invalid' });
+  // Omitted block keeps the default enabled configuration.
+  assert.equal(validateDream(undefined, null).enabled, true);
+  // An explicit disable is honored and resolves defaults instead of the stale limits.
+  const disabled = validateDream({ enabled: false, retention_days: 400 }, null);
+  assert.equal(disabled.enabled, false);
+  assert.equal(disabled.retentionDays, 30);
+  // Hosted execution always disables, regardless of the block.
+  assert.equal(validateDream({ enabled: true }, {}).enabled, false);
+});

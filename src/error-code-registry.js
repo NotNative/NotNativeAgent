@@ -65,7 +65,8 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'invalid_tool_name', 'invalid_tool_output_bound', 'invalid_trust_zone', 'invalid_version',
     'invalid_web_search_command', 'manifest_invalid', 'manifest_required',
     'manifest_shape_invalid', 'manifest_too_large', 'manifest_version_future',
-    'manifest_version_invalid', 'session_id_invalid',
+    'reserved_key',
+    'manifest_version_invalid', 'session_id_invalid', 'session_state_invalid',
     'desktop_manifest_invalid',
     'desktop_configuration_repair_unnecessary',
     'desktop_workspace_admission_root_conflict', 'desktop_workspace_admission_target_missing',
@@ -98,7 +99,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
   extension: Object.freeze([
     'event_contract_invalid', 'event_hub_closed', 'extension_async_factory_unsupported',
     'extension_collision', 'extension_enable_confirmation_required', 'extension_implicit_install_forbidden',
-    'extension_missing', 'extension_transition_busy', 'hook_context_unavailable',
+    'extension_missing', 'extension_transition_busy', 'hook_context_unavailable', 'hook_dispatch_invalid',
     'hook_manifest_too_large', 'hook_turn_invalid', 'subscriber_output_invalid',
     'subscriber_output_too_large']),
   internal: Object.freeze([
@@ -124,7 +125,8 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'clipboard_unavailable', 'collection_too_large', 'compaction_busy',
     'compaction_confirmation_required', 'content_too_large', 'context_command_invalid',
     'context_bound_invalid', 'context_compaction_stalled', 'context_compaction_no_reduction', 'context_compaction_irreducible', 'context_compaction_input_too_small', 'context_compression_invalid', 'context_configuration_invalid', 'context_recovery_invalid', 'qualification_unavailable',
-    'context_threshold_invalid', 'context_thresholds_invalid', 'context_too_large',
+    'context_threshold_invalid', 'context_thresholds_invalid', 'context_too_large', 'context_measurement_unavailable',
+    'context_compaction_failed',
     'copy_index_invalid', 'copy_response_missing', 'copy_transcript_unavailable',
     'deletion_confirmation_required', 'diagnostics_session_not_found',
     'diagnostics_unavailable', 'diff_target_missing',
@@ -134,14 +136,15 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'dream_candidate_evidence_invalid', 'dream_candidate_id_required', 'dream_candidate_invalid',
     'dream_candidate_missing', 'dream_candidate_payload_invalid', 'dream_candidate_secret_forbidden',
     'dream_candidate_state_invalid', 'dream_candidate_transition_invalid', 'dream_command_invalid',
+    'dream_packet_secret_forbidden',
     'dream_packet_invalid', 'dream_packet_missing', 'dream_packet_transition_invalid',
     'dream_retention_invalid', 'dream_run_active', 'dream_run_missing', 'dream_state_invalid', 'dream_transaction_invalid',
     'dream_store_unavailable', 'dream_unavailable', 'duplicate_finalization',
-    'duplicate_tool_call', 'editor_limit', 'elevation_args_invalid',
+    'capacity_evidence_failed', 'duplicate_tool_call', 'editor_limit', 'elevation_args_invalid',
     'elevation_directory_unsafe', 'elevation_executable_invalid', 'elevation_executable_not_found', 'elevation_interactive_required',
     'elevation_interactive_shell_forbidden', 'elevation_launcher_unavailable', 'elevation_platform_unsupported',
-    'elevation_request_invalid', 'elevation_result_invalid', 'elevation_result_unavailable',
-    'elevation_secret_argument_forbidden', 'elevation_timeout_invalid', 'engine_output_required',
+    'elevation_request_invalid', 'elevation_result_invalid', 'elevation_result_unavailable', 'elevation_signal_invalid',
+    'elevation_secret_argument_forbidden', 'elevation_timeout_invalid', 'engine_output_required', 'engine_text_invalid',
     'engine_settlement_invalid', 'environment_boolean_invalid', 'execution_capabilities_invalid',
     'desktop_engine_unavailable', 'desktop_pending_unavailable', 'desktop_manifest_unavailable', 'desktop_session_capacity', 'desktop_context_capacity', 'desktop_session_unavailable',
     'desktop_goal_audit_busy', 'desktop_goal_audit_unavailable',
@@ -168,7 +171,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'desktop_service_projection_invalid',
     'gateway_token_env_invalid', 'gateway_workspace_invalid', 'goal_already_blocked',
     'gateway_tui_command_invalid', 'goal_already_completed', 'goal_evidence_required', 'goal_missing',
-    'goal_not_terminal', 'goal_reason_required', 'goal_tasks_actionable',
+    'goal_not_terminal', 'goal_reason_required', 'goal_tasks_actionable', 'completion_not_staged',
     'goal_tasks_unfinished', 'guidance_document_missing',
     'guidance_missing', 'guidance_query_invalid', 'handoff_busy',
     'home_directory_unavailable', 'host_clock_invalid', 'host_identity_invalid',
@@ -352,6 +355,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'provider_reasoning_mode_invalid', 'provider_request_body_invalid',
     'provider_request_invalid', 'provider_request_metadata_invalid', 'provider_request_reconstruction_desync', 'provider_response_format_invalid', 'provider_response_format_unsupported', 'provider_response_invalid',
     'provider_revision_conflict', 'provider_role_invalid', 'provider_route_invalid', 'provider_route_missing',
+    'provider_surface_invalid', 'provider_test_invalid',
     'provider_session_missing', 'provider_store_unavailable', 'provider_stream_invalid',
     'provider_system_message_invalid', 'provider_timeout', 'provider_tool_call_mode_invalid',
     'provider_tool_call_test_invalid', 'provider_tool_call_test_timeout', 'provider_tool_schema_rejected',
@@ -428,8 +432,17 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
 const FAILURE_CODE_DOMAINS = new Map();
 for (const [owner, codes] of Object.entries(ERROR_CODES_BY_OWNER)) {
   const domain = FAILURE_DOMAINS[owner];
+  // Invariant: an owner without a registered failure domain must fail at import —
+  // otherwise every code it registers silently resolves to an undefined domain.
+  if (!domain) throw new Error(`failure-code owner has no failure domain: ${owner}`);
   for (const code of codes) {
-    if (FAILURE_CODE_DOMAINS.has(code)) throw new Error(`duplicate failure-code registration: ${code}`);
+    if (FAILURE_CODE_DOMAINS.has(code)) {
+      // Why: name both claiming owners — a duplicate among ~700 codes is otherwise
+      // untraceable from the message alone.
+      const priorOwner = Object.entries(ERROR_CODES_BY_OWNER)
+        .find(([, list]) => list.includes(code))?.[0] ?? 'unknown';
+      throw new Error(`duplicate failure-code registration: ${code} (already owned by ${priorOwner}, claimed by ${owner})`);
+    }
     FAILURE_CODE_DOMAINS.set(code, domain);
   }
 }

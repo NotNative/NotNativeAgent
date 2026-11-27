@@ -5,6 +5,8 @@ const MAX_ITEM_BYTES = 8_192;
 const MAX_TOTAL_BYTES = 32_768;
 
 export function projectConversationIntent(authority, options = {}) {
+  // Why: symmetric with the authority guard — an explicit null options must not throw.
+  const anchor = options?.anchor;
   const records = Array.isArray(authority?.intent) ? authority.intent : [];
   const selected = [];
   let remaining = MAX_TOTAL_BYTES;
@@ -15,10 +17,13 @@ export function projectConversationIntent(authority, options = {}) {
     remaining -= Buffer.byteLength(content, 'utf8');
     if (remaining <= 0) break;
   }
-  retainTurnAnchor(selected, options.anchor);
+  retainTurnAnchor(selected, anchor);
   return Object.freeze(selected);
 }
 
+// Security contract: this binds untrusted assistant output into the capability-selection
+// query. It only ever accepts the last settled assistant message after a bare referential
+// approval from the operator, and never crosses a later user message.
 export function resolveApprovedAssistantProposal(transcript, instruction) {
   if (!isReferentialApproval(instruction) || !Array.isArray(transcript)) return '';
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
@@ -30,13 +35,20 @@ export function resolveApprovedAssistantProposal(transcript, instruction) {
   return '';
 }
 
+const CONTINUATION_PHRASE = /^(?:(?:please )?(?:continue|proceed|resume|go ahead|carry on|keep going|do it|do that|make it happen|make it so|move forward)|let'?s (?:do it|proceed|move forward))(?: (?:with it|with that|from there|as planned|the task|the work))?$/u;
+const ASSENT_PHRASE = /^(?:yes|yeah|yep|ok(?:ay)?|agreed|sounds good|i agree(?: with (?:that|this|your (?:idea|plan|proposal|recommendation)s?))?)$/u;
+
 function isReferentialApproval(value) {
-  const text = typeof value === 'string'
-    ? value.toLowerCase().replace(/[.!?]+$/u, '').trim() : '';
+  // Why: normalize before stripping punctuation — "Yes. " must classify like "yes."
+  const text = typeof value === 'string' ? value.toLowerCase().trim().replace(/[.!?]+$/u, '').trim() : '';
   if (!text || text.length > 200 || text.includes('\n')) return false;
-  const continuation = /(?:^|[.!]\s*)(?:(?:please )?(?:continue|proceed|resume|go ahead|carry on|keep going|do it|do that|make it happen|make it so|move forward)|let'?s (?:do it|proceed|move forward))(?: (?:with it|with that|from there|as planned|the task|the work))?$/u;
-  const assent = /^(?:yes|yeah|yep|ok(?:ay)?|agreed|sounds good|i agree(?: with (?:that|this|your (?:idea|plan|proposal|recommendation)s?))?)$/u;
-  return continuation.test(text) || assent.test(text);
+  // Security: every sentence must itself be a bare approval — a substantive clause
+  // followed by "proceed" ("Deploy to production now. proceed") is not referential.
+  const sentences = text.split(/[.!?]+\s*/u).filter((part) => part.length > 0);
+  return sentences.length > 0 && sentences.every((sentence) => {
+    const phrase = sentence.trim();
+    return CONTINUATION_PHRASE.test(phrase) || ASSENT_PHRASE.test(phrase);
+  });
 }
 
 function retainTurnAnchor(selected, value) {

@@ -8,11 +8,20 @@ import { configurationIntent } from './configuration-intents.js';
 const PRIMARY_ROLE = 'primary';
 const SCOPES = Object.freeze({ global: 'workspace_global', conversation: 'conversation', default: 'workspace_default' });
 
+// Why: one provider lookup — shape-guarded and own-property only, so a config
+// without the map fails with the contract error and prototype keys cannot pass.
+function providerProfile(config, providerId) {
+  if (!config?.connectionRecords || typeof config.connectionRecords !== 'object'
+    || !Object.hasOwn(config.connectionRecords, providerId)) {
+    throw new ContractError('provider_missing', `provider ${providerId} is not configured`);
+  }
+  return config.connectionRecords[providerId];
+}
+
 export async function selectWorkspaceProviderRole(workspace, role, providerId) {
   const active = workspace._active();
   const current = routeConfiguration(active);
-  const profile = current.connectionRecords[providerId];
-  if (!profile) throw new ContractError('provider_missing', `provider ${providerId} is not configured`);
+  const profile = providerProfile(current, providerId);
   if (role !== PRIMARY_ROLE) {
     workspace._requireMainSpecialistManagement();
     await workspace._publishSpecialistRoutes(withRoleRoute(workspace.config, role, providerId, profile.model), configurationIntent('route', { role }));
@@ -31,30 +40,25 @@ export async function selectWorkspaceModel(workspace, providerId, model) {
   }
   const active = workspace._active();
   const current = routeConfiguration(active);
-  if (!current.connectionRecords[providerId]) {
-    throw new ContractError('provider_missing', `provider ${providerId} is not configured`);
-  }
+  providerProfile(current, providerId);
   // Why: a pick is conversation-scoped, except in Main, where it also becomes the workspace default
   // that new conversations copy once.
   const sessionNext = withPrimaryRoute(current, providerId, model);
   const scope = await updatePrimaryRoute(workspace, active, sessionNext,
     withPrimaryRoute(workspace.config, providerId, model),
-    () => workspace._projectRoute(active.id, sessionNext.config.routes.primary),
-    configurationIntent('route', { role: 'primary' }));
+    () => workspace._projectRoute(active.id, sessionNext.config.routes.primary), configurationIntent('route', { role: PRIMARY_ROLE }));
   return { scope, providerId, model };
 }
 
 export async function clearWorkspaceProviderRole(workspace, role) {
-  if (role !== PRIMARY_ROLE) {
-    workspace._requireMainSpecialistManagement();
-    await workspace._publishSpecialistRoutes(withoutRoleRoute(workspace.config, role), configurationIntent('route', { role }));
-    return { scope: SCOPES.global, role, assigned: false };
+  // Invariant: the primary route must always keep a provider profile — rejecting
+  // here gives the operator the real reason instead of an internal transition error.
+  if (role === PRIMARY_ROLE) {
+    throw new ContractError('primary_route_required', 'the primary route must keep a provider profile');
   }
-  const active = workspace._active();
-  const current = routeConfiguration(active);
-  const sessionNext = withoutRoleRoute(current, role);
-  const scope = await updatePrimaryRoute(workspace, active, sessionNext, withoutRoleRoute(workspace.config, role));
-  return { scope, role, assigned: false };
+  workspace._requireMainSpecialistManagement();
+  await workspace._publishSpecialistRoutes(withoutRoleRoute(workspace.config, role), configurationIntent('route', { role }));
+  return { scope: SCOPES.global, role, assigned: false };
 }
 
 export async function configureWorkspaceProviderRoute(workspace, role, setting, value) {
@@ -71,7 +75,7 @@ export async function configureWorkspaceProviderRoute(workspace, role, setting, 
   return { scope, role, setting, value };
 }
 
-async function updatePrimaryRoute(workspace, active, sessionNext, globalNext, project = null, intent = configurationIntent('route', { role: 'primary' })) {
+async function updatePrimaryRoute(workspace, active, sessionNext, globalNext, project = null, intent = configurationIntent('route', { role: PRIMARY_ROLE })) {
   const activeProjection = workspace.projection.active();
   if (!activeProjection) throw new ContractError('tui_session_missing', 'no active provider route is available');
   const isWorkspaceDefault = activeProjection.role === PRIMARY_ROLE;

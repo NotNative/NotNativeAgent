@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { toolContinuationHint } from '../tools/loop.js';
+import { PROTOCOL_TOOL_NAMES } from '../tools/core-names.js';
 import { completionEvidence, completionEvidenceHint } from './completion-evidence.js';
 import { refreshReviewerCompletion } from './reviewer-completion.js';
 import { assistantMessage, responseCandidateRecord } from './records.js';
@@ -35,6 +36,9 @@ export async function continueAfterTerminalDeclaration(engine, active, items, tr
   // budget merely because the model followed the terminal-outcome protocol.
   refreshReviewerCompletion(engine, active);
   active.completionEvidence = completionEvidence(engine.transcript, active.turnId);
+  // Invariant: provider whitespace beside a tool call still forms the candidate — the
+  // declaration settles with empty delivered text (pinned by the whitespace test);
+  // only provisionalFinal or non-empty step text builds a deliverable reference.
   const candidate = active.provisionalFinal ?? (active.stepText
     ? Object.freeze({ text: active.stepText, stepId: active.stepId })
     : null);
@@ -44,10 +48,10 @@ export async function continueAfterTerminalDeclaration(engine, active, items, tr
       active, candidate.text, engine.work?.snapshot(),
     );
     // Why: a rejected declaration that names a typed terminal outcome still owns the settlement.
-    // A promise-of-action rejection has no typed outcome to trust, so it is supervised as a
-    // bounded recovery episode instead of a free bookkeeping continuation.
-    const promiseRejection = supervised.continuation === true && !active.terminalDeclaration;
-    if (supervised.disposition !== 'continue' || promiseRejection) {
+    // A promise-of-action rejection has no typed outcome to trust — it has no valid terminal
+    // disposition at all, so it is supervised as a bounded recovery episode below instead of
+    // leaking an invalid 'continue' terminal outcome.
+    if (supervised.disposition !== 'continue') {
       await settleStep(supervised.disposition);
       // Why: delivered text must not carry provider whitespace padding; gating above
       // already ran on the raw text, so only the payload is trimmed here.
@@ -84,7 +88,7 @@ export async function continueAfterTerminalDeclaration(engine, active, items, tr
 }
 
 function isSuccessfulDeclarationBatch(items) {
-  return items.length > 0 && items.every((item) => declarationName(item) === 'turn_finish'
+  return items.length > 0 && items.every((item) => declarationName(item) === PROTOCOL_TOOL_NAMES[0]
     && item.result?.status === 'succeeded');
 }
 

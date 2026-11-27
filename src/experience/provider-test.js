@@ -2,15 +2,19 @@
 import {
   boundedProviderCapabilities, boundedProviderQualification, boundedProviderToolCallCompatibility,
 } from '../provider/capabilities.js';
+import { ContractError } from '../ids.js';
+
+const CAPABILITY_DEADLINE_MS = 5_000;
+const COMPATIBILITY_DEADLINE_MS = 60_000;
 
 export async function testProviderProfile(profile, provider, options = {}) {
   if (typeof provider.capabilities !== 'function') {
     return { id: profile.id, ready: true, models: [profile.model], detail: 'Provider has no discovery endpoint; profile is structurally valid.' };
   }
-  const capabilities = await boundedProviderCapabilities(provider, options.providerCapabilityDeadlineMs ?? 5_000);
+  const capabilities = await boundedProviderCapabilities(provider, options.providerCapabilityDeadlineMs ?? CAPABILITY_DEADLINE_MS);
   if (typeof provider.qualification === 'function') {
     const qualified = await boundedProviderQualification(
-      provider, options.providerCompatibilityDeadlineMs ?? 60_000,
+      provider, options.providerCompatibilityDeadlineMs ?? COMPATIBILITY_DEADLINE_MS,
     );
     return qualifiedResult(profile, capabilities, qualified);
   }
@@ -26,6 +30,7 @@ export async function testProviderProfile(profile, provider, options = {}) {
 }
 
 export function appliedProviderTestResult(result) {
+  if (!result || typeof result !== 'object') throw new ContractError('provider_test_invalid', 'a provider test result is required');
   if (!result.configuration) return result;
   return {
     ...result, configuration: { ...result.configuration, applied: true },
@@ -68,12 +73,15 @@ async function toolCallCompatibility(profile, provider, capabilities, options) {
     return { tested: false, supported_mode: 'unknown' };
   }
   const observed = await boundedProviderToolCallCompatibility(
-    provider, options.providerCompatibilityDeadlineMs ?? 60_000,
+    provider, options.providerCompatibilityDeadlineMs ?? COMPATIBILITY_DEADLINE_MS,
   );
   return {
     tested: true, supported_mode: observed.supportedMode,
     configured_mode: profile.toolCallMode,
-    compatible: observed.supportedMode === 'single' || profile.toolCallMode === 'batch',
+    // Invariant: supportedMode is the mode the provider actually accepted — the
+    // configured mode is compatible only when it matches (the recommendation below
+    // already tells the operator to switch when it does not).
+    compatible: observed.supportedMode === profile.toolCallMode,
     recommendation: observed.supportedMode === 'batch' && profile.toolCallMode !== 'batch'
       ? `Use /provider tool-calls ${profile.id} batch, then test this profile again.` : null,
   };

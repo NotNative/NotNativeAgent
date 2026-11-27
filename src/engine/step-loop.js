@@ -56,7 +56,7 @@ async function awaitSteeringAdmissions(active, attemptedSteps, turnWallClockMs) 
       ]);
     } finally {
       if (timer) clearTimeout(timer);
-      if (onAbort) active.controller.signal.removeEventListener('abort', onAbort);
+      if (onAbort) active.controller?.signal?.removeEventListener('abort', onAbort);
     }
   }
   if (active.cancelled || active.controller?.signal.aborted) {
@@ -65,16 +65,19 @@ async function awaitSteeringAdmissions(active, attemptedSteps, turnWallClockMs) 
 }
 
 export async function runModelStepLoop(engine, active, initialContext, dependencies) {
-  const maxModelSteps = engine.config.limits.maxModelSteps;
-  const turnWallClockMs = engine.config.limits.turnWallClockMs;
   let context = initialContext;
   let modelStepIndex = 0;
   let attemptedSteps = 0;
-  while (modelStepIndex < maxModelSteps) {
-    if (turnWallClockReached(active, attemptedSteps, turnWallClockMs)) {
-      const detail = limitDetail(engine, active, 'turn_wall_clock_limit', attemptedSteps);
-      return dependencies.finalize('limit_reached', limitText(engine, active, detail), detail, { emitText: true });
-    }
+  // Why: limits are read per iteration — applyPendingConfiguration can replace
+  // engine.config wholesale between steps, and a stale snapshot would enforce
+  // superseded bounds for the rest of the turn.
+  const limits = () => engine.config.limits;
+  const finalizeWallClock = () => {
+    const detail = limitDetail(engine, active, 'turn_wall_clock_limit', attemptedSteps);
+    return dependencies.finalize('limit_reached', limitText(engine, active, detail), detail, { emitText: true });
+  };
+  while (modelStepIndex < limits().maxModelSteps) {
+    if (turnWallClockReached(active, attemptedSteps, limits().turnWallClockMs)) return finalizeWallClock();
     const result = await dependencies.runModelStep(context, active);
     attemptedSteps += 1;
     if (result.countModelStep !== false) modelStepIndex += 1;
@@ -88,13 +91,10 @@ export async function runModelStepLoop(engine, active, initialContext, dependenc
       // settles before the turn can commit. Accepted direction gets a model step.
       // An admission may replace the settled promise before this continuation
       // runs, so observe the current reservation count after every wake.
-      await awaitSteeringAdmissions(active, attemptedSteps, turnWallClockMs);
-      if (turnWallClockReached(active, attemptedSteps, turnWallClockMs)) {
-        const detail = limitDetail(engine, active, 'turn_wall_clock_limit', attemptedSteps);
-        return dependencies.finalize('limit_reached', limitText(engine, active, detail), detail, { emitText: true });
-      }
+      await awaitSteeringAdmissions(active, attemptedSteps, limits().turnWallClockMs);
+      if (turnWallClockReached(active, attemptedSteps, limits().turnWallClockMs)) return finalizeWallClock();
       if (engine.steering.length > 0) {
-        if (modelStepIndex >= maxModelSteps) {
+        if (modelStepIndex >= limits().maxModelSteps) {
           const detail = limitDetail(engine, active, 'model_step_limit', modelStepIndex);
           return dependencies.finalize('limit_reached', limitText(engine, active, detail), detail, { emitText: true });
         }
@@ -105,14 +105,11 @@ export async function runModelStepLoop(engine, active, initialContext, dependenc
       }
       return dependencies.completeFromStep(result, active);
     }
-    if (turnWallClockReached(active, attemptedSteps, turnWallClockMs)) {
-      const detail = limitDetail(engine, active, 'turn_wall_clock_limit', attemptedSteps);
-      return dependencies.finalize('limit_reached', limitText(engine, active, detail), detail, { emitText: true });
-    }
+    if (turnWallClockReached(active, attemptedSteps, limits().turnWallClockMs)) return finalizeWallClock();
     applyPendingConfiguration(engine, active);
     context = await dependencies.prepareContext(engine.transcript, '', active, result.forceCompact);
     context = appendRecoveryHint(context, result.hint);
   }
-  const detail = limitDetail(engine, active, 'model_step_limit', maxModelSteps);
+  const detail = limitDetail(engine, active, 'model_step_limit', limits().maxModelSteps);
   return dependencies.finalize('limit_reached', limitText(engine, active, detail), detail, { emitText: true });
 }

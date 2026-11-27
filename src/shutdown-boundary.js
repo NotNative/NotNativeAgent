@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from './ids.js';
-import { dispatchSessionHook } from './engine/hooks.js';
+import { dispatchSessionHook, SESSION_END_EVENT } from './engine/hooks.js';
 
 export async function boundedShutdown(engine, operation) {
   let timer;
@@ -38,7 +38,7 @@ export async function performEngineShutdown(engine, command) {
     failures.push(new ContractError('shutdown_state_invalid',
       `runtime reached shutdown cleanup from ${engine.state.state}`));
   }
-  try { await dispatchSessionHook(engine, 'session.end', 'pre'); }
+  try { await dispatchSessionHook(engine, SESSION_END_EVENT, 'pre'); }
   catch (error) { failures.push(error); }
   const cleanup = await Promise.allSettled([
     async () => engine.events.close(), async () => {
