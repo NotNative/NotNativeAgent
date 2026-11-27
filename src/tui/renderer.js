@@ -120,7 +120,12 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
       const summary = summarizeActivity(activityRecords);
       const mode = session.detailedTurns.has(record.turn_id) ? 'details'
         : session.expandedTurns.has(record.turn_id) ? 'summary' : 'collapsed';
-      if (mode === 'details') lines.push(...activityDetailRows(activityRecords, width, wrapIndentedTerminalLine));
+      if (mode === 'details') {
+        const details = activityDetailRows(activityRecords, width, wrapIndentedTerminalLine);
+        const detailStart = lines.length;
+        lines.push(...details.map((row) => row.text));
+        details.forEach((row, index) => lineKinds.set(detailStart + index, `turn_${row.kind}`));
+      }
       else if (mode === 'summary') lines.push(...summaryActivityRows(activityRecords).flatMap((line) => wrapIndentedTerminalLine(line, width)));
       else lines.push(...collapsedFailureRows(activityRecords).flatMap((line) => wrapIndentedTerminalLine(line, width)));
       const receiptStart = lines.length;

@@ -46,6 +46,7 @@ export function decorateContent(line, width, color, index, overlayKind, lineKind
   if (lineKind?.startsWith('user_input:')) return paint(TUI_THEME.inputTranscript, padCells(line, width));
   if (lineKind === 'context_compaction_status') return paint(TUI_THEME.contextStatus, line);
   if (lineKind?.startsWith('turn_receipt:')) return decorateReceiptLine(line, lineKind);
+  if (lineKind?.startsWith('turn_detail:')) return decorateDetailLine(line, lineKind);
   const toolActivity = decorateToolActivityLine(line, lineKind, paint);
   if (toolActivity) return toolActivity;
   if (lineKind?.startsWith('stream_delta:')) return decorateAssistantLine(line, lineKind);
@@ -101,6 +102,16 @@ function paintReceiptBody(rest, style, labeled = false) {
     if (RECEIPT_CONTROL_FIELD.test(field) && style.body === TUI_THEME.mutedDark) return paint(TUI_THEME.mutedStrong, field);
     return paint(style.body, field);
   }).join(separator);
+}
+
+// Detail-view rows carry their own kind, so the excerpt body renders unstyled for
+// readability while the surrounding grammar stays calm.
+function decorateDetailLine(line, lineKind) {
+  const kind = lineKind.slice('turn_detail:'.length);
+  if (kind === 'header') return paint(TUI_THEME.accentSoft, line);
+  if (kind === 'field') return paint(TUI_THEME.muted, line);
+  if (kind === 'call') return decorateToolActivityLine(line, null, paint) ?? line;
+  return line;
 }
 
 function decorateAssistantLine(line, lineKind) {  const semantic = lineKind.slice('stream_delta:'.length);

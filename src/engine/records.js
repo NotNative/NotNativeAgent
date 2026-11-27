@@ -13,6 +13,9 @@ const MAX_TASK_LENGTH = 180;
 const MAX_EXECUTABLE_LENGTH = 128;
 const MAX_ARG_COUNT = 64;
 const MAX_ARG_LENGTH = 256;
+// Why: named non-failure vocabulary — a new lifecycle status must be added here
+// deliberately, not silently classified as a failure by an allow-list omission.
+const NON_FAILURE_TOOL_STATUSES = ['review_pending', 'approved', 'running', 'succeeded', 'duplicate_ignored'];
 
 export function acceptedRecord(requestId, engine, turnId) {
   return { version: '1.0', type: 'accepted', request_id: requestId, accepted: true, session_id: engine.sessionId, turn_id: turnId };
@@ -25,7 +28,7 @@ export function userMessage(turnId, content, extra = {}) {
 export function submittedUserMessage(turnId, command) {
   // Why: retain only display labels; upload bytes and source paths stay outside the conversation journal.
   const attachmentDisplay = command.attachments?.filter(item => typeof item.filename === 'string')
-    .map(item => ({ filename: item.filename, mime: item.mime_type }));
+    .map(item => ({ filename: sanitizedText(item.filename, 256), mime: item.mime_type }));
   return userMessage(turnId, command.content,
     { requestId: command.request_id, ...(attachmentDisplay?.length ? { attachmentDisplay } : {}) });
 }
@@ -112,7 +115,7 @@ export function toolStatus(engine, active, item, status) {
   const definition = item.request ? engine.tools.definition(item.request.toolName, item.request.definitionVersion) : null;
   const args = item.request?.publicArgs ?? item.request?.args ?? item.call?.args;
   const presentedArgs = args && typeof args === 'object' ? safeToolArguments(args) : null;
-  const failed = !['review_pending', 'approved', 'running', 'succeeded', 'duplicate_ignored'].includes(status);
+  const failed = !NON_FAILURE_TOOL_STATUSES.includes(status);
   const completedNonzero = status === 'completed_nonzero';
   const processSignalExit = item.result?.reason_code === 'process_signal_exit';
   const toolName = item.call?.name ?? item.request?.toolName ?? null;
@@ -123,7 +126,7 @@ export function toolStatus(engine, active, item, status) {
     turn_id: active.turnId, tool_request_id: item.request?.id ?? null,
     provider_call_id: item.call?.providerCallId ?? null, tool: toolName, status,
     target: presentedToolTarget(toolName, presentedArgs, item.request?.resolved, agentRoute),
-    review_path, review_workspace: review_path ? engine.config.workspaceRoot : null,
+    review_path, review_workspace: review_path ? engine.config?.workspaceRoot : null,
     arguments: presentedArgs,
     agent_route: agentRoute,
     effect: item.request?.resolved?.readOnly === true ? 'read_only' : definition?.sideEffect ?? null,
@@ -143,16 +146,19 @@ export function toolStatus(engine, active, item, status) {
     // unredacted text, and capped so a large result cannot bloat the event stream.
     // It is display-only: the model's context is built from the journal text
     // pipeline, which does not read this field.
-    display_content: displayExcerpt(item.result?.content),
+    display_content: displayContentExcerpt(item.result?.content),
   };
 }
 
-/** The redacted, capped excerpt a transcript row may show when expanded. */
-function displayExcerpt(value) {
+/** The redacted, capped excerpt a transcript row may show when expanded.
+ *  Shared with transcript replay so restored turns build the same display
+ *  field as live ones. */
+export function displayContentExcerpt(value) {
   if (typeof value !== 'string' || value.length === 0) return null;
-  const redacted = redactText(value).replace(/\s+/gu, ' ').trim();
+  const redacted = redactText(value.length > MAX_DISPLAY_CONTENT + 64 ? value.slice(0, MAX_DISPLAY_CONTENT + 64) : value)
+    .replace(/\s+/gu, ' ').trim();
   if (!redacted) return null;
-  return redacted.length > MAX_DISPLAY_CONTENT ? `${redacted.slice(0, MAX_DISPLAY_CONTENT - 1)}…` : redacted;
+  return redacted.length > MAX_DISPLAY_CONTENT ? `${boundedText(redacted, MAX_DISPLAY_CONTENT - 1)}…` : redacted;
 }
 
 const REVIEWABLE_FILE_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
@@ -188,17 +194,24 @@ export function presentedToolTarget(tool, args, resolved = null, agentRoute = nu
   if (tool === 'process_run') return processInvocation(args);
   if (tool === 'shell_run') return shellInvocation(args);
   if (tool === 'project_verify') {
-    const commands = Array.isArray(resolved?.commands) ? resolved.commands.map((item) => item.display).filter(Boolean) : [];
+    const commands = Array.isArray(resolved?.commands) ? resolved.commands.map((item) => item?.display).filter(Boolean) : [];
     const invocation = sanitizedText(commands.join(' && '), MAX_TARGET_LENGTH);
     return invocation || `${args.scope ?? 'full'} verification`;
   }
   const candidate = ['path', 'file_path', 'file', 'filename', 'target']
     .find((key) => typeof args[key] === 'string' && args[key].length > 0);
   const path = candidate ? args[candidate] : '';
-  const selector = tool === 'fs_search_text' ? args.query : ['fs_list', 'fs_glob'].includes(tool) ? args.pattern : null;
-  if (typeof selector === 'string') return `${path || '.'} :: ${JSON.stringify(selector)}`.slice(0, MAX_TARGET_LENGTH);
+  // Why: an explicit lookup map instead of a nested ternary, and the selector goes
+  // through the same redaction as every other display path — search selectors embed
+  // credential-looking segments (URLs with ?token=, .aws/credentials) routinely.
+  const selector = SELECTOR_KEYS[tool] ? args[SELECTOR_KEYS[tool]] : null;
+  if (typeof selector === 'string') {
+    return `${path || '.'} :: ${JSON.stringify(sanitizedText(selector, MAX_TARGET_LENGTH))}`.slice(0, MAX_TARGET_LENGTH);
+  }
   return path ? `${candidate === 'path' ? '' : `${candidate}=`}${path}`.slice(0, MAX_TARGET_LENGTH) : null;
 }
+
+const SELECTOR_KEYS = { fs_search_text: 'query', fs_list: 'pattern', fs_glob: 'pattern' };
 
 function agentInvocation(args, route) {
   const type = typeof args.type === 'string' ? args.type : 'general';
@@ -228,8 +241,10 @@ function presentedAgentRoute(engine, args) {
 function shellInvocation(args) {
   if (typeof args.script !== 'string' || args.script.length === 0) return null;
   const shell = typeof args.shell === 'string' ? args.shell : 'auto';
-  const script = sanitizedText(args.script);
-  return `${shell}: ${script}`.slice(0, MAX_TARGET_LENGTH);
+  // Why: bounded window — only a display prefix is kept, so the redaction pass need
+  // not scan a several-hundred-KB script in full.
+  const script = sanitizedText(args.script, MAX_TARGET_LENGTH);
+  return boundedText(`${shell}: ${script}`, MAX_TARGET_LENGTH);
 }
 
 function processInvocation(args) {
@@ -247,7 +262,19 @@ function boundedFailureReason(value) {
 }
 
 function sanitizedText(value, maximum = Number.MAX_SAFE_INTEGER) {
-  return redactText(value).replace(/\s+/gu, ' ').trim().slice(0, maximum);
+  // Why: bound before the full redaction scan — a several-MB payload must not pay
+  // the whole-text redaction passes when only a bounded prefix is displayed. The
+  // margin keeps a secret straddling the cut from leaking its shown prefix.
+  const bounded = typeof value === 'string' && Number.isSafeInteger(maximum) && value.length > maximum + 64
+    ? value.slice(0, maximum + 64) : value;
+  return redactText(bounded).replace(/\s+/gu, ' ').trim().slice(0, maximum);
+}
+
+/** Why: truncate on code points — a UTF-16 cut inside an astral character would
+ *  persist a lone surrogate into re-serialized journal records. */
+function boundedText(value, maximum) {
+  if (typeof value !== 'string' || value.length <= maximum) return value;
+  return [...value].slice(0, maximum).join('');
 }
 
 export function toolDecisionState(outcome) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../ids.js';
-import { presentedToolTarget } from '../engine/records.js';
+import { displayContentExcerpt, presentedToolTarget } from '../engine/records.js';
 import { safeToolArguments } from '../tools/presentation.js';
 import { estimateTokenValue } from '../reliability/context-token-measurement.js';
 
@@ -126,6 +126,10 @@ function historicalToolEvent(item, requests) {
     observation_outcome: item.metadata?.observation_outcome ?? null,
     diagnostic_outcome: item.metadata?.diagnosticOutcome ?? null,
     diagnostic_visibility: item.metadata?.diagnosticVisibility ?? null,
+    // Why: restored turns must build the same display contract as live ones — the
+    // journal tool_result content is redacted and capped by the same excerpt
+    // builder the live tool_status event uses.
+    display_content: displayContentExcerpt(item.content),
   };
 }
 

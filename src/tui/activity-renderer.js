@@ -90,19 +90,42 @@ export function summaryActivityRows(records) {
   return rows;
 }
 
+// Why: rows carry a semantic kind so decoration never re-parses rendered text;
+// this detail view is our own grammar, not operator or model prose.
+const DETAIL_KIND = Object.freeze({ header: 'detail:header', call: 'detail:call', field: 'detail:field', output: 'detail:output' });
+/** Bounded excerpt rows shown per call before an explicit truncation marker. */
+const MAX_OUTPUT_ROWS = 24;
+
 export function activityDetailRows(records, width, wrap) {
-  const lines = [wrap('    v Activity detail', width)[0]];
+  const rows = [{ text: wrap(`    v Activity detail`, width)[0], kind: DETAIL_KIND.header }];
   for (const item of toolCalls(records)) {
     const boundary = [item.effect, item.scope].filter(Boolean).join(' | ');
-    lines.push(...wrap(`    ${toolSymbol(item.result?.status, item.result?.observation_outcome, toolHasDiagnostics(item.result))} ${item.tool}${item.target ? ` (${item.target})` : ''}${boundary ? ` | ${boundary}` : ''}`, width));
-    if (item.arguments) lines.push(...wrap(`      Arguments: ${JSON.stringify(item.arguments)}`, width));
-    if (item.review) lines.push(...wrap(`      Review: ${item.review.outcome ?? '--'} | ${item.review.reason_code ?? '--'}`, width));
-    if (item.result) lines.push(...wrap(`      Result: ${resultDetail(item.result)}`, width));
+    rows.push(...wrap(`    ${toolSymbol(item.result?.status, item.result?.observation_outcome, toolHasDiagnostics(item.result))} ${item.tool}${item.target ? ` (${item.target})` : ''}${boundary ? ` | ${boundary}` : ''}`, width)
+      .map((text) => ({ text, kind: DETAIL_KIND.call })));
+    if (item.arguments) rows.push(...wrap(`      Arguments: ${JSON.stringify(item.arguments)}`, width)
+      .map((text) => ({ text, kind: DETAIL_KIND.field })));
+    if (item.review) rows.push(...wrap(`      Review: ${item.review.outcome ?? '--'} | ${item.review.reason_code ?? '--'}`, width)
+      .map((text) => ({ text, kind: DETAIL_KIND.field })));
+    if (item.result) {
+      rows.push(...wrap(`      Result: ${resultDetail(item.result)}`, width)
+        .map((text) => ({ text, kind: DETAIL_KIND.field })));
+      rows.push(...outputRows(item.result.display_content, width, wrap));
+    }
   }
   for (const record of records.filter((item) => item.type === 'subagent_progress')) {
-    lines.push(...wrap(`      ${record.agent_type ?? 'sub-agent'} ${record.phase} | ${record.text ?? ''}`, width));
+    rows.push(...wrap(`      ${record.agent_type ?? 'sub-agent'} ${record.phase} | ${record.text ?? ''}`, width)
+      .map((text) => ({ text, kind: DETAIL_KIND.field })));
   }
-  return lines;
+  return rows;
+}
+
+function outputRows(content, width, wrap) {
+  if (typeof content !== 'string' || content.trim() === '') return [];
+  const lines = wrap(`      Output: ${content}`, width);
+  if (lines.length <= MAX_OUTPUT_ROWS) return lines.map((text) => ({ text, kind: DETAIL_KIND.output }));
+  const shown = lines.slice(0, MAX_OUTPUT_ROWS);
+  shown.push(`      ... output excerpt truncated (${lines.length - MAX_OUTPUT_ROWS} more ${lines.length - MAX_OUTPUT_ROWS === 1 ? 'line' : 'lines'})`);
+  return shown.map((text) => ({ text, kind: DETAIL_KIND.output }));
 }
 
 function summaryGroupRow(group) {
