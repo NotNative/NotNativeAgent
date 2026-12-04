@@ -266,8 +266,10 @@ export class ToolLoop {
       'permission.terminal', 'permission', 'terminal',
       { ...active, toolRequestId: item.request.id }, {}, item.decision.outcome,
     );
-    await this.events.dispatch(terminal);
+    // Invariant: journal-first — observers never witness a record the journal
+    // does not already hold, matching engine #publish ordering.
     await this.persist('lifecycle_event', terminal);
+    await this.events.dispatch(terminal);
   }
 
   async #execute(item, active) {
@@ -356,8 +358,10 @@ export class ToolLoop {
 
   async #commit(item, active) {
     if (item.duplicate) return;
-    this.results.record(item.call, item.result);
+    // Invariant: journal-first — the ToolResultCache must never run ahead of the
+    // journal, or a crash splits "same call" behavior across the crash boundary.
     await this.persist('tool_result', toolResultRecord(item, active.turnId, active.stepId));
+    this.results.record(item.call, item.result);
     if (item.result.ledger_started) {
       try {
         await this.governor.settle(item.result);

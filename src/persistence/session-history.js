@@ -178,8 +178,18 @@ function pendingSteeringForReplay(control, options, steering, activeTurns, hidde
       .map(({ id, turnId }) => ({ id, turnId, reason: 'outside_recovery_window' }));
     return { pending, orphaned };
   }
-  if (options.controlComplete === false) return { pending: [], orphaned: [] };
-  // Invariant: a revert point can precede the bounded transcript tail.
+  // Security: an incomplete control scan cannot prove steering eligibility, but a
+  // committed steering_accepted still needs a durable successor. Everything the
+  // partial scan leaves pending — its accepted record with no successor yet seen —
+  // is durably abandoned instead of vanishing; an item already successored in the
+  // scanned prefix keeps that successor and needs nothing.
+  if (options.controlComplete === false) {
+    return {
+      pending: [],
+      orphaned: replaySteeringControl(control, hiddenTurnIds(control))
+        .map(({ id, turnId }) => ({ id, turnId, reason: 'control_scan_incomplete' })),
+    };
+  }
   return { pending: replaySteeringControl(control, hiddenTurnIds(control)), orphaned: [] };
 }
 

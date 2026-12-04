@@ -267,6 +267,13 @@ test('complete control replay preserves steering beyond the tail and excludes te
   assert.deepEqual(restoreSessionRecords(tail, {
     controlRecords: [accepted, terminal, late], controlComplete: false,
   }).steering, []);
+  // Security: an incomplete control scan proves nothing, but committed steering
+  // still gets a durable disposition — the orphan path, never the void.
+  const incomplete = restoreSessionRecords(tail, {
+    controlRecords: [accepted, terminal, late], controlComplete: false,
+  });
+  assert.deepEqual(incomplete.orphanedSteering,
+    [{ id: 'pending', turnId: 'open-turn', reason: 'control_scan_incomplete' }]);
   assert.deepEqual(restoreSessionRecords(tail, { controlRecords: [accepted, terminal, late,
     record('turn_outcome', { turn_id: 'open-turn', outcome: 'completed' }),
   ] }).steering, []);

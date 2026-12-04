@@ -18,10 +18,12 @@ export async function continueAfterExactToolBoundary(engine, active, items, prog
     await recordRecovery(boundary);
   } catch (error) {
     // Invariant: an unpersisted recovery decision must not leave an in-memory block
-    // behind — roll the block back so state and journal never disagree.
+    // behind — roll the block back so state and journal never disagree. The map
+    // stores the revision number itself, not an object carrying it.
     for (const fingerprint of requestFingerprints) {
-      const entry = active.blockedToolRequests.get(fingerprint);
-      if (entry?.blockedAt === revision) active.blockedToolRequests.delete(fingerprint);
+      if (active.blockedToolRequests.get(fingerprint) === revision) {
+        active.blockedToolRequests.delete(fingerprint);
+      }
     }
     throw error;
   }
