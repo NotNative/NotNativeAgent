@@ -49,101 +49,97 @@ export function renderMarkdownRowsIncremental(cache, value, width, firstPrefix =
   // Why: unlike the full renderer, trailing newlines are kept — they are the
   // line-boundary signal that lets complete-line rows be cached monotonically.
   const source = asciiPresentation(sanitizeTerminal(value)).replaceAll('\r\n', '\n').replaceAll('\r', '\n').replace(/^\n+/u, '');
-  const cut = source.lastIndexOf('\n') + 1;
-  const completeSource = source.slice(0, cut);
-  // Why: trailing blank lines stay transient until real content follows them —
-  // inside a fence the full renderer would trim them, so caching them would
-  // diverge from a later re-render.
-  const boundaryRun = /\n+$/u.exec(completeSource);
-  const cacheSource = boundaryRun && boundaryRun[0].length > 1
-    ? completeSource.slice(0, completeSource.length - boundaryRun[0].length + 1)
-    : completeSource;
+  const completeSource = source.slice(0, source.lastIndexOf('\n') + 1);
+  const cacheSource = retainedBoundary(completeSource);
   const valid = cache && cache.width === width && completeSource.startsWith(cache.completeSource)
     && (cache.completeSource.length === 0 || cache.completeSource.endsWith('\n'));
   if (!valid) {
     cache = { width, completeSource: '', rows: Object.freeze([]), fenced: false };
   }
+  const state = { fenced: cache.fenced, width, firstPrefix, continuationPrefix };
   const rows = [...cache.rows];
-  let fenced = cache.fenced;
   // Why: the durable suffix stops at the retained cache boundary, not at the end
   // of the completed source — trailing blank lines the boundary run trimmed must
   // not become durable, or the next frame re-renders them and doubles them.
   const suffix = cacheSource.slice(cache.completeSource.length);
-  // The message's first row alone carries the decorative first prefix (only
-  // while no durable row exists yet); every appended row uses the continuation
-  // prefix, exactly as a full re-render would.
-  if (suffix.length > 0) {
-    const lines = suffix.split('\n');
-    lines.pop();
-    for (const raw of lines) {
-      const fence = FENCE_LINE.exec(raw);
-      if (fence) {
-        fenced = !fenced;
-        if (fenced && fence[1].trim()) {
-          const prefix = rows.length === 0 ? firstPrefix : continuationPrefix;
-          rows.push(...typedRows(wrapTerminalLine(`[${fence[1].trim()}]`, width, prefix), 'code'));
-        }
-        continue;
-      }
-      const normalized = fenced ? `  ${raw.replaceAll('\t', '  ')}` : markdownLine(raw);
-      const prefix = rows.length === 0 ? firstPrefix : continuationPrefix;
-      if (!fenced && normalized.trim().length === 0 && prefix.trim().length > 0) continue;
-      const kind = fenced ? 'code' : markdownKind(raw);
-      rows.push(...typedRows(wrapTerminalLine(normalized, width, prefix, hangingPrefix(continuationPrefix, normalized)), kind));
-    }
-  }
+  for (const raw of completeLines(suffix)) pushMarkdownLine(rows, raw, state, true);
   const durable = Object.freeze(rows.slice());
+  const output = [...rows];
+  appendBoundaryBlanks(output, completeSource.slice(cache.completeSource.length + suffix.length), state);
+  appendTransientTail(output, source.slice(cacheSource.length), state, durable.length);
+  return {
+    rows: output,
+    cache: { width, completeSource: cacheSource, rows: durable, fenced: state.fenced },
+  };
+}
+
+function retainedBoundary(completeSource) {
+  // Why: trailing blank lines stay transient until real content follows them —
+  // inside a fence the full renderer would trim them, so caching them would
+  // diverge from a later re-render. Exactly one trailing newline is retained.
+  const run = /\n+$/u.exec(completeSource);
+  return run && run[0].length > 1
+    ? completeSource.slice(0, completeSource.length - run[0].length + 1)
+    : completeSource;
+}
+
+function completeLines(suffix) {
+  if (suffix.length === 0) return [];
+  const lines = suffix.split('\n');
+  lines.pop();
+  return lines;
+}
+
+// The message's first row alone carries the decorative first prefix (only while
+// no row exists yet); every later row uses the continuation prefix, exactly as
+// a full re-render would. A blank line is kept only under an indentation-only
+// prefix or as a frame-only row; a decorative prefix must never render alone.
+function pushMarkdownLine(target, raw, state, isTail) {
+  const fence = FENCE_LINE.exec(raw);
+  if (fence) {
+    state.fenced = !state.fenced;
+    if (state.fenced && fence[1].trim()) {
+      target.push(...typedRows(wrapTerminalLine(`[${fence[1].trim()}]`, state.width, rowPrefix(target, state)), 'code'));
+    }
+    return;
+  }
+  const normalized = state.fenced ? `  ${raw.replaceAll('\t', '  ')}` : markdownLine(raw);
+  const prefix = rowPrefix(target, state);
+  if (!state.fenced && normalized.trim().length === 0 && (prefix.trim().length > 0 || !isTail)) return;
+  const kind = state.fenced ? 'code' : markdownKind(raw);
+  target.push(...typedRows(wrapTerminalLine(normalized, state.width, prefix, hangingPrefix(state.continuationPrefix, normalized)), kind));
+}
+
+function rowPrefix(target, state) {
+  return target.length === 0 ? state.firstPrefix : state.continuationPrefix;
+}
+
+function appendBoundaryBlanks(output, boundaryBlanks, state) {
+  // The blank lines between the durable boundary and the cache boundary render
+  // into this frame only: they are empty by construction, so they are subject
+  // only to the same decorative-prefix rule as any other blank line.
+  if (boundaryBlanks.length === 0) return;
+  const prefix = rowPrefix(output, state);
+  if (!state.fenced && prefix.trim().length > 0) return;
+  const blank = state.fenced ? '  ' : markdownLine('');
+  // One row per trimmed blank line: the boundary run kept exactly one of the
+  // trailing newlines in the cache, so the rest are distinct lines.
+  for (let index = 0; index < boundaryBlanks.length; index += 1) {
+    output.push(...typedRows(wrapTerminalLine(blank, state.width, prefix), state.fenced ? 'code' : 'blank'));
+  }
+}
+
+function appendTransientTail(output, transient, state, durableCount) {
   // Everything past the durable boundary — trailing blank lines plus the still
   // streaming tail line — renders into the frame's output only, never into the
   // cache. A partial line that begins a possible fence marker is withheld
   // until the newline arrives: two backticks could still become three.
-  const output = [...rows];
-  // The blank lines between the durable boundary and the cache boundary render
-  // into this frame only: they are empty by construction, so the decoration
-  // rules of the transient renderer below never apply to them.
-  const boundaryBlanks = completeSource.slice(cache.completeSource.length + suffix.length);
-  if (boundaryBlanks.length > 0) {
-    const prefix = rows.length === 0 ? firstPrefix : continuationPrefix;
-    const blank = fenced ? '  ' : markdownLine('');
-    if (!(fenced ? false : prefix.trim().length > 0)) {
-      // One row per trimmed blank line: the boundary run kept exactly one of
-      // the trailing newlines in the cache, so the rest are distinct lines.
-      // One row per trimmed blank line: the boundary run kept exactly one of
-      // the trailing newlines in the cache, so the rest are distinct lines.
-      for (let index = 0; index < boundaryBlanks.length; index += 1) {
-        output.push(...typedRows(wrapTerminalLine(blank, width, prefix), fenced ? 'code' : 'blank'));
-      }
-    }
-  }
-  const transient = source.slice(cacheSource.length);
-  const transientCut = transient.lastIndexOf('\n') + 1;
-  const transientLines = transient.slice(0, transientCut);
-  const tail = transient.slice(transientCut);
-  const renderTransientLine = (raw, isTail) => {
-    const fence = FENCE_LINE.exec(raw);
-    if (fence) {
-      if (fence[1].trim()) {
-        const prefix = durable.length === 0 ? firstPrefix : continuationPrefix;
-        output.push(...typedRows(wrapTerminalLine(`[${fence[1].trim()}]`, width, prefix), 'code'));
-      }
-      return;
-    }
-    const normalized = fenced ? `  ${raw.replaceAll('\t', '  ')}` : markdownLine(raw);
-    const prefix = durable.length === 0 ? firstPrefix : continuationPrefix;
-    if (!fenced && normalized.trim().length === 0 && prefix.trim().length > 0) return;
-    if (!isTail && !fenced && normalized.trim().length === 0) return;
-    if (!fenced && isTail && normalized.trim().length === 0 && prefix.trim().length > 0) return;
-    const kind = fenced ? 'code' : markdownKind(raw);
-    output.push(...typedRows(wrapTerminalLine(normalized, width, prefix, hangingPrefix(continuationPrefix, normalized)), kind));
-  };
-  for (const raw of transientCut > 0 ? transientLines.slice(0, -1).split('\n') : []) {
-    renderTransientLine(raw, false);
-  }
-  if (tail.length > 0 && !/^\s*`/u.test(tail)) renderTransientLine(tail, true);
-  return {
-    rows: output,
-    cache: { width, completeSource: cacheSource, rows: durable, fenced },
-  };
+  const cut = transient.lastIndexOf('\n') + 1;
+  const settled = transient.slice(0, cut);
+  const tail = transient.slice(cut);
+  const prefixState = { ...state, firstPrefix: durableCount === 0 ? state.firstPrefix : state.continuationPrefix };
+  for (const raw of cut > 0 ? settled.slice(0, -1).split('\n') : []) pushMarkdownLine(output, raw, prefixState, false);
+  if (tail.length > 0 && !/^\s*`/u.test(tail)) pushMarkdownLine(output, tail, prefixState, true);
 }
 
 function markdownKind(raw) {

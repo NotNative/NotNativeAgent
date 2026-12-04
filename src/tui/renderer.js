@@ -117,30 +117,8 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
     if (record.type === 'tool_status' && toolIdentity
       && latestToolStatuses.get(toolIdentity) !== recordIndex) continue;
     if (record.type === 'turn_result') {
-      const activityRecords = activity.get(record.turn_id) ?? [];
-      const summary = summarizeActivity(activityRecords);
-      const mode = session.detailedTurns.has(record.turn_id) ? 'details'
-        : session.expandedTurns.has(record.turn_id) ? 'summary' : 'collapsed';
-      if (mode === 'details') {
-        const details = activityDetailRows(activityRecords, width, wrapIndentedTerminalLine);
-        const detailStart = lines.length;
-        lines.push(...details.map((row) => row.text));
-        details.forEach((row, index) => {
-          lineKinds.set(detailStart + index, `turn_${row.kind}`);
-          lineMarkers.set(detailStart + index, index === 0 ? row.marker ?? null : null);
-        });
-      }
-      else if (mode === 'summary') pushStructuredRows(lines, lineKinds, lineMarkers, summaryActivityRows(activityRecords, width));
-      else pushStructuredRows(lines, lineKinds, lineMarkers, collapsedFailureRows(activityRecords, width));      const receiptStart = lines.length;
-      const receipt = turnReceipt(record, summary, mode, width, capabilities);
-      const outcomeKind = receiptOutcomeKind(record.outcome);
-      lines.push(...receipt, '');
-      for (let index = receiptStart; index < receiptStart + receipt.length; index += 1) {
-        if (mode !== 'details') targets.set(index, { type: 'activity', turnId: record.turn_id });
-        // Identity, not text: wrapped continuation rows carry the same kind so
-        // decoration treats a receipt as one object instead of regex-guessing.
-        lineKinds.set(index, `turn_receipt:${outcomeKind}:${index === receiptStart ? 'first' : 'body'}`);
-      }
+      pushTurnResult(lines, lineKinds, lineMarkers, targets, record,
+        activity.get(record.turn_id) ?? [], session, width, capabilities);
       lastVisibleKind = 'turn_result';
       continue;
     }
@@ -158,6 +136,35 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
     if (['user_input', 'stream_delta'].includes(record.type)) lastMessageKind = record.type;
   }
   return lines;
+}
+
+// Why: the turn_result branch renders an activity surface plus a receipt whose
+// rows and kinds must stay coupled; extracting it keeps the record loop readable.
+function pushTurnResult(lines, lineKinds, lineMarkers, targets, record, activityRecords, session, width, capabilities) {
+  const summary = summarizeActivity(activityRecords);
+  const mode = session.detailedTurns.has(record.turn_id) ? 'details'
+    : session.expandedTurns.has(record.turn_id) ? 'summary' : 'collapsed';
+  if (mode === 'details') {
+    const details = activityDetailRows(activityRecords, width, wrapIndentedTerminalLine);
+    const detailStart = lines.length;
+    lines.push(...details.map((row) => row.text));
+    details.forEach((row, index) => {
+      lineKinds.set(detailStart + index, `turn_${row.kind}`);
+      lineMarkers.set(detailStart + index, index === 0 ? row.marker ?? null : null);
+    });
+  }
+  else if (mode === 'summary') pushStructuredRows(lines, lineKinds, lineMarkers, summaryActivityRows(activityRecords, width));
+  else pushStructuredRows(lines, lineKinds, lineMarkers, collapsedFailureRows(activityRecords, width));
+  const receiptStart = lines.length;
+  const receipt = turnReceipt(record, summary, mode, width, capabilities);
+  const outcomeKind = receiptOutcomeKind(record.outcome);
+  lines.push(...receipt, '');
+  for (let index = receiptStart; index < receiptStart + receipt.length; index += 1) {
+    if (mode !== 'details') targets.set(index, { type: 'activity', turnId: record.turn_id });
+    // Identity, not text: wrapped continuation rows carry the same kind so
+    // decoration treats a receipt as one object instead of regex-guessing.
+    lineKinds.set(index, `turn_receipt:${outcomeKind}:${index === receiptStart ? 'first' : 'body'}`);
+  }
 }
 
 // Why: activity rows are structured rows; pushing them centralizes kind and
