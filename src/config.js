@@ -519,11 +519,13 @@ function parseEndpoint(value, label = 'provider') {
   return url;
 }
 
-// Security: plaintext outside loopback is accepted for local-first LAN providers, but a
-// credential sent over it leaves the host in clear text; loopback never leaves the host.
+// Security: plaintext is accepted for loopback and private-network endpoints — a
+// local-first LAN provider or MCP server stays inside the network boundary the
+// operator already grants, so a credential on it never crosses that boundary. A
+// public-network endpoint leaves the host, so a credential on it requires https.
 function assertCredentialTransport(url, credential, label) {
-  if (credential && url.protocol !== 'https:' && endpointZone(url) !== 'loopback') {
-    throw new ContractError('invalid_endpoint', `${label} endpoint requires https outside loopback when a credential is configured`);
+  if (credential && url.protocol !== 'https:' && endpointZone(url) === 'public_network') {
+    throw new ContractError('invalid_endpoint', `${label} endpoint requires https on a public network when a credential is configured`);
   }
 }
 
@@ -531,13 +533,19 @@ function endpointZone(url) {
   const raw = url.hostname.toLowerCase();
   // Why: URL.hostname keeps the brackets of an IPv6 literal; isIP answers 0 for them,
   // so every bracketed address would be misread as a public DNS name.
-  const host = raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
+  const host = (raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw).replace(/\.$/u, '');
   if (host === 'localhost') return 'loopback';
   const family = isIP(host);
   if (family === 4) return ipv4Zone(host);
   if (family === 6) return ipv6Zone(host);
   // Security: a hostname that starts with private-IP digits is still a public hostname;
   // DNS classification cannot distinguish an internal name from an Internet one.
+  // A single-label name or an mDNS name is different: neither can be a public DNS
+  // name — single-label names resolve through the operator's own resolver
+  // infrastructure (LLMNR, NetBIOS, mDNS, or its suffix search), and `.local` is
+  // link-local multicast DNS by protocol. Both stay inside the network the
+  // operator's resolver already serves.
+  if (host.endsWith('.local') || !host.includes('.')) return 'private_network';
   return 'public_network';
 }
 

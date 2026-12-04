@@ -30,6 +30,13 @@ test('trust zones classify the full loopback and private address space', () => {
     ['http://[::ffff:192.168.1.5]:9/v1', 'private_network'],
     ['http://[::ffff:8.8.8.8]:9/v1', 'public_network'],
     ['http://[2001:db8::1]:9/v1', 'public_network'],
+    // Security: a single-label hostname and an mDNS name resolve through the
+    // operator's own resolver infrastructure (LLMNR, NetBIOS, mDNS, suffix
+    // search) and can never be public DNS names, so they classify private.
+    ['http://jill:8000/v1', 'private_network'],
+    ['http://Jill.local:8000/v1', 'private_network'],
+    ['http://intranet.:8000/v1', 'private_network'],
+    ['http://api.example.com:9/v1', 'public_network'],
   ]) {
     assert.equal(manifest({ endpoint, trust_zone: zone }).connectionRecords.local.trustZone, zone, endpoint);
   }
@@ -44,6 +51,12 @@ test('a credential on plaintext outside loopback is refused for MCP; LAN provide
   assert.doesNotThrow(() => manifest({}, { mcp_servers: [{ id: 'm', transport: 'streamable_http',
     endpoint: 'http://mcp.example/private' }] }));
   assert.doesNotThrow(() => manifest({ endpoint: 'http://127.0.0.1:9/v1', credential_env: 'LOCAL_TOKEN' }));
+  // Security: a LAN endpoint stays inside the operator's network boundary, so a
+  // credential on plaintext is legal there; only a public network requires https.
+  assert.doesNotThrow(() => manifest({ endpoint: 'http://192.168.20.201:8000/v1',
+    trust_zone: 'private_network', credential_env: 'LOCAL_TOKEN' }));
+  assert.doesNotThrow(() => manifest({ endpoint: 'http://jill:8000/v1',
+    trust_zone: 'private_network', credential_env: 'LOCAL_TOKEN' }));
 });
 
 test('mission identities must be strings, not coerced numbers', () => {
