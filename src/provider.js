@@ -339,7 +339,10 @@ function decodeChunk(value, responseFormat = null) {
   const items = [];
   for (const choice of value.choices.slice(0, 16)) {
     const delta = choice.delta ?? {};
-    if (delta.role !== undefined && delta.role !== 'assistant') {
+    // Invariant: JSON null means "role unspecified" in the streaming contract, same as omission.
+    // SGLang reasoning parsers emit role: null at the thinking/answer boundary; rejecting it
+    // would abort every reasoning turn at exactly that point.
+    if (delta.role !== undefined && delta.role !== null && delta.role !== 'assistant') {
       throw new ContractError('provider_role_invalid', 'provider emitted a non-assistant response role');
     }
     const reasoningField = typeof delta.reasoning === 'string' && delta.reasoning.length > 0

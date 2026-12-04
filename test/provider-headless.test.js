@@ -144,6 +144,43 @@ test('OpenAI-compatible requests replay same-model reasoning_content without exp
   assert.equal(body.messages[0].content, null);
 });
 
+test('SGLang reasoning boundary chunks with role: null stream through instead of aborting the turn', async () => {
+  // Reproduces the qwen4/SGLang thinking-to-answer transition: the parser emits
+  // role: null exactly once between reasoning_content and answer content.
+  const stream = [
+    'data: {"choices":[{"delta":{"role":"assistant","reasoning_content":"thinking","content":null},"finish_reason":null}]}',
+    'data: {"choices":[{"delta":{"role":null,"content":"8"},"finish_reason":null}]}',
+    'data: {"choices":[{"delta":{"content":" done"},"finish_reason":"stop"}]}',
+    'data: [DONE]',
+  ].join('\n\n') + '\n\n';
+  const provider = new OpenAICompatibleProvider({
+    endpoint: 'http://127.0.0.1:1/v1', credentialEnv: null, model: 'qwen4', capabilities: {},
+  }, {}, { fetch: async () => new Response(stream, {
+    status: 200, headers: { 'content-type': 'text/event-stream' },
+  }) });
+  const items = [];
+  for await (const item of provider.stream({ model: 'qwen4', messages: [] }, new AbortController().signal)) {
+    items.push(item);
+  }
+  assert.deepEqual(items.filter((item) => item.type === 'reasoning').map((item) => item.text), ['thinking']);
+  assert.equal(items.filter((item) => item.type === 'text').map((item) => item.text).join(''), '8 done');
+  assert.equal(items.filter((item) => item.type === 'terminal').length, 1);
+});
+
+test('a genuinely non-assistant role still fails the streaming contract', async () => {
+  const stream = 'data: {"choices":[{"delta":{"role":"user","content":"nope"},"finish_reason":null}]}\n\ndata: [DONE]\n\n';
+  const provider = new OpenAICompatibleProvider({
+    endpoint: 'http://127.0.0.1:1/v1', credentialEnv: null, model: 'fixture', capabilities: {},
+  }, {}, { fetch: async () => new Response(stream, {
+    status: 200, headers: { 'content-type': 'text/event-stream' },
+  }) });
+  await assert.rejects(async () => {
+    for await (const _item of provider.stream({ model: 'fixture', messages: [] }, new AbortController().signal)) {
+      /* consume */
+    }
+  }, { code: 'provider_role_invalid' });
+});
+
 test('derived and undeclared transport allowances admit verbose vLLM per-token SSE framing', async () => {
   const events = Array.from({ length: 12_000 }, (_, index) => `data: ${JSON.stringify({
     id: `chatcmpl-${String(index).padStart(12, '0')}`,
