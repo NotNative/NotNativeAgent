@@ -5,7 +5,7 @@ import { commandPickerLines } from './command-picker.js';
 import { PRODUCT_NAME, VERSION } from '../product.js';
 import { activityDetailRows, collapsedFailureRows, subagentProgressRows, summaryActivityRows, toolStatusOutcome, toolSymbol, toolTargetSuffix } from './activity-renderer.js';
 import { liveActivityLine } from './live-activity.js';
-import { displayWidth, renderMarkdownRows, truncateTerminal, wrapIndentedTerminalLine, wrapTerminalLine } from './terminal-markdown.js';
+import { displayWidth, renderMarkdownRowsIncremental, truncateTerminal, wrapIndentedTerminalLine, wrapTerminalLine } from './terminal-markdown.js';
 import { sessionStatusLine } from './status-line.js';
 import { decorateSelection, plainTerminalLine } from './selection.js';
 import { contextCompactionText } from './context-renderer.js';
@@ -144,7 +144,7 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
       lastVisibleKind = 'turn_result';
       continue;
     }
-    const rendered = recordRows(record, width); if (rendered.length === 0) continue;
+    const rendered = recordRows(record, width, session); if (rendered.length === 0) continue;
     applyConversationSpacing(lines, record.type, lastMessageKind, lastVisibleKind);
     const start = lines.length;
     lines.push(...rendered.map((row) => row.text));
@@ -337,13 +337,31 @@ function bindingHelpLines(bindings) {
     `VIEW  ${labels(['toggle_activity', 'scroll_page_up', 'scroll_page_down', 'scroll_bottom', 'cycle_review'])}`,
   ];
 }
-function recordRows(record, width) {
+function recordRows(record, width, session) {
   if (record.type === 'user_input' || record.type === 'stream_delta') {
-    const prefix = record.type === 'user_input' ? '> ' : '* ';
-    return renderMarkdownRows(record.text, width, prefix, '  ')
-      .map((row) => ({ text: row.text, kind: row.kind ? `${record.type}:${row.kind}` : record.type }));
+    // Why: streaming deltas coalesce into a fresh record object per frame, so a
+    // static per-record map would miss; the stream cache rides on the turn and
+    // validates by text-prefix + width, rendering only the trailing line.
+    // Invariant: a record without a turn id never matches the stream cache, even
+    // when both are undefined; equality with undefined is not a hit.
+    const cached = record.type === 'stream_delta'
+      ? session.streamMarkdownCache && record.turn_id !== undefined
+        && session.streamMarkdownCache.turnId === record.turn_id ? session.streamMarkdownCache.cache : undefined
+      : (session.markdownCache ??= new WeakMap()).get(record);
+    const rendered = renderMarkdownRowsIncremental(cached, record.text, width,
+      record.type === 'user_input' ? '> ' : '* ', '  ');
+    if (record.type === 'stream_delta') session.streamMarkdownCache = { turnId: record.turn_id, cache: rendered.cache };
+    else session.markdownCache.set(record, rendered.cache);
+    return rendered.rows.map((row) => ({ text: row.text, kind: row.kind ? `${record.type}:${row.kind}` : record.type }));
   }
-  return recordRows_(record, width);
+  // Why: settled records render identically until the width changes; a WeakMap
+  // keeps the cache bounded without eviction bookkeeping.
+  session.rowCache ??= new WeakMap();
+  const cached = session.rowCache.get(record);
+  if (cached && cached.width === width) return cached.rows;
+  const rows = recordRows_(record, width);
+  session.rowCache.set(record, { width, rows: Object.freeze(rows) });
+  return rows;
 }
 
 // Why: builders return fully kinded rows ({text, kind, marker, tone}) so the
@@ -450,7 +468,11 @@ function padCells(value, width) {
 }
 
 function wrap(value, width) {
-  return String(value).split(/\r?\n/u).flatMap((line) => wrapIndentedTerminalLine(line, width)).slice(0, 64);
+  const lines = String(value).split(/\r?\n/u).flatMap((line) => wrapIndentedTerminalLine(line, width));
+  // Why: bounded rows with an explicit marker, never silent loss — the count
+  // tells the operator how much of the record the frame is withholding.
+  if (lines.length <= 64) return lines;
+  return [...lines.slice(0, 63), `... truncated (${lines.length - 63} more lines)`];
 }
 
 function crop(value, width) {
