@@ -1511,7 +1511,7 @@ test('provider and model overlays expose keyboard-selectable route choices', () 
   projection.openOverlay(models);
   const modelFrame = new TuiRenderer().frame(projection, { width: 100, height: 24, color: false });
   assert.match(modelFrame, /Choose the model that answers normal messages/u);
-  assert.match(modelFrame, /› a  \[One · active/u);
+  assert.match(modelFrame, /› a  \[active/u);
   assert.doesNotMatch(modelFrame, /Use with/u);
   const coloredModelFrame = new TuiRenderer().frame(projection, { width: 100, height: 24, color: true });
   assert.match(coloredModelFrame, /\u001b\[1;38;5;213;48;5;236m›/u);

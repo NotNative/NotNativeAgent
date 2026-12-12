@@ -3,7 +3,9 @@ import { ModelRouter } from '../provider/router.js';
 import { boundedProviderCapabilities } from '../provider/capabilities.js';
 import { ContractError } from '../ids.js';
 
-const DEFAULT_CAPABILITY_DEADLINE_MS = 3_000;
+// Why: enumeration over LAN gateways and VPN-visible hosts answers slower than inference;
+// three seconds mislabeled reachable servers as unavailable.
+const DEFAULT_CAPABILITY_DEADLINE_MS = 8_000;
 const MAX_MODEL_ID_LENGTH = 256;
 const MAX_DISCOVERED_MODELS = 4096;
 const MAX_CONNECTIONS = 16;

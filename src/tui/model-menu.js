@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Why: /model is the single place a role's model is chosen. Selection saves and rebuilds the
-// same menu with an updated active badge, so several roles can be set in one visit.
+// Why: /model is the single place a role's model is chosen; the sweep runs once per entry
+// and its results stream into the open menu.
 import { ContractError } from '../ids.js';
 import { modelOverlay } from './model-overlay.js';
 
@@ -9,37 +9,61 @@ const ROLES = Object.freeze(['primary', 'subagent', 'reviewer', 'vision']);
 export async function openModelMenu(workspace, options = {}) {
   const projected = workspace.projection.active();
   if (!projected) throw new ContractError('provider_session_missing', 'no active conversation is available');
-  const sweep = await sweepModels(workspace);
-  workspace.projection.openOverlay(modelOverlay({ config: workspace.activeConfig() }, {
-    ...sweep,
+  const base = {
     role: options.role ?? 'primary',
     selectedId: options.selectedId,
     status: options.status,
     isMain: projected?.role === 'primary',
     canManage: projected?.role === 'primary',
     inheritRoute: projected?.role === 'primary' ? null : workspace.config?.routes?.primary ?? null,
+  };
+  // Why: one sweep per menu entry. The configured rows render immediately and the probe
+  // results stream into the open menu; tab switches and saves reuse the stored sweep
+  // instead of re-querying on every navigation. An explicit retry re-runs the sweep.
+  const probing = !options.rows && !options.discoveryError && typeof workspace.modelSweep === 'function';
+  workspace.projection.openOverlay(modelOverlay({ config: workspace.activeConfig() }, {
+    ...base, rows: options.rows ?? [], models: options.models ?? [], discoveryError: options.discoveryError ?? null,
+    status: probing ? 'Probing connections · results appear as each connection answers.' : options.status,
   }));
+  workspace.onChange?.();
+  if (!probing) return;
+  const rows = [];
+  const reopen = (patch) => {
+    const overlay = workspace.projection.overlay;
+    if (overlay?.kind === 'model' && overlay.role === base.role) {
+      workspace.projection.openOverlay(modelOverlay({ config: workspace.activeConfig() }, {
+        ...base, rows: [...rows], discoveryError: overlay.discoveryError, status: null, ...patch,
+      }));
+      workspace.onChange?.();
+    }
+  };
+  try {
+    const finalRows = await workspace.modelSweep({ onRow: (row) => { rows.push(row); reopen({ selectedId: workspace.projection.overlay?.items?.[workspace.projection.overlay.selected]?.id }); } });
+    if (finalRows.length === 0) reopen({ models: await workspace.availableModels() });
+    else if (rows.length !== finalRows.length) reopen({ rows: finalRows });
+  } catch (error) {
+    reopen({ discoveryError: error.code ?? error.message ?? 'provider unavailable' });
+  }
 }
 
-async function sweepModels(workspace) {
-  try {
-    // Compatibility: a workspace without the sweep keeps the single-provider discovery path.
-    const rows = typeof workspace.modelSweep === 'function' ? await workspace.modelSweep() : [];
-    if (rows.length > 0) return { rows, models: [], discoveryError: null };
-    return { rows: [], models: await workspace.availableModels(), discoveryError: null };
-  } catch (error) {
-    return { rows: [], models: [], discoveryError: error.code ?? error.message ?? 'provider unavailable' };
-  }
+// Why: navigation and saves rebuild from the sweep already stored on the open menu, so the
+// only network query happens once, when the operator enters /model.
+function storedOptions(overlay, patch = {}) {
+  return {
+    role: overlay.role, rows: overlay.sweep ?? [], models: overlay.models ?? [],
+    discoveryError: overlay.discoveryError ?? null,
+    isMain: overlay.isMain, canManage: overlay.canManage, inheritRoute: overlay.inheritRoute,
+    ...patch,
+  };
 }
 
 export async function handleModelMenuAction(action, workspace) {
   const overlay = workspace.projection.overlay;
   if (overlay?.kind !== 'model') return false;
   if (action.action === 'left' || action.action === 'right') {
-    const roles = ROLES;
-    const current = Math.max(0, roles.indexOf(overlay.role));
-    const next = roles[(current + (action.action === 'left' ? -1 : 1) + roles.length) % roles.length];
-    await openModelMenu(workspace, { role: next });
+    const current = Math.max(0, ROLES.indexOf(overlay.role));
+    const next = ROLES[(current + (action.action === 'left' ? -1 : 1) + ROLES.length) % ROLES.length];
+    await openModelMenu(workspace, storedOptions(overlay, { role: next }));
     return true;
   }
   if (['cancel', 'help', 'back'].includes(action.action)) return false;
@@ -49,18 +73,18 @@ export async function handleModelMenuAction(action, workspace) {
   }
   if (action.action !== 'submit' || !overlay.items?.length) return true;
   const selected = overlay.items[overlay.selected];
-  const options = { role: overlay.role, isMain: overlay.isMain, canManage: overlay.canManage };
+  const options = storedOptions(overlay);
   if (selected.id === 'settings') return false; // beginProviderRouteSettingsSelection owns this pick.
-  if (selected.id === 'retry') { await openModelMenu(workspace, options); return true; }
+  if (selected.id === 'retry') { await openModelMenu(workspace, { role: overlay.role }); return true; }
   if (selected.id === 'inherit') {
     await workspace.usePrimaryRoute();
-    await openModelMenu(workspace, { ...options, status: 'Primary copied from Main for this conversation.' });
+    await openModelMenu(workspace, storedOptions(overlay, { status: 'Primary copied from Main for this conversation.' }));
     return true;
   }
   if (selected.id === 'follow-primary') {
     try {
       await workspace.clearProviderForRole(overlay.role);
-      await openModelMenu(workspace, { ...options, status: `${selected.label} · this job now follows the Primary model.` });
+      await openModelMenu(workspace, storedOptions(overlay, { status: `${selected.label} · this job now follows the Primary model.` }));
     } catch (error) {
       workspace.projection.showNotice('model', `Cannot clear · ${error.message}`);
     }
@@ -74,10 +98,10 @@ export async function handleModelMenuAction(action, workspace) {
   try {
     if (overlay.role === 'primary') await workspace.selectRoute(selected.value.providerId, selected.value.model);
     else await workspace.selectRoleModel(overlay.role, selected.value.providerId, selected.value.model);
-    await openModelMenu(workspace, {
-      ...options, selectedId: selected.id,
+    await openModelMenu(workspace, storedOptions(overlay, {
+      selectedId: selected.id,
       status: savedStatus(overlay.role, selected.value, workspace),
-    });
+    }));
   } catch (error) {
     workspace.projection.showNotice('model', `Cannot save · ${error.message}`);
   }

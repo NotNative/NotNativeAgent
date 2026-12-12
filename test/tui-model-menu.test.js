@@ -90,7 +90,7 @@ test('a primary pick saves the pair and stays inside the menu with the badge upd
   assert.equal(w.state.overlay.kind, 'model', 'the menu stays open after a save');
   assert.match(w.state.overlay.items[index].badge, /(^| · )active/u);
   assert.match(w.state.overlay.lines.join('\n'), /Primary now uses qwen · Fast box/u);
-  assert.equal(w.state.sweeps, 2, 'the rebuilt list re-sweeps');
+  assert.equal(w.state.sweeps, 1, 'a save reuses the stored sweep instead of re-querying');
 });
 
 test('a specialist pick pins the exact model on that connection', async () => {

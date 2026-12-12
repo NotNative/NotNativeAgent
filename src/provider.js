@@ -25,7 +25,7 @@ export class OpenAICompatibleProvider {
   }
 
   async capabilities(signal, model = this.profile.model) {
-    const response = await this.#fetch(`${this.profile.endpoint}/models`, { signal }, 'Discover provider models');
+    const response = await this.#fetch(`${this.profile.endpoint}/models`, { signal, headers: { accept: 'application/json' } }, 'Discover provider models');
     if (!response.ok) throw providerError(response.status, 'model enumeration failed');
     const body = await boundedResponseJson(response);
     const entries = Array.isArray(body.data) ? body.data : [];
@@ -57,7 +57,7 @@ export class OpenAICompatibleProvider {
 
   async health(signal) {
     try {
-      const response = await this.#fetch(`${this.profile.endpoint}/models`, { signal }, 'Check provider health');
+      const response = await this.#fetch(`${this.profile.endpoint}/models`, { signal, headers: { accept: 'application/json' } }, 'Check provider health');
       if (!response.ok) throw providerError(response.status, 'provider health probe failed');
       await response.body?.cancel();
       return true;
@@ -142,8 +142,11 @@ export class OpenAICompatibleProvider {
     }, (secret) => this.fetch(url, { ...init, headers: this.#headers(secret) }));
   }
 
-  #headers(secret) {
+  #headers(secret, init = {}) {
     const headers = { 'content-type': 'application/json', accept: 'text/event-stream' };
+    // Why: model enumeration and health probes read JSON, not SSE; sending the streaming
+    // accept to a gateway can make it hold the connection open instead of answering.
+    if (typeof init.headers?.accept === 'string') headers.accept = init.headers.accept;
     if (secret) headers.authorization = `Bearer ${httpCredentialValue(secret)}`;
     return headers;
   }

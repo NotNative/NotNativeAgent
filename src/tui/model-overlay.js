@@ -45,6 +45,7 @@ export function modelOverlay(engine, options = {}) {
       activeId: options.selectedId ?? items[0]?.id, role: role.id, sweep: rows,
       isMain: options.isMain, canManage: options.canManage, parent: options.parent,
       inheritRoute: options.inheritRoute, models: options.models ?? [],
+      discoveryError: options.discoveryError ?? null,
     }),
     tabs: Object.freeze(MODEL_ROLES.map((entry) => Object.freeze({ id: entry.id, label: entry.label, active: entry.id === role.id }))),
     role: role.id,
@@ -74,9 +75,39 @@ function itemsFor(role, rows, current, config, options) {
     items.push(settingsItem(role, config));
     return items;
   }
-  for (const row of rows) items.push(rowItem(role, row, current, config));
+  // Why: one section per connection — a connection's configured default and its enumerated
+  // catalog belong under a single header, so the operator reads one entry per provider.
+  for (const group of groupRowsByConnection(rows)) {
+    const name = String(group.rows[0].connection_name ?? config.connectionRecords[group.connectionId]?.displayName ?? group.connectionId);
+    for (const row of group.rows) {
+      if (row.status === 'configured' && group.observed.has(row.model)) continue;
+      if (row.model === null || row.model === undefined) {
+        // Why: an unreachable connection still owns its section; the failure is stated
+        // where its catalog would have been, and the configured default stays listed.
+        items.push({
+          id: `unavailable:${group.connectionId}`, label: 'enumeration unavailable',
+          badge: row.reason_code ? String(row.reason_code) : 'unavailable',
+          detail: 'The endpoint did not return a model catalog; its configured default remains selectable.',
+          section: name, value: null,
+        });
+        continue;
+      }
+      items.push(rowItem(role, row, current, config, name));
+    }
+  }
   items.push(settingsItem(role, config));
   return items;
+}
+
+function groupRowsByConnection(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const group = groups.get(row.connection_id) ?? { connectionId: row.connection_id, rows: [], observed: new Set() };
+    if (row.status === 'observed') group.observed.add(row.model);
+    group.rows.push(row);
+    groups.set(row.connection_id, group);
+  }
+  return [...groups.values()];
 }
 
 function settingsItem(role, config) {
@@ -86,17 +117,16 @@ function settingsItem(role, config) {
   };
 }
 
-function rowItem(role, row, current, config) {
-  const badges = [row.connection_name ?? row.connection_id];
+function rowItem(role, row, current, config, name) {
+  const badges = [];
   if (isActive(row, current)) badges.push('active');
-  if (row.status === 'unavailable') badges.push(`unavailable${row.reason_code ? ` · ${row.reason_code}` : ''}`);
+  if (row.status === 'configured') badges.push('configured default');
   else if (row.status === 'vision') badges.push('image capable');
-  else if (row.status === 'configured') badges.push('listed, not probed');
   if (Number.isSafeInteger(row.context_limit_tokens)) badges.push(`${row.context_limit_tokens.toLocaleString('en-US')} ctx`);
   return {
     id: `${row.connection_id}/${row.model}`, label: row.model, badge: badges.join(' · '),
-    detail: `${row.connection_name ?? row.connection_id} · ${row.endpoint ?? (config.connectionRecords[row.connection_id]?.endpoint ?? 'endpoint unknown')}`,
-    section: String(row.connection_name ?? config.connectionRecords[row.connection_id]?.displayName ?? row.connection_id),
+    detail: row.endpoint ?? (config.connectionRecords[row.connection_id]?.endpoint ?? 'endpoint unknown'),
+    section: name,
     value: { providerId: row.connection_id, model: row.model },
   };
 }
