@@ -213,6 +213,18 @@ export function toolFailureText(record) {
   return [record?.reason_code, record?.failure_reason].filter(Boolean).join(': ');
 }
 
+/** Why: a failure's detail belongs in its own wrapped row under the call — asked and
+ *  got read as adjacent blocks — rather than truncated into the single status line. */
+export function failureGotRows(record, width) {
+  if (!record || toolStatusSeverity(record.status) !== 'failure') return [];
+  if (record.reason_code !== 'process_signal_exit' && !toolFailureText(record)) return [];
+  const parts = [];
+  if (record.reason_code === 'process_signal_exit') parts.push(`signal ${record.signal ?? 'unknown'}`);
+  else parts.push(toolFailureText(record));
+  return wrapTerminalLine(`got  ${parts.join(' | ')}`, width, '      ', '      ')
+    .map((text) => ({ text, kind: 'tool_status:failure' }));
+}
+
 function resultDetail(record) {
   const values = [record.status === 'completed_nonzero' ? `completed · exit ${record.exit_code ?? 'nonzero'}` : record.status];
   if (Number.isFinite(record.elapsed_ms)) values.push(`${Math.round(record.elapsed_ms)} ms`);

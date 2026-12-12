@@ -262,6 +262,12 @@ export class TuiProjection {
       session.records[session.records.length - 1] = Object.freeze({
         ...prior, ...observed, text: `${prior.text ?? ''}${observed.text ?? ''}`,
       });
+    } else if (observed.type === 'tool_status' && toolCallIdentity(observed)
+      && coalesceToolStatus(session, observed)) {
+      // Why: a call's lifecycle events (review_pending, approved, running, terminal)
+      // describe one call, so the row completes in place instead of the final state
+      // appending below the pending one — matching the restored journal shape, which
+      // carries one settled event per call.
     } else {
       session.records.push(Object.freeze(observed));
     }
@@ -449,6 +455,29 @@ function accumulateUsage(current, update) {
     if (Number.isFinite(value)) result[key] = (Number.isFinite(result[key]) ? result[key] : 0) + value;
   }
   return Object.freeze(result);
+}
+
+// Why: lifecycle events for one call are matched by request or provider-call id, and
+// the scan stops at the current turn's user input — ids are unique per call, and a
+// call's events never cross a turn boundary, so a bounded backward scan suffices.
+const TOOL_STATUS_SCAN_LIMIT = 400;
+
+function toolCallIdentity(event) {
+  return event.tool_request_id ?? event.provider_call_id ?? null;
+}
+
+/** Replaces the open record for the same call in place; false when the event starts a new row. */
+function coalesceToolStatus(session, event) {
+  const id = toolCallIdentity(event);
+  const boundary = Math.max(0, session.records.length - TOOL_STATUS_SCAN_LIMIT);
+  for (let index = session.records.length - 1; index >= boundary; index -= 1) {
+    const prior = session.records[index];
+    if (prior.type === 'user_input') break;
+    if (prior.type !== 'tool_status' || toolCallIdentity(prior) !== id) continue;
+    session.records[index] = Object.freeze({ ...prior, ...event });
+    return true;
+  }
+  return false;
 }
 
 function observedEvent(session, event) {

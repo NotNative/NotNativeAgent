@@ -669,18 +669,25 @@ test('renderer reserves the terminal auto-wrap cell and retains tool indentation
     tool: 'shell_run', target: `powershell: ${'ssh command '.repeat(12)}`, status: 'denied_with_guidance',
     reason_code: 'semantic_review_unavailable', failure_reason: 'Reviewer guidance that must also wrap safely.',
   });
-  const frame = new TuiRenderer().frame(projection, { width: 48, height: 24, color: false });
+  const frame = new TuiRenderer().frame(projection, { width: 48, height: 40, color: false });
   const lines = frame.trimEnd().split('\n');
   assert.equal(lines.every((line) => displayWidth(line) <= 47), true);
-  const toolLines = lines.filter((line) => /shell_run|ssh command|semantic_review|Reviewer guidance/u.test(line));
+  const asked = lines.filter((line) => /shell_run|ssh command/u.test(line));
   const continuation = ' '.repeat('    X shell_run ('.length);
-  assert.equal(toolLines.length > 1, true);
-  assert.equal(toolLines[0].startsWith('    X shell_run'), true);
-  assert.equal(toolLines.slice(1).every((line) => line.startsWith(continuation) && line[continuation.length] !== ' '), true);
-  const colored = new TuiRenderer().frame(projection, { width: 48, height: 24, color: true });
-  const coloredToolLines = colored.split('\n').filter((line) => /shell_run|ssh command|semantic_review|Reviewer guidance/u.test(line));
-  assert.equal(coloredToolLines.length, toolLines.length);
-  assert.equal(coloredToolLines.every((line) => line.includes('\u001b[38;5;203m')), true);
+  assert.equal(asked.length > 1, true);
+  assert.equal(asked[0].startsWith('    X shell_run'), true);
+  assert.equal(asked.slice(1).every((line) => line.startsWith(continuation) && line[continuation.length] !== ' '), true);
+  // The failure detail reads as the got block under the call, at its own indent.
+  const gotStart = lines.findIndex((line) => line.startsWith('      got '));
+  assert.ok(gotStart >= 0);
+  const gotEnd = lines.findIndex((line, index) => index > gotStart && !line.startsWith('      '));
+  const got = lines.slice(gotStart, gotEnd);
+  assert.match(got.join(' '), /semantic_review_unavailable:.*Reviewer guidance/u);
+  const colored = new TuiRenderer().frame(projection, { width: 48, height: 40, color: true });
+  const row = /shell_run|ssh command|got |semantic_review|Reviewer guidance/u;
+  const coloredRows = colored.split('\n').filter((line) => row.test(line));
+  assert.equal(coloredRows.length, lines.filter((line) => row.test(line)).length);
+  assert.equal(coloredRows.every((line) => line.includes('\u001b[38;5;203m')), true);
 });
 
 test('long shell tool targets wrap with a stable hanging indent', () => {
@@ -1885,7 +1892,10 @@ test('active agent runs use a compact footer and omit duplicate tool rows', () =
   frame = new TuiRenderer().frame(projection, {
     width: 120, height: 24, color: false, unicode: false, reducedMotion: true,
   });
-  assert.match(frame, /agent_run \(reviewer · blocked task\) \| denied \| review_denied/u);
+  // The denial reads as asked then got: the call line keeps the state, the reason sits below it.
+  assert.match(frame, /agent_run \(reviewer · blocked task\) \| denied/u);
+  assert.doesNotMatch(frame, /denied \| review_denied/u);
+  assert.match(frame, /got\s+review_denied/u);
 });
 
 test('sub-agent transcript progress shows compact start and completion milestones only', () => {

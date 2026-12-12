@@ -97,6 +97,40 @@ test('the frame renders a denied live row with kind-routed danger styling', () =
   assert.ok(row.includes('\u001b['));
 });
 
+test("a call's lifecycle events complete one row in place", () => {
+  const projection = new TuiProjection();
+  projection.addSession('main', 'Main', { model: 'm', provider: 'p' });
+  projection.apply('main', toolStatus({ status: 'review_pending' }));
+  projection.apply('main', toolStatus({ status: 'approved' }));
+  projection.apply('main', toolStatus({ status: 'running' }));
+  projection.apply('main', toolStatus({ status: 'succeeded', observation_outcome: 'no_matches' }));
+  const records = projection.active().records;
+  assert.equal(records.length, 1);
+  assert.equal(records[0].status, 'succeeded');
+  assert.equal(records[0].observation_outcome, 'no_matches');
+  // A different call appends its own row; ids without an identity never coalesce.
+  projection.apply('main', toolStatus({ tool_request_id: 'req-3', status: 'succeeded' }));
+  assert.equal(projection.active().records.length, 2);
+  projection.apply('main', { type: 'tool_status', session_id: 's1', turn_id: TURN, tool: 'fs_read', status: 'succeeded' });
+  assert.equal(projection.active().records.length, 3);
+  // A user message starts a new turn; an old call id across it cannot merge.
+  projection.apply('main', { type: 'user_input', text: 'next task' });
+  projection.apply('main', toolStatus({ status: 'running' }));
+  assert.equal(projection.active().records.length, 5);
+});
+
+test('a failed call renders asked and got as adjacent blocks', () => {
+  const frame = frameWith([toolStatus({ status: 'timed_out', reason_code: 'process_timeout', failure_reason: 'exceeded 30s' })]);
+  const lines = frame.split('\n').filter((line) => line.includes('fs_read') || line.includes('got'));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /timed_out/u);
+  assert.doesNotMatch(lines[0], /process_timeout/u);
+  assert.match(lines[1], /got\s+process_timeout: exceeded 30s/u);
+  // A bare denial keeps one line — the got row only appears with real detail.
+  const bare = frameWith([toolStatus({ status: 'denied', reason_code: null })]);
+  assert.equal(bare.split('\n').filter((line) => line.includes('got')).length, 0);
+});
+
 test('status-note rows are muted from their kind, and error rows danger', () => {
   assert.equal(decorateContent('  DEPENDENCY | failed | reason', 100, true, 0, null, 'status_note'),
     decorateContent('  DEPENDENCY | failed | reason', 100, true, 0, null, 'status_note'));

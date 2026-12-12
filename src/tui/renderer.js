@@ -3,7 +3,7 @@ import { sanitizeTerminal } from './terminal-adapter.js';
 import { commandPresentation, commandsByCategory } from './commands.js';
 import { commandPickerLines } from './command-picker.js';
 import { PRODUCT_NAME, VERSION } from '../product.js';
-import { activityDetailRows, collapsedFailureRows, subagentProgressRows, summaryActivityRows, toolStatusOutcome, toolSymbol, toolTargetSuffix } from './activity-renderer.js';
+import { activityDetailRows, collapsedFailureRows, failureGotRows, subagentProgressRows, summaryActivityRows, toolStatusOutcome, toolSymbol, toolTargetSuffix } from './activity-renderer.js';
 import { liveActivityLine } from './live-activity.js';
 import { displayWidth, renderMarkdownRowsIncremental, truncateTerminal, wrapIndentedTerminalLine, wrapTerminalLine } from './terminal-markdown.js';
 import { sessionStatusLine } from './status-line.js';
@@ -380,8 +380,7 @@ function recordRows(record, width, session) {
 // Why: builders return fully kinded rows ({text, kind, marker, tone}) so the
 // frame loop never inspects record fields or rendered text a second time.
 function recordRows_(record, width) {
-  // Why: admission records carry no guidance; an empty trailing field would leave a
-  // dangling separator in the operator row.
+  // Why: admission records carry no guidance — an empty trailing field would leave a dangling separator in the operator row.
   if (record.type === 'attachment_status') {
     const fields = [record.attachment_id ?? '', record.state, record.guidance ?? ''].filter((field) => field !== '');
     return wrap(`  ATTACHMENT | ${fields.join(' | ')}`, width).map((text) => ({ text, kind: 'status_note' }));
@@ -390,8 +389,12 @@ function recordRows_(record, width) {
     if (record.tool === 'agent_run' && ['running', 'succeeded'].includes(record.status)) return [];
     const kind = record.observation_outcome ? 'observed' : toolHasDiagnostics(record) ? 'diagnostic' : toolStatusClass(record.status);
     const symbol = toolSymbol(record.status, record.observation_outcome, toolHasDiagnostics(record));
-    return wrapIndentedTerminalLine(`    ${symbol} ${record.tool}${toolTargetSuffix(record)} | ${toolStatusOutcome(record)}`, width)
+    // Why: a failure's detail lives in the got row below — asked and got read as
+    // adjacent blocks — so the status line keeps only the state, not the reason.
+    const outcome = kind === 'failure' ? record.status : toolStatusOutcome(record);
+    const lines = wrapIndentedTerminalLine(`    ${symbol} ${record.tool}${toolTargetSuffix(record)} | ${outcome}`, width)
       .map((text, index) => ({ text, kind: `tool_status:${kind}`, marker: index === 0 ? symbol : null }));
+    return [...lines, ...failureGotRows(record, width)];
   }
   if (record.type === 'subagent_progress') return subagentProgressRows(record, width);
   if (record.type === 'review_status') {
