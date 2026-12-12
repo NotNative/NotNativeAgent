@@ -1,7 +1,7 @@
 {
   "name": "not-native-agent",
-  "version": "20261204.0.3",
-  "nna_version": "20261204-3",
+  "version": "20261212.0.1",
+  "nna_version": "20261212-1",
   "description": "Local-first agent runtime and terminal interface",
   "type": "module",
   "license": "Apache-2.0",

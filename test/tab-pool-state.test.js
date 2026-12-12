@@ -61,6 +61,45 @@ test('legacy custom tab names migrate as locked while generated names remain eli
   assert.equal(migrated.tabs.every((tab) => tab.auto_named === false), true);
 });
 
+test('stale stored trust zones re-derive from the endpoint on load instead of failing restore', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-tab-zone-'));
+  const path = join(root, 'pool.json');
+  const manifest = {
+    version: 1, persistence: 'durable', workspace_root: root,
+    // Why: single-label hostnames and LAN addresses were classified public by earlier
+    // builds; a pool saved then must restore after the classifier improved.
+    providers: [{ id: 'stale', endpoint: 'http://jill:8000/v1', model: 'model', trust_zone: 'public_network' }],
+  };
+  const presentation = {
+    draft: '', viewport_end: null, expanded_turn_ids: [], review_posture: 'auto-review',
+    pending_attachments: [], work_collapsed: false,
+  };
+  await writeFile(path, JSON.stringify({
+    schema_version: 5, saved_at: new Date().toISOString(), active_session_id: 'stale-tab',
+    tabs: [{ session_id: 'stale-tab', name: 'Previous Main', role: 'standard', main: false, name_locked: true, auto_named: false,
+      meaningful: true, manifest, presentation, console_id: null }],
+  }), 'utf8');
+  const loaded = await loadTabPool(path);
+  assert.equal(loaded.tabs[0].manifest.providers[0].trust_zone, 'private_network');
+  // A connection-record manifest keeps its connection-level zone normalized too.
+  const connections = { ...manifest, connections: manifest.providers, model_selections: manifest.providers };
+  await writeFile(path, JSON.stringify({
+    schema_version: 5, saved_at: new Date().toISOString(), active_session_id: 'stale-tab',
+    tabs: [{ session_id: 'stale-tab', name: 'Previous Main', role: 'standard', main: false, name_locked: true, auto_named: false,
+      meaningful: true, manifest: connections, presentation, console_id: null }],
+  }), 'utf8');
+  const loadedConnections = await loadTabPool(path);
+  assert.equal(loadedConnections.tabs[0].manifest.connections[0].trust_zone, 'private_network');
+  // A malformed endpoint is left untouched; resolveManifest reports it precisely.
+  const broken = { ...manifest, providers: [{ id: 'bad', endpoint: 'not a url', model: 'model', trust_zone: 'public_network' }] };
+  await writeFile(path, JSON.stringify({
+    schema_version: 5, saved_at: new Date().toISOString(), active_session_id: 'bad-tab',
+    tabs: [{ session_id: 'bad-tab', name: 'Previous Main', role: 'standard', main: false, name_locked: true, auto_named: false,
+      meaningful: true, manifest: broken, presentation, console_id: null }],
+  }), 'utf8');
+  assert.throws(() => resolveManifest(broken), { code: 'invalid_endpoint' });
+});
+
 test('durable tab pool restores conversation presentation but opens with fresh Main focused', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-tab-state-'));
   const options = {

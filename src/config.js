@@ -65,6 +65,7 @@ export function resolveManifest(manifest = {}, options = {}) {
     version: 1,
     persistence,
     connectionRecords: profiles,
+    providerless: Object.keys(profiles).length === 0,
     routes,
     applicationPolicy: stringOrEmpty(manifest.application_system_prompt),
     skills: executionManifest && !executionManifest.allowedCapabilities.includes('skills') ? Object.freeze([]) : skills,
@@ -177,6 +178,9 @@ function validateProviders(manifest) {
   // one model on that connection. One connection can carry several selections, so two models
   // on one endpoint no longer need two stored records.
   if (Array.isArray(manifest.connections)) return validateConnections(manifest);
+  // Why: an explicit deferred-setup marker permits a providerless document; the validator's
+  // one-to-sixteen invariant still rejects an empty manifest that never declared deferral.
+  if (manifest.provider_setup === 'deferred') return validateConnections(manifest);
   if (!Array.isArray(manifest.providers) && manifest.provider === undefined) {
     throw new ContractError('missing_provider', 'manifest requires a connection or connections array');
   }
@@ -276,6 +280,9 @@ function validateTelemetry(value) {
 }
 function buildRoutes(value, profile, profiles, providerMs) {
   const input = isRecord(value) ? value : {}, result = {};
+  // Why: a deferred-setup manifest has no connection to route to. Routes still exist so
+  // readers find the expected shape; turn execution reports setup_required instead.
+  if (Object.keys(profiles).length === 0) return providerlessRoutes(input, providerMs);
   for (const role of ROLES) {
     const route = isRecord(input[role]) ? input[role] : {};
     // Compatibility: a stored route names the connection that serves it. Older documents named
@@ -318,6 +325,24 @@ function buildRoutes(value, profile, profiles, providerMs) {
     if (!profiles[result[role].providerId]) {
       throw new ContractError('route_profile_missing', `route ${role} references an unavailable provider`);
     }
+  }
+  return result;
+}
+function providerlessRoutes(value, providerMs) {
+  const input = isRecord(value) ? value : {}, result = {};
+  for (const role of ROLES) {
+    const route = isRecord(input[role]) ? input[role] : {};
+    const cited = [route.selection_id, route.connection_id, route.provider_id]
+      .filter((item) => item !== undefined && item !== null)[0] ?? null;
+    if (cited !== null) {
+      throw new ContractError('route_profile_missing', `route ${role} references an unavailable provider`);
+    }
+    result[role] = Object.freeze({
+      role, assigned: role === 'primary', providerId: null, model: route.model ?? null,
+      contextLimitBytes: null, requiredCapabilities: validateRouteCapabilities(route.required_capabilities),
+      temperature: null, temperatureOverride: null, maxOutputTokens: null, budget: null,
+      reasoningEffort: null, enableThinking: null, deadlineMs: providerMs, deadlineOverrideMs: null,
+    });
   }
   return result;
 }
@@ -529,7 +554,7 @@ function assertCredentialTransport(url, credential, label) {
   }
 }
 
-function endpointZone(url) {
+export function endpointZone(url) {
   const raw = url.hostname.toLowerCase();
   // Why: URL.hostname keeps the brackets of an IPv6 literal; isIP answers 0 for them,
   // so every bracketed address would be misread as a public DNS name.

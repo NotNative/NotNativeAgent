@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { ContractError } from '../ids.js';
 import { SessionLock } from '../persistence/session-lock.js';
 import { isGeneratedConversationName } from './conversation-title.js';
+import { endpointZone } from '../config.js';
 
 const SCHEMA_VERSION = 5;
 const MAX_TABS = 64;
@@ -25,8 +26,30 @@ export async function loadTabPool(path) {
   if (value?.schema_version === 2) value = migrateV2(value);
   if (value?.schema_version === 3) value = migrateV3(value);
   if (value?.schema_version === 4) value = migrateV4(value);
+  normalizeTrustZones(value);
   validate(value);
   return value;
+}
+
+// Why: trust_zone is fully derived from the endpoint (the connection validator enforces
+// equality), so storing it is redundant state. When the classifier's rules improve between
+// builds — for example single-label LAN hostnames moving from public to private — stored
+// zones go stale and restore must not fail on data the operator never changed. Re-derive
+// instead; the next pool save persists the normalized values. Idempotent, and a malformed
+// endpoint is left untouched so resolveManifest reports its own specific error.
+function normalizeTrustZones(value) {
+  for (const tab of value?.tabs ?? []) {
+    // Compatibility: pools saved before the connection-record format keep the flat
+    // provider map under manifest.providers; both carry a stored trust_zone.
+    for (const key of ['connections', 'providers']) {
+      if (!Array.isArray(tab?.manifest?.[key])) continue;
+      for (const connection of tab.manifest[key]) {
+        if (typeof connection?.endpoint !== 'string' || typeof connection.trust_zone !== 'string') continue;
+        try { connection.trust_zone = endpointZone(new URL(connection.endpoint)); }
+        catch { /* resolveManifest reports the endpoint error precisely */ }
+      }
+    }
+  }
 }
 
 export async function saveTabPool(path, tabs, activeSessionId = null, options = {}) {
