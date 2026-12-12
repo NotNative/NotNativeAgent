@@ -15,6 +15,7 @@ test('AC-PRIV-01 every configured and dynamic egress surface exposes destination
     enabled: true, profiles: [
       { id: 'local', display_name: 'Local', endpoint: 'http://192.168.1.8:8080' },
       { id: 'public', display_name: 'Public', endpoint: 'https://search.example.test' },
+      { id: 'hosted', display_name: 'Hosted', provider: 'exa', key_env: 'EXA_API_KEY' },
     ],
   });
   const config = resolveManifest({
@@ -37,10 +38,14 @@ test('AC-PRIV-01 every configured and dynamic egress surface exposes destination
   assert.equal(report.status, 'ready');
   assert.equal(report.default_unrelated_egress, false);
   assert.deepEqual(report.destinations.map((item) => item.kind), [
-    'provider', 'mcp', 'telemetry', 'web_search', 'web_search',
+    'provider', 'mcp', 'telemetry', 'web_search', 'web_search', 'web_search',
     'governed_tool', 'governed_tool', 'governed_tool', 'hook', 'extension',
   ]);
-  assert.deepEqual(report.destinations.filter((item) => item.kind === 'web_search').map((item) => item.state), ['primary', 'fallback']);
+  assert.deepEqual(report.destinations.filter((item) => item.kind === 'web_search').map((item) => item.state),
+    ['primary', 'fallback', 'fallback']);
+  const hosted = report.destinations.find((item) => item.id === 'hosted');
+  assert.equal(hosted.trust_zone, 'public_network');
+  assert.equal(hosted.credential_reference, 'EXA_API_KEY');
   assert.equal(report.destinations.every((item) => item.destination && item.purpose && item.state), true);
   assert.equal(report.destinations.find((item) => item.kind === 'provider').credential_reference, 'MODEL_TOKEN');
   assert.equal(JSON.stringify(report).includes('secret'), false);

@@ -117,6 +117,10 @@ function resultLimit(input) {
   return limit;
 }
 
+export function normalizeWebResult(value) {
+  return normalizeResult(value);
+}
+
 function normalizeResult(value) {
   if (!value || !shortString(value.url) || !shortString(value.title)) return null;
   let url;

@@ -5,6 +5,7 @@ import {
 } from '../web-search-config.js';
 import { ContractError } from '../ids.js';
 import { requireSearxngValidation } from '../searxng-client.js';
+import { hostedSearchProvider } from '../web-search-hosted.js';
 
 export async function webSearchStatus(state, test = false, profileId = null) {
   requireWebSearchState(state, { client: test });
@@ -12,7 +13,7 @@ export async function webSearchStatus(state, test = false, profileId = null) {
   let checked = null;
   if (test && config.enabled) {
     const profile = selectedProfile(config, profileId);
-    checked = await state.client.test(profile.endpoint).catch((error) => ({
+    checked = await testProfile(state, profile).catch((error) => ({
       ok: false, profile_id: profile.id, endpoint: profile.endpoint, error: error.code ?? error.message,
     }));
     checked = { ...checked, profile_id: profile.id };
@@ -33,17 +34,31 @@ export async function configureWebSearch(state, endpoint, managed = false) {
   }
 }
 
-export async function addWebSearchProfile(state, displayName, endpoint) {
+export async function addWebSearchProfile(state, displayName, endpoint, options = {}) {
   requireWebSearchState(state, { client: true });
   const current = await loadWebSearchConfig(state.path);
-  const candidate = appendWebSearchProfile(current, displayName, endpoint);
+  const candidate = appendWebSearchProfile(current, displayName, endpoint, options);
   const added = candidate.profiles.at(-1);
   try {
-    const checked = await state.client.test(added.endpoint);
-    requireSearxngValidation(checked);
+    const checked = await testProfile(state, added);
+    requireProfileValidation(checked);
     return { config: await saveWebSearchConfig(state.path, candidate), test: { ...checked, profile_id: added.id } };
   } catch (error) {
     throw operationFailure(error, 'web_search_configuration_failed', 'WebSearch profile could not be verified and saved');
+  }
+}
+
+// Why: validation dispatch follows the profile kind so an operator can prove a hosted
+// provider works before it enters the fallback chain, exactly as with SearXNG endpoints.
+function testProfile(state, profile) {
+  return hostedSearchProvider(profile.provider)
+    ? state.hostedClient.test(profile.provider, profile.key_env)
+    : state.client.test(profile.endpoint);
+}
+
+function requireProfileValidation(checked) {
+  if (checked?.ok !== true) {
+    throw new ContractError('web_search_upstream_degraded', 'WebSearch validation did not return a usable search result');
   }
 }
 

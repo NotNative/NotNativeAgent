@@ -70,7 +70,7 @@ function addWebSearch(result, config) {
   for (const [index, profile] of config.profiles.entries()) result.push({
     kind: 'web_search', id: profile.id, destination: profile.endpoint,
     trust_zone: zone(profile.endpoint), purpose: 'reviewed_web_search',
-    state: index === 0 ? 'primary' : 'fallback', credential_reference: null,
+    state: index === 0 ? 'primary' : 'fallback', credential_reference: profile.key_env ?? null,
   });
 }
 

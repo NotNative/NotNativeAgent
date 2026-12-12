@@ -2,15 +2,24 @@
 import { ContractError } from './ids.js';
 import { loadWebSearchConfig } from './web-search-config.js';
 import { MAX_RESULT_LIMIT, SearxngClient } from './searxng-client.js';
+import { HostedSearchClient, hostedSearchProvider } from './web-search-hosted.js';
 import { normalizeArgumentAliases } from './tools/argument-normalization.js';
 
-const PROFILE_RECOVERY_GUIDANCE = 'Ask the user to add a backup SearXNG profile in /websearch. Public instances are listed at https://searx.space/.';
+const PROFILE_RECOVERY_GUIDANCE = 'Ask the user to add a backup profile in /websearch. Public SearXNG instances are listed at https://searx.space/; hosted providers work without a key.';
+const DEFAULT_COOLDOWN_MS = 60_000;
+const MIN_COOLDOWN_MS = 1_000;
+// Why: an operator who took the trouble to configure a key is the favored path, so a
+// keyed profile is both rate-limited more gently and retried first when everything is
+// cooling down.
+const KEYED_COOLDOWN_FACTOR = 0.5;
 
 export function webSearchDefinition(options) {
   const client = options.client ?? new SearxngClient();
+  const hosted = options.hostedClient ?? new HostedSearchClient();
+  const cooldowns = options.cooldowns ?? new Map();
   return {
     name: 'web_search', version: 1,
-    purpose: 'Search the web through ordered SearXNG profiles and return bounded source summaries.',
+    purpose: 'Search the web through ordered search profiles (SearXNG endpoints and hosted providers) and return bounded source summaries.',
     sideEffect: 'read_only', scope: 'web_search', cancellation: true, timeoutMs: 20_000,
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['query'], properties: {
@@ -29,7 +38,7 @@ export function webSearchDefinition(options) {
     }),
     validate: async (args) => validate(args, options.configPath),
     executor: async (request, signal) => {
-      const result = await searchProfiles(client, request.resolved.profiles, request.args, signal);
+      const result = await searchProfiles(client, hosted, cooldowns, request.resolved.profiles, request.args, signal);
       validateSearchResult(result);
       const results = result.results.map((item) => resultProjection(item, options.references));
       const response = {
@@ -80,21 +89,23 @@ async function validate(args, configPath) {
   };
 }
 
-async function searchProfiles(client, profiles, args, signal) {
+async function searchProfiles(client, hosted, cooldowns, profiles, args, signal) {
   const attempts = []; const valid = []; let lastError;
   // Why: sequential routing preserves the operator's priority and avoids multiplying shared-service traffic.
-  for (const item of profiles) {
+  for (const item of orderedProfiles(cooldowns, profiles, Date.now())) {
     try {
-      const result = await client.search(item.endpoint, args, signal);
+      const result = await executeProfile(client, hosted, item, args, signal);
       validateSearchResult(result);
+      cooldowns.delete(item.id);
       attempts.push(Object.freeze({
-        profile_id: item.id, endpoint: item.endpoint, outcome: result.search_state,
+        profile_id: item.id, endpoint: result.endpoint, outcome: result.search_state,
       }));
       valid.push(result);
       if (result.results.length > 0) return combinedResult(result, item.id, attempts, valid);
     } catch (error) {
       if (signal?.aborted || error?.code === 'web_search_cancelled') throw error;
       lastError = error;
+      applyCooldown(cooldowns, item, error, Date.now());
       attempts.push(Object.freeze({
         profile_id: item.id, endpoint: item.endpoint, outcome: 'request_failed',
         reason_code: safeReasonCode(error?.code),
@@ -110,6 +121,45 @@ async function searchProfiles(client, profiles, args, signal) {
     ...last, search_state: attempts.some((item) => item.outcome === 'request_failed'
       || item.outcome === 'upstream_degraded') ? 'upstream_degraded' : 'no_results',
   }, null, attempts, valid);
+}
+
+// Why: a profile that just answered 429 stays out of the rotation until its cooldown
+// passes; operator order is otherwise preserved. Keyed profiles are honored first when
+// every profile is cooling, and their cooldown is halved, so an operator-configured key
+// is always the favored path back into rotation.
+function orderedProfiles(cooldowns, profiles, now) {
+  const fresh = profiles.filter((item) => !coolingUntil(cooldowns, item, now));
+  if (fresh.length === profiles.length) return profiles;
+  if (fresh.length > 0) return [...fresh, ...profiles.filter((item) => !fresh.includes(item))];
+  return [...profiles].sort((left, right) => Number(isKeyed(right)) - Number(isKeyed(left)));
+}
+
+function coolingUntil(cooldowns, profile, now) {
+  const entry = cooldowns.get(profile.id);
+  if (!entry) return false;
+  if (entry.until <= now) { cooldowns.delete(profile.id); return false; }
+  return true;
+}
+
+function applyCooldown(cooldowns, profile, error, now) {
+  const delay = cooldownDelayMs(profile, error);
+  if (delay === null) return;
+  cooldowns.set(profile.id, { until: now + delay, reason_code: safeReasonCode(error?.code) });
+}
+
+function cooldownDelayMs(profile, error) {
+  const base = Number.isFinite(error?.retryAfterMs) && error.retryAfterMs >= 0
+    ? Math.max(error.retryAfterMs, MIN_COOLDOWN_MS) : DEFAULT_COOLDOWN_MS;
+  return isKeyed(profile) ? Math.max(base * KEYED_COOLDOWN_FACTOR, MIN_COOLDOWN_MS) : base;
+}
+
+function isKeyed(profile) {
+  return typeof profile.key_env === 'string' && profile.key_env.length > 0;
+}
+
+async function executeProfile(client, hosted, profile, args, signal) {
+  if (!hostedSearchProvider(profile.provider)) return client.search(profile.endpoint, args, signal);
+  return hosted.search(profile.provider, profile.key_env, args, signal);
 }
 
 function combinedResult(result, profileId, attempts, valid) {

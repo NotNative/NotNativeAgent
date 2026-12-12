@@ -3,8 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { ContractError } from './ids.js';
+import { HOSTED_SEARCH_PROVIDERS } from './web-search-hosted.js';
 
 const SEARXNG_PROVIDER = 'searxng';
+const HOSTED_PROVIDER_IDS = Object.freeze(Object.keys(HOSTED_SEARCH_PROVIDERS));
+const HOSTED_PROVIDER_SET = new Set(HOSTED_PROVIDER_IDS);
+export const WEB_SEARCH_PROVIDER_IDS = Object.freeze([SEARXNG_PROVIDER, ...HOSTED_PROVIDER_IDS]);
 export const MAX_WEB_SEARCH_CONFIG_BYTES = 65_536;
 export const MAX_WEB_SEARCH_PROFILES = 8;
 
@@ -57,8 +61,16 @@ export function normalizeWebSearchConfig(value) {
   if (new Set(profiles.map((item) => item.id)).size !== profiles.length) {
     throw new ContractError('web_search_profile_duplicate', 'WebSearch profile identifiers must be unique');
   }
-  if (new Set(profiles.map((item) => item.endpoint)).size !== profiles.length) {
+  if (new Set(profiles.filter((item) => item.endpoint).map((item) => item.endpoint)).size
+    !== profiles.filter((item) => item.endpoint).length) {
     throw new ContractError('web_search_endpoint_duplicate', 'WebSearch profile endpoints must be unique');
+  }
+  // Why: one hosted profile per provider — the key environment variable is the only
+  // configuration difference between them, so duplicates would be indistinguishable attempts.
+  const hosted = profiles.filter((item) => HOSTED_PROVIDER_SET.has(item.provider));
+  if (new Set(hosted.map((item) => item.provider)).size !== hosted.length) {
+    throw new ContractError('web_search_provider_duplicate', `WebSearch supports one profile per hosted provider: ${hosted
+      .map((item) => item.provider).filter((value, index, all) => all.indexOf(value) !== index).join(', ')}`);
   }
   const enabled = value.enabled === true;
   if (enabled && profiles.length === 0) {
@@ -87,16 +99,26 @@ export function replacePrimaryWebSearch(config, endpoint, managed = false, displ
   return buildConfig([primary, ...current.profiles.slice(1).filter((item) => item.endpoint !== primary.endpoint)]);
 }
 
-export function appendWebSearchProfile(config, displayName, endpoint) {
+export function appendWebSearchProfile(config, displayName, endpoint, options = {}) {
   const current = normalizeWebSearchConfig(config);
   if (current.profiles.length >= MAX_WEB_SEARCH_PROFILES) {
     throw new ContractError('web_search_profiles_too_many', `WebSearch supports at most ${MAX_WEB_SEARCH_PROFILES} profiles`);
+  }
+  const provider = options.provider ?? SEARXNG_PROVIDER;
+  const id = availableProfileId(displayName, current.profiles.map((item) => item.id));
+  if (HOSTED_PROVIDER_SET.has(provider)) {
+    if (current.profiles.some((item) => item.provider === provider)) {
+      throw new ContractError('web_search_provider_duplicate', `A ${provider} profile already exists; remove it before adding another`);
+    }
+    return buildConfig([...current.profiles, hostedProfile(id, displayName, provider, options.keyEnv)]);
+  }
+  if (provider !== SEARXNG_PROVIDER) {
+    throw new ContractError('web_search_provider_invalid', `Unknown WebSearch provider: ${provider}`);
   }
   const normalizedEndpoint = normalizeSearxngEndpoint(endpoint);
   if (current.profiles.some((item) => item.endpoint === normalizedEndpoint)) {
     throw new ContractError('web_search_endpoint_duplicate', 'That SearXNG endpoint already has a WebSearch profile');
   }
-  const id = availableProfileId(displayName, current.profiles.map((item) => item.id));
   return buildConfig([...current.profiles, profile(id, displayName, normalizedEndpoint, false)]);
 }
 
@@ -134,14 +156,34 @@ function normalizeProfile(value, index) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new ContractError('web_search_profile_invalid', 'Each WebSearch profile must be an object');
   }
-  if (value.provider !== undefined && value.provider !== SEARXNG_PROVIDER) {
-    throw new ContractError('web_search_provider_invalid', 'Only the SearXNG search provider is currently supported');
+  if (value.provider !== undefined && value.provider !== SEARXNG_PROVIDER
+    && !HOSTED_PROVIDER_SET.has(value.provider)) {
+    throw new ContractError('web_search_provider_invalid', `Unknown WebSearch provider: ${value.provider}`);
+  }
+  if (HOSTED_PROVIDER_SET.has(value.provider)) {
+    const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
+    const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
+    return hostedProfile(id, displayName, value.provider, value.key_env);
   }
   const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
   const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
   return Object.freeze({
     id, display_name: displayName, provider: SEARXNG_PROVIDER,
     endpoint: normalizeSearxngEndpoint(value.endpoint), managed: value.managed === true,
+  });
+}
+
+// Why: a hosted profile carries no endpoint — the endpoint is fixed per provider in
+// code — and names an optional key environment variable resolved at call time so no
+// credential is ever persisted in the configuration file.
+function hostedProfile(id, displayName, provider, keyEnv) {
+  if (keyEnv !== undefined && (typeof keyEnv !== 'string' || !/^[A-Z_][A-Z0-9_]{0,127}$/u.test(keyEnv))) {
+    throw new ContractError('web_search_config_invalid', 'Hosted WebSearch key environment name must look like ENV_VAR_NAME');
+  }
+  return Object.freeze({
+    id, display_name: displayName, provider,
+    endpoint: HOSTED_SEARCH_PROVIDERS[provider].endpoint, managed: false,
+    ...(keyEnv ? { key_env: keyEnv } : {}),
   });
 }
 

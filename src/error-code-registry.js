@@ -425,8 +425,8 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'web_search_profile_duplicate', 'web_search_profile_id_exhausted',
     'web_search_profile_id_invalid', 'web_search_profile_invalid', 'web_search_profile_missing',
     'web_search_profile_name_invalid', 'web_search_profiles_failed', 'web_search_profiles_too_many',
-    'web_search_provider_invalid', 'web_search_reference_failed',
-    'web_search_response_invalid', 'web_search_response_too_large', 'web_search_runtime_invalid',
+    'web_search_provider_invalid', 'web_search_provider_duplicate', 'web_search_reference_failed',
+    'web_search_credential_missing', 'web_search_response_invalid', 'web_search_response_too_large', 'web_search_runtime_invalid',
     'web_search_state_invalid']),
 });
 const FAILURE_CODE_DOMAINS = new Map();

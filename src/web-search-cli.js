@@ -4,6 +4,7 @@ import {
   replacePrimaryWebSearch, resetWebSearchConfig, saveWebSearchConfig,
 } from './web-search-config.js';
 import { requireSearxngValidation, SearxngClient } from './searxng-client.js';
+import { hostedSearchProvider, HostedSearchClient } from './web-search-hosted.js';
 import { SearxngDeployment } from './searxng-deployment.js';
 import { ContractError } from './ids.js';
 
@@ -11,14 +12,15 @@ const ACTION = Object.freeze({
   status: 'status', refreshManaged: 'refresh-managed', reset: 'reset', disable: 'disable',
   installIfUnconfigured: 'install-if-unconfigured', configure: 'configure', deploy: 'deploy',
   installLocal: 'install-local', remove: 'remove', removeDeployment: 'remove-deployment',
-  add: 'add', promote: 'promote', removeProfile: 'remove-profile',
+  add: 'add', addHosted: 'add-hosted', promote: 'promote', removeProfile: 'remove-profile',
 });
 
 export async function runWebSearchCommand(args, paths, options = {}) {
   validateRuntime(args, paths, options);
   const action = args[0] ?? ACTION.status;
-  let client;
+  let client, hosted;
   const searchClient = () => (client ??= options.client ?? new SearxngClient());
+  const hostedClient = () => (hosted ??= options.hostedClient ?? new HostedSearchClient());
   const managedDeployment = () => options.deployment
     ?? new SearxngDeployment({ root: paths.managedSearxng, client: searchClient() });
   const current = await loadWebSearchConfig(paths.webSearchConfig);
@@ -35,15 +37,7 @@ export async function runWebSearchCommand(args, paths, options = {}) {
   if (action === ACTION.installIfUnconfigured && !args[1]) {
     throw new ContractError('web_search_endpoint_required', 'install-if-unconfigured requires an endpoint; use deploy for managed local SearXNG');
   }
-  if (action === ACTION.configure || action === ACTION.installIfUnconfigured) {
-    const endpoint = args[1];
-    if (typeof endpoint !== 'string' || !endpoint.trim()) {
-      throw new ContractError('web_search_endpoint_required', 'configure requires a SearXNG endpoint');
-    }
-    const candidate = replacePrimaryWebSearch(current, endpoint, false);
-    const test = requireSearxngValidation(await searchClient().test(candidate.profiles[0].endpoint));
-    return { config: await saveWebSearchConfig(paths.webSearchConfig, candidate), test };
-  }
+  if (action === ACTION.configure || action === ACTION.installIfUnconfigured) return configureEndpoint(paths, searchClient(), current, args);
   if (action === ACTION.add) {
     if (!args[1] || !args[2]) throw new ContractError('web_search_endpoint_required', 'add requires PROFILE_NAME and URL');
     const candidate = appendWebSearchProfile(current, args[1], args[2]);
@@ -51,6 +45,7 @@ export async function runWebSearchCommand(args, paths, options = {}) {
     const test = requireSearxngValidation(await searchClient().test(added.endpoint));
     return { config: await saveWebSearchConfig(paths.webSearchConfig, candidate), test: { ...test, profile_id: added.id } };
   }
+  if (action === ACTION.addHosted) return addHostedProfile(current, paths, hostedClient(), args);
   if (action === ACTION.promote) {
     if (!args[1]) throw new ContractError('web_search_profile_missing', 'promote requires a profile ID');
     return { config: await saveWebSearchConfig(paths.webSearchConfig, promoteWebSearchProfile(current, args[1])) };
@@ -72,6 +67,30 @@ export async function runWebSearchCommand(args, paths, options = {}) {
     return { config, deployment: removed, removed: true };
   }
   throw new ContractError('invalid_web_search_command', 'invalid WebSearch command');
+}
+
+// Why: a hosted profile enters the chain only after a live keyless-or-keyed validation
+// query, mirroring the SearXNG endpoint rule so a saved profile is always a proven one.
+async function configureEndpoint(paths, client, current, args) {
+  if (typeof args[1] !== 'string' || !args[1].trim()) {
+    throw new ContractError('web_search_endpoint_required', 'configure requires a SearXNG endpoint');
+  }
+  const candidate = replacePrimaryWebSearch(current, args[1], false);
+  const test = requireSearxngValidation(await client.test(candidate.profiles[0].endpoint));
+  return { config: await saveWebSearchConfig(paths.webSearchConfig, candidate), test };
+}
+
+async function addHostedProfile(current, paths, client, args) {
+  const provider = args[1];
+  if (!provider) throw new ContractError('web_search_provider_invalid', 'add-hosted requires a provider id (exa, firecrawl, parallel, tavily, tinyfish)');
+  const candidate = appendWebSearchProfile(current, args[2] ?? hostedSearchProvider(provider)?.name ?? provider,
+    undefined, { provider, keyEnv: args[3] || undefined });
+  const added = candidate.profiles.at(-1);
+  const checked = await client.test(added.provider, added.key_env);
+  if (checked.ok !== true) {
+    throw new ContractError('web_search_upstream_degraded', 'Hosted search validation did not return a usable search result');
+  }
+  return { config: await saveWebSearchConfig(paths.webSearchConfig, candidate), test: { ...checked, profile_id: added.id } };
 }
 
 function validateRuntime(args, paths, options) {

@@ -12,6 +12,7 @@ import {
   withKeyBindings, withMcpEnabled, withMcpServer, withMcpServerUpdate, withRuntimeLimits,
 } from './provider/route-configuration.js';
 import { SearxngClient } from './searxng-client.js';
+import { HostedSearchClient } from './web-search-hosted.js';
 import { SearxngDeployment } from './searxng-deployment.js';
 import { cleanupUnreferencedMcpCredential, configuredMcpStatus, deleteConfiguredMcpServer, isMcpCredentialCleanupPending, testConfiguredMcpServer, withMcpCredentialMutation } from './experience/mcp.js';
 import {
@@ -76,6 +77,7 @@ export class ExperienceEngine {
       audit: async (event) => this.options.logger?.record({ type: 'secret_broker_event', ...event }),
     });
     this.webSearchClient = options.webSearchClient ?? new SearxngClient();
+    this.hostedWebSearchClient = options.hostedWebSearchClient ?? new HostedSearchClient();
     this.searxngDeployment = options.searxngDeployment ?? new SearxngDeployment({
       root: options.managedSearxngRoot ?? this.dataPaths.managedSearxng ?? defaults.managedSearxng,
       client: this.webSearchClient,
@@ -416,7 +418,7 @@ export class ExperienceEngine {
   async qualifyActiveModel() { return qualifyWorkspaceModel(this); }
   webSearchStatus(test = false, profileId = null) { return webSearchStatus(this.#webSearchState(), test, profileId); }
   configureWebSearch(endpoint, managed = false) { return configureWebSearch(this.#webSearchState(), endpoint, managed); }
-  addWebSearchProfile(displayName, endpoint) { return addWebSearchProfile(this.#webSearchState(), displayName, endpoint); }
+  addWebSearchProfile(displayName, endpoint, options = {}) { return addWebSearchProfile(this.#webSearchState(), displayName, endpoint, options); }
   setPrimaryWebSearchProfile(profileId) { return setPrimaryWebSearchProfile(this.#webSearchState(), profileId); }
   deleteWebSearchProfile(profileId) { return deleteWebSearchProfile(this.#webSearchState(), profileId); }
   async disableWebSearch() { return disableWebSearch(this.#webSearchState()); }
@@ -445,7 +447,10 @@ export class ExperienceEngine {
     }
   }
   #webSearchState() {
-    return { path: this.webSearchConfigPath, client: this.webSearchClient, deployment: this.searxngDeployment };
+    return {
+      path: this.webSearchConfigPath, client: this.webSearchClient,
+      hostedClient: this.hostedWebSearchClient, deployment: this.searxngDeployment,
+    };
   }
   #requirePrimaryMcpManagement() {
     if (this.projection.active().role !== 'primary') {

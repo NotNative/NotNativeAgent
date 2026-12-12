@@ -79,7 +79,7 @@ export class ToolRegistry {
     this.#changes = new FileChangeLedger(this.paths.inputRoot);
     this.guidance = new GuidanceCatalog(options.guidanceRoot);
     this.webSearchConfigPath = options.webSearchConfigPath ?? userDataPaths().webSearchConfig;
-    this.webSearchClient = options.webSearchClient;
+    this.webSearchClient = options.webSearchClient; this.hostedWebSearchClient = options.hostedWebSearchClient;
     this.webFetchConfigPath = options.webFetchConfigPath ?? userDataPaths().webFetchConfig;
     this.browserManager = options.browserManager; this.secretBroker = options.secretBroker; this.sessionId = options.sessionId;
     this.observeImage = options.observeImage; this.imageMaxBytes = options.imageMaxBytes;
@@ -120,11 +120,11 @@ export class ToolRegistry {
     for (const definition of canonicalFilesystemDefinitions(this.paths, legacyFilesystemMap)) this.#install(definition);    for (const definition of guidanceDefinitions(this.guidance)) this.#install(definition);
     for (const definition of selfDiagnosticsDefinitions(this.diagnosticContext)) this.#install(definition);
     for (const definition of mcpControlDefinitions(this.mcpControl)) this.#install(definition);
-    this.#install(webSearchDefinition({ configPath: this.webSearchConfigPath, client: this.webSearchClient, references: this.#references }));
+    this.#install(webSearchDefinition({ configPath: this.webSearchConfigPath,
+      client: this.webSearchClient, hostedClient: this.hostedWebSearchClient, references: this.#references }));
     this.#install(webFetchDefinition({ configPath: this.webFetchConfigPath, references: this.#references }));
     this.#install(imageInspectDefinition(this.paths, this.observeImage, { maxBytes: this.imageMaxBytes })); this.#install(toolSearchDefinition(this));    this.#install(processRunDefinition(this.paths, this.#references)); if (!this.hosted) this.#install(shellRunDefinition(this.paths, this.#references, process.platform, this.administrator));
-    this.#install(projectVerifyDefinition(this.paths));
-    this.#install(gitInspectionDefinition(this.paths));
+    this.#install(projectVerifyDefinition(this.paths)); this.#install(gitInspectionDefinition(this.paths));
     this.#install(lspDiagnosticsDefinition(this.paths, { configPath: this.lspConfigPath, spawnProcess: this.lspSpawnProcess }));
     if (this.skills) for (const definition of skillToolDefinitions(this.skills)) this.#install(definition);
     if (this.subagentControl && !this.hosted) this.#install(subagentDefinition(this.subagentControl));
