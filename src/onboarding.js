@@ -105,14 +105,28 @@ async function interactiveManifest(input, output) {
   const prompts = createInterface({ input, output, terminal: true });
   try {
     output.write('NotNativeAgent first-run setup\n');
-    const endpoint = (await prompts.question('Provider endpoint [http://127.0.0.1:11434/v1]: ')).trim()
-      || 'http://127.0.0.1:11434/v1';
-    const model = (await prompts.question('Model name: ')).trim();
-    if (!model) throw new ContractError('model_required', 'a model name is required');
-    return providerManifest(endpoint, model, 'interactive-local');
+    // Why: provider setup is optional. A provider that fails validation or enumeration must
+    // not fail the install; NNA completes first run and the Console points at /provider.
+    const answer = (await prompts.question('Configure a provider now? [y/N]: ')).trim().toLowerCase();
+    if (!['y', 'yes'].includes(answer)) return deferredSetupManifest();
+    try {
+      const endpoint = (await prompts.question('Provider endpoint [http://127.0.0.1:11434/v1]: ')).trim()
+        || 'http://127.0.0.1:11434/v1';
+      const model = (await prompts.question('Model name: ')).trim();
+      if (!model) throw new ContractError('model_required', 'a model name is required');
+      return providerManifest(endpoint, model, 'interactive-local');
+    } catch (error) {
+      output.write(`Provider setup failed (${error?.code ?? 'unknown'}): ${error?.message ?? error}\n`);
+      output.write('Continuing without a provider. Run /provider in the Console to finish setup.\n');
+      return deferredSetupManifest();
+    }
   } finally {
     try { prompts.close(); } catch { /* Preserve the setup result or its primary failure. */ }
   }
+}
+
+function deferredSetupManifest() {
+  return { persistence: 'durable', provider_setup: 'deferred' };
 }
 
 function providerManifest(endpoint, model, id) {

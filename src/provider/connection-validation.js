@@ -9,12 +9,19 @@ const CONNECTION_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 // Why: the stored document keeps the network identity and the model choice apart, so one endpoint
 // can serve several selectable models. These helpers resolve that pair into the flat provider map.
 export function validateConnections(manifest, { parseEndpoint, endpointZone, trustZones, scalar, capability }) {
-  const connections = manifest.connections;
-  if (connections.length === 0 || connections.length > 16) {
+  // Why: first-run provider setup is optional. A deferred-setup document carries the explicit
+  // provider_setup marker and zero connections; a document with connections is never
+  // providerless, so the one-to-sixteen invariant keeps protecting misconfigured manifests.
+  const connections = Array.isArray(manifest.connections) ? manifest.connections : [];
+  const deferred = manifest.provider_setup === 'deferred';
+  if (connections.length === 0 && !deferred) {
+    throw new ContractError('invalid_providers', 'one to sixteen connections are required');
+  }
+  if (connections.length > 16) {
     throw new ContractError('invalid_providers', 'one to sixteen connections are required');
   }
   const selections = Array.isArray(manifest.model_selections) ? manifest.model_selections : [];
-  if (selections.length === 0 || selections.length > 64) {
+  if (selections.length === 0 && !(deferred && connections.length === 0)) {
     throw new ContractError('invalid_model_selection', 'one to sixty-four model selections are required');
   }
   const base = Object.create(null);

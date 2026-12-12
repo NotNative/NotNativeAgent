@@ -11,12 +11,44 @@ import test from 'node:test';
 import { ensureUserDataPaths, userDataPaths, VERSION } from '../src/product.js';
 import { loadManifest, parseCli, readPrompt } from '../src/cli-options.js';
 import { discoverLocalProvider, loadStartupManifest } from '../src/onboarding.js';
+import { resolveManifest } from '../src/config.js';
+import { ModelRouter } from '../src/provider/router.js';
+import { preparePrimaryRoutes } from '../src/engine/primary-routes.js';
 import { runUninstallCommand } from '../src/uninstall-cli.js';
 import { loadWebSearchConfig } from '../src/web-search-config.js';
 import { manifestTarget } from '../src/persistence/manifest-files.js';
 import { benchmarkInitialization, percentile } from '../scripts/performance-lab.js';
 import { runSoakTurns } from '../scripts/performance-lab-soak.js';
+import { PassThrough } from 'node:stream';
+import { Writable } from 'node:stream';
 
+// Why: first-run prompts use readline with terminal emulation; a scripted pair of TTY-flagged
+// streams drives the decline and failure paths without a real console.
+function scriptedTty(answers) {
+  let transcript = '';
+  const input = new PassThrough();
+  input.isTTY = true;
+  const output = new Writable({ write(chunk, enc, cb) { transcript += chunk.toString(); cb(); } });
+  output.isTTY = true;
+  output.cursorTo = () => true;
+  output.moveCursor = () => true;
+  output.clearLine = () => true;
+  output.clearScreenDown = () => true;
+  // Why: pre-written input would end the stream before readline writes the prompt, and a
+  // timed end can close readline between questions; end only after every line is consumed.
+  // Why: pre-writing answers races the awaits before the first prompt; a slow run ends the
+  // stream before readline creates the interface and every later question hits a closed
+  // readline. Each question writes readline's cursor-home sequence, so write the next
+  // answer only once its prompt has actually been emitted.
+  let index = 0;
+  const promptCount = () => [...transcript.matchAll(/\x1B\[1G\x1B\[0J/gu)].length;
+  let idleTicks = 0;
+  const writer = setInterval(() => {
+    if (index < answers.length && promptCount() > index) input.write(answers[index++]);
+    else if (index === answers.length && ++idleTicks > 4) { clearInterval(writer); input.end(); }
+  }, 10);
+  return { input, output, transcript: () => transcript };
+}
 const projectRoot = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/(?:[A-Za-z]:)/u, (value) => value.slice(1))), '..');
 
 // Windows PowerShell renders terminating errors through the host, which wraps long
@@ -351,8 +383,89 @@ test('local discovery selects the first sorted model from the first ready endpoi
   assert.equal(manifest.provider.trust_zone, 'loopback');
 });
 
-test('first run without discovery requires a real terminal', async () => {
-  const root = createScratchSync('nna-onboarding-required-');
+test('declining first-run provider setup installs a providerless deferred manifest', async () => {
+  const root = createScratchSync('nna-onboarding-deferred-');
+  const paths = userDataPaths({ home: root, environment: {} });
+  await ensureUserDataPaths(paths);
+  try {
+    const { input, output, transcript } = scriptedTty(['\n']);
+    const loaded = await loadStartupManifest({ paths, environment: {}, discover: async () => null, input, output });
+    assert.equal(loaded.providerless, true);
+    assert.equal(Object.keys(loaded.connectionRecords).length, 0);
+    assert.match(transcript(), /Configure a provider now/u);
+    const persisted = JSON.parse(await readFile(join(paths.config, 'manifest.json'), 'utf8'));
+    assert.equal(persisted.provider_setup, 'deferred');
+    assert.equal(persisted.connections, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a failed interactive provider setup degrades to deferred instead of failing first run', async () => {
+  const root = createScratchSync('nna-onboarding-degraded-');
+  const paths = userDataPaths({ home: root, environment: {} });
+  await ensureUserDataPaths(paths);
+  try {
+    // Accept setup, then submit no model: model_required must not abort the install.
+    const { input, output, transcript } = scriptedTty(['y\n', 'http://127.0.0.1:11434/v1\n', '\n']);
+    const loaded = await loadStartupManifest({ paths, environment: {}, discover: async () => null, input, output });
+    assert.equal(loaded.providerless, true);
+    assert.match(transcript(), /Provider setup failed \(model_required\)/u);
+    assert.match(transcript(), /Continuing without a provider/u);
+    const persisted = JSON.parse(await readFile(join(paths.config, 'manifest.json'), 'utf8'));
+    assert.equal(persisted.provider_setup, 'deferred');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a persisted deferred manifest reloads without a provider and without re-prompting', async () => {
+  const root = createScratchSync('nna-onboarding-deferred-reload-');
+  const paths = userDataPaths({ home: root, environment: {} });
+  await ensureUserDataPaths(paths);
+  try {
+    const { input, output } = scriptedTty(['\n']);
+    await loadStartupManifest({ paths, environment: {}, discover: async () => null, input, output });
+    let discovered = false;
+    let prompted = false;
+    const reloadOutput = { isTTY: true, write: () => { prompted = true; } };
+    const reloaded = await loadStartupManifest({
+      paths, environment: {}, discover: async () => { discovered = true; return null; }, input: { isTTY: true }, output: reloadOutput,
+    });
+    assert.equal(reloaded.providerless, true);
+    assert.equal(discovered, false);
+    assert.equal(prompted, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('providerless deferred configuration routes to nothing and turns report setup_required', async () => {
+  const manifest = resolveManifest({ persistence: 'durable', provider_setup: 'deferred' });
+  assert.equal(manifest.providerless, true);
+  const router = new ModelRouter(manifest);
+  assert.deepEqual(router.candidates('primary', { requiredCapabilities: ['tools'] }), []);
+  assert.throws(() => router.resolve('primary'), { code: 'route_capability_unavailable' });
+  await assert.rejects(preparePrimaryRoutes({ config: manifest, router }, null), { code: 'setup_required' });
+  // A configured manifest that names a missing connection keeps failing loudly at resolve time.
+  assert.throws(() => resolveManifest({
+    persistence: 'durable',
+    connections: [{ id: 'a', endpoint: 'http://127.0.0.1:9/v1', trust_zone: 'loopback' }],
+    model_selections: [{ id: 'a', connection_id: 'a', model: 'm' }],
+    routes: { primary: { selection_id: 'gone' } },
+  }), { code: 'route_profile_missing' });
+});
+
+test('a providerless engine initializes and reports setup_required on turn submission', async () => {
+  const { SessionEngine } = await import('../src/engine.js');
+  const root = createScratchSync('nna-deferred-engine-');
+  const engine = new SessionEngine({ telemetry: false, surface: 'interactive_tui', output: async () => {},
+    hookRoot: join(root, 'hooks'), skillRoots: [],
+    config: resolveManifest({ persistence: 'ephemeral', provider_setup: 'deferred', workspace_root: root, dream: { enabled: false } }),
+    modelRuntime: { resolve: async () => ({ contextWindowTokens: 20000, outputLimitTokens: 1024, source: 'fixture' }) } });
+  try {
+    await engine.initialize();
+    const turn = await engine.submit({ request_id: 't1', content: 'Hello' }, 'operator');
+    assert.equal(turn.outcome, 'failed');
+    assert.equal(turn.failure.code, 'setup_required');
+  } finally { await engine.shutdown({ type: 'shutdown', request_id: 's' }); }
+});
+
+test('first run without discovery requires a real terminal', async () => {  const root = createScratchSync('nna-onboarding-required-');
   const paths = userDataPaths({ home: root, environment: {} });
   await ensureUserDataPaths(paths);
   try {

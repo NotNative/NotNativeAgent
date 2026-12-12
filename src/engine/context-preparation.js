@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from 'node:crypto';
+import { preparePrimaryRoutes, requireConfiguredProvider } from './primary-routes.js';
 import { buildReportedContext } from './context-status.js';
 import { buildContext } from '../context.js';
 import { providerRequest } from './runtime-helpers.js';
@@ -26,6 +27,7 @@ export const COMPACTION_TRIGGERS = Object.freeze({
 });
 
 export async function prepareEngineContext(engine, records, content, active, force, operations) {
+  requireConfiguredProvider(engine);
   const routes = engine.router.candidates('primary', { requiredCapabilities: ['tools'] });
   if (routes.length === 0) throw new ContractError('provider_route_missing', 'no Primary provider route can satisfy the required capabilities');
   // Invariant: retain the primary model's full context until a fallback is actually needed.

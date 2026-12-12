@@ -29,7 +29,12 @@ export class ModelRouter {
     const required = [...new Set([...routeCapabilities, ...optionCapabilities])];
     const targetRole = orderedRoles(this.config.routes, role);
     const profile = this.config.connectionRecords[route.providerId];
-    if (!profile) throw new ContractError('route_profile_missing', 'route profile is unavailable');
+    if (!profile) {
+      // Why: a deferred-setup configuration routes to nothing; an empty candidate list is
+      // the honest answer. A named-but-missing profile in a configured manifest stays an error.
+      if (route.providerId === null) return Object.freeze([]);
+      throw new ContractError('route_profile_missing', 'route profile is unavailable');
+    }
     if (incompatible(profile, required)) return Object.freeze([]);
     const logicalRequestId = options.logicalRequestId ?? newId('route');
     return Object.freeze([Object.freeze({
