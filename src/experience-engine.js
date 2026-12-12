@@ -33,7 +33,7 @@ import { sweepWorkspaceModels } from './experience/model-sweep.js';
 import { publishWorkspaceConfiguration } from './experience/configuration-publication.js';
 import { configurationIntent } from './experience/configuration-intents.js';
 import { providerAdditionPlan, providerCatalogEntries, routePresentation, specialistRouteEntries } from './experience/provider-catalog.js';
-import { clearWorkspaceProviderRole, configureWorkspaceProviderRoute, deleteWorkspaceProvider, selectWorkspaceModel, selectWorkspaceProviderRole } from './experience/provider-routing.js';
+import { clearWorkspaceProviderRole, configureWorkspaceProviderRoute, deleteWorkspaceProvider, selectWorkspaceModel, selectWorkspaceProviderRole, selectWorkspaceRoleModel } from './experience/provider-routing.js';
 import { runGatewayCommand } from './gateway-cli.js';
 import { runOpencodeServiceCommand } from './opencode-cli.js';
 import { runWebFetchCommand } from './web-fetch-cli.js';
@@ -305,6 +305,7 @@ export class ExperienceEngine {
   }
   async followPrimaryRoute() { return this.usePrimaryRoute(); }
   selectProviderForRole(role, providerId) { return selectWorkspaceProviderRole(this, role, providerId); }
+  selectRoleModel(role, providerId, model) { return selectWorkspaceRoleModel(this, role, providerId, model); }
   clearProviderForRole(role) { return clearWorkspaceProviderRole(this, role); } configureProviderRoute(role, setting, value) { return configureWorkspaceProviderRoute(this, role, setting, value); }
   async addProvider(input) {
     if (this.projection.active().role !== 'primary') {

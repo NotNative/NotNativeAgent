@@ -18,8 +18,23 @@ function providerProfile(config, providerId) {
   return config.connectionRecords[providerId];
 }
 
-export async function selectWorkspaceProviderRole(workspace, role, providerId) {
+// Why: a model menu pick for a specialist role names both the connection and the exact model, so
+// the route pins that pair instead of silently following the connection's default model.
+export async function selectWorkspaceRoleModel(workspace, role, providerId, model) {
+  if (role === PRIMARY_ROLE) return selectWorkspaceModel(workspace, providerId, model);
+  if (typeof model !== 'string' || model.length === 0 || model.length > 256) {
+    throw new ContractError('invalid_model', 'model name is required and bounded');
+  }
   const active = workspace._active();
+  const current = routeConfiguration(active);
+  providerProfile(current, providerId);
+  workspace._requireMainSpecialistManagement();
+  await workspace._publishSpecialistRoutes(withRoleRoute(workspace.config, role, providerId, model),
+    configurationIntent('route', { role }));
+  return { scope: SCOPES.global, role, providerId, model };
+}
+
+export async function selectWorkspaceProviderRole(workspace, role, providerId) {  const active = workspace._active();
   const current = routeConfiguration(active);
   const profile = providerProfile(current, providerId);
   if (role !== PRIMARY_ROLE) {

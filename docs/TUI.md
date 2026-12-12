@@ -271,38 +271,38 @@ If filesystem cleanup cannot be verified, NNA records and displays `cleanup_fail
 instead of falsely claiming rejection/removal; the managed identity remains available
 for an explicit removal retry after the filesystem condition is resolved.
 
-`/provider` opens the configured-provider menu and `/model` queries the selected provider's
-model catalog before opening its model menu. Use Up/Down to choose and Enter to apply.
-`/provider ID` and `/model NAME` are direct equivalents. Manage profiles from Main with
+`/provider` opens the provider connection menu and `/model` opens the role-routing model menu
+after querying every connection's model catalog. Use Up/Down to choose and Enter to apply.
+Manage connections from Main with
 `/provider add`, `/provider edit`, `/provider test`, and `/provider delete`; provider setup
 qualifies chat, image, single-tool, and batch-tool request shapes before saving; run `/help` for
-their exact forms. Those operations are also selectable inside `/provider`; Enter closes
-the menu and places the corresponding command form in the editor for completion.
+their exact forms. Those operations are also selectable inside `/provider`. `/providers` never
+assigns a model to a job: Enter on a connection opens its manage menu, and which model serves
+each job is chosen in `/model`.
 The guided form can enter a masked API key, select an enabled saved secret, omit authentication,
 or use an environment-variable name as an advanced compatibility source. Entered values are
-encrypted in the Secret Broker; profile configuration contains only the record and field reference.
+encrypted in the Secret Broker; connection configuration contains only the record and field reference.
 Deletion is refused while any conversation Primary route or global specialist role still uses the
-profile, and every persisted manifest replacement retains a last-known-good `.bak` file. Left/Right
-selects a pronounced Primary, Sub-agents, Permission reviewer, or Vision role tab. Only Main's
-Primary tab exposes profile-management actions. Primary is conversation-specific: Main supplies
+connection, and every persisted manifest replacement retains a last-known-good `.bak` file.
+`/model` is the single place a job's model is chosen. Its Primary, Sub-agents, Permission
+reviewer, and Vision tabs list every reachable connection and model pair with the active choice
+badged per tab; a selection saves and the menu stays open with the badge updated, so several
+roles can be set in one visit. Left/Right switches the role tab. Only Main can change specialist
+roles; Primary is conversation-specific: Main supplies
 the one-time default copied by new tabs, while existing tabs retain their own routes. Reviewer,
 Sub-agents, and Vision are global workspace roles and can be assigned or cleared only from Main;
 changes propagate to every open and saved tab. A cleared specialist resolves to the requesting
 tab's Primary selection. Vision resolves to a vision-capable model when one exists; when no
 configured model reports image support, NNA names the attachment and reports that no
-vision-capable model is configured instead of retrying. The
-direct clear form is `/provider ROLE clear`. “Copy Main” copies only Main's Primary route once.
-`/model` changes only the active conversation's temporary
-primary-model override and does not rewrite the provider connection. Configuration changes are
+vision-capable model is configured instead of retrying. Each tab's Settings entry configures
+that route's model settings (timeout, temperature, output tokens, reasoning effort, thinking
+mode). `/model NAME` remains the direct form for the conversation's primary model. First-run
+provider setup is optional: declining or failing it leaves NNA providerless, and turns report
+`setup_required` until a connection is added. Configuration changes are
 immediate while idle and take effect at the next model boundary while a turn is running.
-`/routing` shows every role and the model selection that serves it. A role that is not
-assigned reports that it follows Primary. From Main, a role can be assigned a selection or,
-for a specialist role, cleared back to inheritance. Direct forms are
-`/routing ROLE ID` and `/routing ROLE clear`. `/provider` remains the profile manager and
-`/model` remains the model chooser.
 
 `/config` is the keyboard-driven hub for focused configuration surfaces. It opens the
-Provider, Routing, Model, MCP, WebSearch, and Workspace Trust managers without duplicating their
+Provider, Model, MCP, WebSearch, and Workspace Trust managers without duplicating their
 logic. Esc returns to the hub when a manager was opened from it. The hub does not expose
 memory service policy, attachment admission, context ceilings, recovery behavior,
 deadlines, concurrency, or key maps as ordinary toggles.

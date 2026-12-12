@@ -2,15 +2,6 @@
 import { contextPercentText } from './context.js';
 import { createConfirmationOverlay, createMenuOverlay } from './surface-engine.js';
 export { modelOverlay } from './model-overlay.js';
-const PROVIDER_ROLE_LABELS = Object.freeze({
-  primary: 'Primary', subagent: 'Sub-agents', reviewer: 'Permission reviewer', vision: 'Vision',
-});
-const PROVIDER_ROLE_PURPOSES = Object.freeze({
-  primary: 'Choose the active inference profile for this conversation and eligible work.',
-  subagent: 'Global profile used when NNA delegates work to sub-agents.',
-  reviewer: 'Global profile used for permission and safety review.',
-  vision: 'Global profile used for image analysis when the requesting agent cannot process images.',
-});
 export function auditOverlay(entries, governance = [], health = null) {
   if ((!Array.isArray(entries) || entries.length === 0)
       && (!Array.isArray(governance) || governance.length === 0) && !health) {
@@ -47,82 +38,46 @@ export function auditOverlay(entries, governance = [], health = null) {
   }
   return overlay('audit', 'Governance audit', lines);
 }
+// Why: /providers only manages connections to inferencing providers. Which model serves which
+// job lives in /model; there is no role tab, assignment, or route setting here.
 export function providerOverlay(engine, options = {}) {
-  const role = options.role ?? 'primary';
-  const active = engine.config.routes?.[role] ?? {};
-  const labels = PROVIDER_ROLE_LABELS;
-  const roleLabel = labels[role] ?? role;
-  const assigned = role === 'primary' || active.assigned !== false;
-  const manageProfiles = role === 'primary' && options.canManage;
-  const purpose = PROVIDER_ROLE_PURPOSES[role], scope = providerScope(role, options.isMain);
-  const authorityWarning = role === 'primary' && options.isMain === false;
+  const connections = Object.values(engine.config.connectionRecords);
   const lines = [
-    ...(authorityWarning ? ['! Profile management unavailable here — this Console does not own Main workspace authority.',
-      'Existing profiles remain selectable. Use the [* Main *] authority Console to add, edit, test, or delete profiles.', ''] : []),
-    purpose,
+    'Connect NNA to inferencing providers. Each connection names an OpenAI-compatible endpoint',
+    'and its default model. Choose which model serves each job with /model.',
     '',
-    `Scope     ${scope}`,
-    `Role      ${roleLabel}`,
-    `Profile   ${assigned ? active.providerId : 'Not assigned'}`,
-    `Model     ${assigned ? active.model : "Requesting conversation's Primary is used"}`,
   ];
-  const items = [providerRouteSettingsAction(engine.config, role, active, roleLabel)];
-  if (role === 'primary' && options.inheritRoute) items.push({
-    id: 'inherit', label: 'Copy Primary profile from Main',
-    detail: 'One-time primary-route copy; global specialist roles remain shared.',
-    section: 'Conversation route',
-  });
-  if (role !== 'primary') items.push({
-    id: 'clear-role', label: 'No dedicated profile', badge: assigned ? '' : 'active',
-    detail: 'Clear this global assignment; each requesting conversation then uses its own Agent profile.',
-    section: `${roleLabel} assignment`,
-  });
-  for (const profile of Object.values(engine.config.connectionRecords)) {
-    const isActive = assigned && profile.id === active.providerId;
+  const authorityWarning = options.isMain === false;
+  if (authorityWarning) lines.unshift(
+    '! Connection management unavailable here — this Console does not own Main workspace authority.',
+    'Existing connections remain listed. Use the [* Main *] authority Console to add, edit, test, or delete connections.',
+    '',
+  );
+  const items = connections.map((profile) => {
     const isAuthenticated = Boolean(profile.credential || profile.credentialEnv);
-    items.push({
+    return {
       id: profile.id,
       label: profile.displayName,
-      detail: `${profile.id} · ${profile.model} · ${profile.endpoint}${isAuthenticated ? ' · Authenticated' : ''}${isActive ? ' · Active' : ''}`,
-      section: role === 'primary' ? 'Provider profiles' : `Assign profile to ${roleLabel}`,
-    });
-  }
-  if (manageProfiles) {
+      detail: `${profile.id} · ${profile.model} · ${profile.endpoint}${isAuthenticated ? ' · Authenticated' : ''}`,
+      section: 'Connections',
+    };
+  });
+  if (options.canManage !== false) {
     items.push(
-      providerAction('add', 'Add provider profile', 'Connect an inference endpoint and choose its default model'),
-      providerAction('edit', 'Edit provider profile', 'Change its endpoint, default model, or credential reference'),
+      providerAction('add', 'Add provider connection', 'Connect an inference endpoint and choose its default model'),
+      providerAction('edit', 'Edit provider connection', 'Change its endpoint, default model, or credential reference'),
       providerAction('limits', 'Set model limits', 'Configure context and output-token limits'),
       providerAction('tool-calls', 'Set tool-call mode', 'Require one generated call or allow a provider-compatible batch'),
-      providerAction('test', 'Test provider profile', 'Verify discovery and tool-call compatibility'),
-      providerAction('delete', 'Delete unused profile', 'Remove a profile that is not assigned to a role'),
+      providerAction('test', 'Test provider connection', 'Verify discovery and tool-call compatibility'),
+      providerAction('delete', 'Delete unused connection', 'Remove a connection that is not assigned to a role'),
     );
   }
   return Object.freeze({
-    ...menuOverlay('provider', 'Providers', lines, items, options.selectedId ?? (assigned ? active.providerId : 'clear-role')),
-    lineKinds: authorityWarning ? Object.freeze(['warning', 'body', '', ...lines.slice(3).map(() => 'body')]) : undefined,
-    tabs: Object.freeze(Object.entries(labels).map(([id, label]) => Object.freeze({ id, label, active: id === role }))),
-    role,
-    actionLabel: providerActionLabel(role, options.canAssign, manageProfiles),
+    ...menuOverlay('provider', 'Providers', lines, items, options.selectedId ?? items[0]?.id),
+    actionLabel: options.canManage === false
+      ? 'Up/Down choose · Enter manage · Esc close'
+      : 'Up/Down choose · Enter manage connection · Esc close',
   });
-}
-function providerActionLabel(role, canAssign, manageProfiles) {
-  if (role !== 'primary' && canAssign === false) return 'Left/Right role · Global assignments are managed from Main';
-  if (manageProfiles) return 'Left/Right role · Up/Down choose · Enter make active/manage';
-  return role === 'primary' ? 'Left/Right role · Up/Down choose · Enter make active'
-    : 'Left/Right role · Up/Down choose · Enter assign/clear';
-}
-function providerRouteSettingsAction(config, role, route, roleLabel) {
-  return {
-    id: 'route-settings', label: 'Settings', badge: role === 'primary'
-      ? (config.limits.providerOverrideMs === null ? 'defaults' : 'configured')
-      : (route.deadlineOverrideMs === null ? 'Primary timeout' : 'custom timeout'),
-    detail: role === 'primary' ? 'Inspect and configure the Primary route settings.'
-      : 'Inspect and configure this route; timeout overrides can return to Primary.', section: `${roleLabel} route`,
-  };
-}
-function providerScope(role, isMain) {
-  if (role !== 'primary') return 'Global workspace role (shared by every conversation)';
-  return isMain ? 'Main workspace default (new conversations copy this once)' : 'This conversation only';
 }
 export function configOverlay(engine, options = {}) {
   const config = engine.config ?? engine;
@@ -136,9 +91,8 @@ export function configOverlay(engine, options = {}) {
   ];
   if (options.status) lines.push('', options.status);
   const items = [
-    { id: 'provider', label: 'Provider connections and role routing', detail: `${Object.keys(config.connectionRecords).length} configured connections` },
-    { id: 'routing', label: 'Role routing', detail: 'Choose which model selection serves each role' },
-    { id: 'model', label: 'Active model', detail: 'Choose a conversation-local model from the active provider connection' },
+    { id: 'provider', label: 'Provider connections', detail: `${Object.keys(config.connectionRecords).length} configured connections` },
+    { id: 'model', label: 'Models · role routing', detail: 'Choose which model serves each job' },
     { id: 'mcp', label: 'MCP servers', detail: `${config.mcpServers?.length ?? 0} configured servers` },
     { id: 'secrets', label: 'Secrets', detail: 'Manage write-only credentials in the local NNA broker' },
     { id: 'websearch', label: 'WebSearch', detail: 'Configure, test, or locally deploy SearXNG' },

@@ -22,11 +22,16 @@ const SETTINGS = Object.freeze({
 });
 
 export function beginProviderRouteSettingsSelection(selected, workspace, overlay) {
-  if (overlay?.kind !== 'provider' || selected?.id !== 'route-settings') return false;
-  const editable = overlay.role === 'primary' || overlay.canAssign !== false;
-  workspace.projection.openOverlay(routeSettingsOverlay(routeConfig(workspace, overlay.role), overlay.role, {
-    editable, parentProvider: overlay,
-  }));
+  // Why: model route settings open from the /model menu now; /providers has no route entry.
+  if (selected?.id !== 'settings' || !['model'].includes(overlay?.kind)) return false;
+  if (overlay.canManage === false) {
+    workspace.projection.showNotice('model', 'Change model settings from the Main conversation.');
+    return true;
+  }
+  workspace.projection.openOverlay(routeSettingsOverlay(
+    overlay.role === 'primary' ? workspace.activeConfig() : workspace.config, overlay.role,
+    { parentProvider: overlay },
+  ));
   return true;
 }
 

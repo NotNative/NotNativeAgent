@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../ids.js';
-import { modelOverlay, providerOverlay, valueOverlay } from './overlays.js';
+import { providerOverlay, valueOverlay } from './overlays.js';
+import { openModelMenu } from './model-menu.js';
 
-const PRIMARY_ROLE = 'primary';
 const PROVIDER_MUTATIONS = new Set(['add', 'edit', 'limits', 'tool-calls']);
 
 export async function handleProviderCommand(argument, workspace, helpers) {
@@ -20,33 +20,13 @@ export async function handleProviderCommand(argument, workspace, helpers) {
     workspace.projection.openOverlay(valueOverlay('provider-test', `Provider test · ${values[1]}`, result));
     return;
   }
-  if (values.length > 2) throw invalid('use /provider, /provider ID, /provider ROLE ID, or a provider management command');
-  if (values.length === 2) {
-    if (values[1] === 'clear') await workspace.clearProviderForRole(values[0]);
-    else await workspace.selectProviderForRole(values[0], values[1]);
-    const scope = providerRouteScope(values[0], workspace.projection.active()?.role);
-    workspace.projection.showNotice('route', `${values[0]} assignment ${values[1] === 'clear' ? 'cleared' : 'updated'} for ${scope}.`);
-    return;
-  }
-  if (values.length === 1) {
-    await workspace.selectProviderForRole(PRIMARY_ROLE, values[0]);
-    workspace.projection.showNotice('route', helpers.routeNotice(workspace));
-    return;
-  }
+  if (values.length > 1) throw invalid('use /provider, or a provider management command');
+  if (values.length === 1) throw invalid('use /provider, /provider add|edit|limits|tool-calls|test|delete — model choice per role lives in /model');
   const projected = workspace.projection.active();
   if (!projected) throw new ContractError('provider_session_missing', 'no active conversation is available');
   workspace.projection.openOverlay(providerOverlay({ config: workspace.activeConfig() }, {
-    role: PRIMARY_ROLE, inheritRoute: projected.role === PRIMARY_ROLE ? null : workspace.config?.routes?.primary ?? null,
-    canManage: projected.role === PRIMARY_ROLE, isMain: projected.role === PRIMARY_ROLE, canAssign: true,
+    canManage: projected.role === 'primary', isMain: projected.role === 'primary',
   }));
-}
-
-export async function applyModelChoice(selected, workspace) {
-  // Why: a sweep row names both the connection and the model, so the pick selects that pair.
-  if (typeof selected?.value?.providerId === 'string') {
-    return workspace.selectRoute(selected.value.providerId, selected.value.model);
-  }
-  return workspace.selectModel(selected.id);
 }
 
 export async function handleModelCommand(argument, workspace, helpers) {
@@ -60,21 +40,7 @@ export async function handleModelCommand(argument, workspace, helpers) {
     workspace.projection.showNotice('route', helpers.modelNotice(workspace));
     return;
   }
-  let models = [], rows = [], discoveryError;
-  try {
-    // Compatibility: a workspace that does not implement the sweep keeps the single-provider discovery
-    // path, so a surface built against the older engine shape still answers.
-    rows = typeof workspace.modelSweep === 'function' ? await workspace.modelSweep() : [];
-    if (rows.length === 0) models = await workspace.availableModels();
-  } catch (error) {
-    models = [workspace.activeConfig().routes.primary.model];
-    discoveryError = error.code ?? error.message ?? 'provider unavailable';
-  }
-  const projected = workspace.projection.active();
-  if (!projected) throw new ContractError('provider_session_missing', 'no active conversation is available');
-  workspace.projection.openOverlay(modelOverlay({ config: workspace.activeConfig() }, models, {
-    rows, discoveryError, inheritRoute: projected.role === PRIMARY_ROLE ? null : workspace.config?.routes?.primary ?? null,
-  }));
+  await openModelMenu(workspace);
 }
 
 async function mutateProvider(values, workspace, helpers) {
@@ -109,9 +75,4 @@ function requireLength(values, length, message) {
 
 function invalid(message) {
   return new ContractError('provider_command_invalid', message);
-}
-
-function providerRouteScope(role, activeRole) {
-  if (role !== PRIMARY_ROLE) return 'all conversations';
-  return activeRole === PRIMARY_ROLE ? 'the Main workspace default' : 'this conversation';
 }

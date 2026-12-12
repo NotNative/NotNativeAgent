@@ -1485,58 +1485,50 @@ test('provider and model overlays expose keyboard-selectable route choices', () 
     routes: { primary: { provider_id: 'one', model: 'a' } },
   }) };
   const providers = providerOverlay(engine);
-  const models = modelOverlay(engine, ['a', 'c']);
-  assert.deepEqual(providers.items.map((item) => item.id), ['route-settings', 'one', 'two']);
-  assert.match(providers.items[1].detail, / · Authenticated · Active$/u);
-  assert.doesNotMatch(providers.items[2].detail, /Authenticated|Active/u);
-  assert.doesNotMatch(providers.items[1].detail, /loopback/u);
-  assert.equal(providers.items[1].section, 'Provider profiles');
-  assert.equal(providers.tabs.find((tab) => tab.active).id, 'primary');
+  assert.deepEqual(providers.items.map((item) => item.id), ['one', 'two',
+    'action:add', 'action:edit', 'action:limits', 'action:tool-calls', 'action:test', 'action:delete']);
+  assert.match(providers.items[0].detail, / · Authenticated$/u);
+  assert.doesNotMatch(providers.items[0].detail, / · Active/u);
+  assert.equal(providers.items[0].section, 'Connections');
+  assert.equal(providers.tabs, undefined);
   assert.doesNotMatch(providers.lines.join('\n'), /\/provider add/u);
-  assert.deepEqual(models.items.map((item) => item.id), ['a', 'c']);
-  assert.match(models.lines.join('\n'), /Provider  http:\/\/127\.0\.0\.1:1\/v1/u);
-  assert.equal(models.items[0].badge, 'current · default');
-  assert.equal(models.items[0].detail, undefined);
+  // Why: the sweep offers each connection and model pair; the primary tab marks the pair in use.
+  const rows = [
+    { connection_id: 'one', connection_name: 'One', endpoint: 'http://127.0.0.1:1/v1', model: 'a', status: 'observed' },
+    { connection_id: 'two', connection_name: 'Two', endpoint: 'http://127.0.0.1:2/v1', model: 'c', status: 'observed' },
+  ];
+  const models = modelOverlay(engine, { rows });
+  assert.deepEqual(models.items.map((item) => item.id), ['one/a', 'two/c', 'settings']);
+  assert.match(models.lines.join('\n'), /Current       a · one/u);
+  assert.match(models.items[0].badge, /(^| · )active/u);
+  assert.doesNotMatch(models.items[1].badge, /active/u);
   const projection = new TuiProjection();
   projection.addSession('s1', 'Main', { model: 'a', provider: 'one' });
   projection.openOverlay(providers);
   projection.moveOverlaySelection(1);
   assert.equal(projection.overlay.items[projection.overlay.selected].id, 'two');
-  assert.match(new TuiRenderer().frame(projection, { width: 100, height: 24 }), /Enter make active/u);
+  assert.match(new TuiRenderer().frame(projection, { width: 100, height: 24 }), /Enter manage connection/u);
   projection.openOverlay(models);
   const modelFrame = new TuiRenderer().frame(projection, { width: 100, height: 24, color: false });
-  assert.match(modelFrame, /Choose the model for this conversation/u);
-  assert.match(modelFrame, /› a  \[current · default\]/u);
+  assert.match(modelFrame, /Choose the model that answers normal messages/u);
+  assert.match(modelFrame, /› a  \[One · active/u);
   assert.doesNotMatch(modelFrame, /Use with/u);
   const coloredModelFrame = new TuiRenderer().frame(projection, { width: 100, height: 24, color: true });
   assert.match(coloredModelFrame, /\u001b\[1;38;5;213;48;5;236m›/u);
-  assert.match(coloredModelFrame, /\u001b\[38;5;245mProvider/u);
-  const managed = providerOverlay(engine, { canManage: true });
-  assert.deepEqual(managed.items.slice(-6).map((item) => item.id), [
-    'action:add', 'action:edit', 'action:limits', 'action:tool-calls', 'action:test', 'action:delete',
-  ]);
-  assert.equal(managed.items.at(-1).section, 'Manage profiles');
-  projection.openOverlay(managed);
+  assert.match(coloredModelFrame, /\u001b\[38;5;245mCurrent/u);
+  projection.openOverlay(providers);
   const providerFrame = new TuiRenderer().frame(projection, { width: 100, height: 30, color: false });
-  assert.match(providerFrame, /PROVIDER PROFILES/u);
+  assert.match(providerFrame, /CONNECTIONS/u);
   assert.match(providerFrame, /MANAGE PROFILES/u);
-  assert.match(providerFrame, /http:\/\/127\.0\.0\.1:1\/v1 · Authenticated · Active/u);
+  assert.match(providerFrame, /http:\/\/127\.0\.0\.1:1\/v1 · Authenticated/u);
   assert.doesNotMatch(providerFrame, /\/provider add ID ENDPOINT/u);
-  assert.doesNotMatch(providerFrame, /Profile management unavailable/u);
+  assert.doesNotMatch(providerFrame, /management unavailable/u);
   const secondary = providerOverlay(engine, { canManage: false, isMain: false });
   projection.openOverlay(secondary);
   const secondaryFrame = new TuiRenderer().frame(projection, { width: 100, height: 30, color: false });
-  assert.match(secondaryFrame, /! Profile management unavailable here/u);
-  assert.match(secondaryFrame, /Existing profiles remain selectable/u);
+  assert.match(secondaryFrame, /! Connection management unavailable here/u);
+  assert.match(secondaryFrame, /Existing connections remain listed/u);
   assert.equal(secondary.items.some((item) => item.id.startsWith('action:')), false);
-  const coloredSecondary = new TuiRenderer().frame(projection, { width: 100, height: 30, color: true });
-  assert.match(coloredSecondary, /\u001b\[38;5;214m! Profile management unavailable here/u);
-  const reviewer = providerOverlay(engine, { role: 'reviewer', canManage: true });
-  assert.equal(reviewer.items[reviewer.selected].id, 'clear-role');
-  assert.equal(reviewer.items[reviewer.selected].badge, 'active');
-  assert.equal(reviewer.items.some((item) => item.id.startsWith('action:')), false);
-  assert.equal(reviewer.tabs.find((tab) => tab.active).id, 'reviewer');
-  assert.match(new TuiRenderer().frame(projection, { width: 100, height: 30, color: false }), /\[ PRIMARY \]/u);
   assert.equal(overlayCommandDraft('provider', 'action:add'), null);
 });
 
@@ -1544,7 +1536,7 @@ test('configuration hub lists each focused manager without engine-policy control
   const resolved = config(process.cwd());
   const view = configOverlay({ config: resolved });
   assert.deepEqual(view.items.map((item) => item.id), [
-    'provider', 'routing', 'model', 'mcp', 'secrets', 'websearch', 'webfetch', 'gateway', 'opencode', 'context', 'workspace-trust', 'hooks', 'extensions',
+    'provider', 'model', 'mcp', 'secrets', 'websearch', 'webfetch', 'gateway', 'opencode', 'context', 'workspace-trust', 'hooks', 'extensions',
   ]);
   assert.equal(overlayCommandDraft('config', 'action:recovery'), null);
   const projection = new TuiProjection();
@@ -1552,7 +1544,8 @@ test('configuration hub lists each focused manager without engine-policy control
   projection.openOverlay(view);
   const frame = new TuiRenderer().frame(projection, { width: 100, height: 36 });
   assert.match(frame, /Choose a configuration area/u);
-  assert.match(frame, /Provider connections and role routing/u);
+  assert.match(frame, /Provider connections/u);
+  assert.match(frame, /Models · role routing/u);
   assert.match(frame, /MCP servers/u);
   assert.match(frame, /Workspace trust/u);
   assert.doesNotMatch(frame, /Require memory|Retain attachments|Set context budget|Set recovery budgets|Set runtime deadlines|Set concurrency/u);

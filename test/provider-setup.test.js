@@ -5,6 +5,7 @@ import { resolveManifest } from '../src/config.js';
 import { withProvider, withRouteSetting, withRuntimeLimits, withUpdatedProvider } from '../src/provider/route-configuration.js';
 import { TuiProjection } from '../src/experience/projection.js';
 import { providerOverlay } from '../src/tui/overlays.js';
+import { modelOverlay } from '../src/tui/model-overlay.js';
 import { handleActions } from '../src/tui.js';
 import {
   beginProviderRouteSettingsSelection, handleProviderRouteSettingsAction,
@@ -259,11 +260,11 @@ test('Primary owns route defaults while specialist timeout overrides can return 
     },
   };
   for (const role of ['primary', 'subagent', 'reviewer', 'vision']) {
-    assert.equal(providerOverlay({ config }, { role }).items.some((item) => item.id === 'route-settings'), true);
+    assert.equal(modelOverlay({ config }, { role, rows: [] }).items.some((item) => item.id === 'settings'), true);
   }
-  const mainProviders = providerOverlay({ config }, { role: 'primary', canAssign: true, isMain: true });
-  const routeSettings = mainProviders.items.find((item) => item.id === 'route-settings');
-  assert.equal(beginProviderRouteSettingsSelection(routeSettings, workspace, mainProviders), true);
+  const modelMenu = modelOverlay({ config }, { role: 'primary', rows: [] });
+  const routeSettings = modelMenu.items.find((item) => item.id === 'settings');
+  assert.equal(beginProviderRouteSettingsSelection(routeSettings, workspace, modelMenu), true);
   assert.equal(projection.overlay.kind, 'provider-route-settings');
   assert.match(projection.overlay.lines.join('\n'), /Overall attempt timeout  No limit \(trusted local · operator cancellation\)/u);
   assert.match(projection.overlay.lines.join('\n'), /Temperature {14}Provider default/u);
@@ -335,8 +336,8 @@ test('Primary owns route defaults while specialist timeout overrides can return 
   await handleProviderRouteSettingsAction({ action: 'submit' }, workspace);
   assert.equal(config.routes.primary.enableThinking, false);
 
-  const reviewerProviders = providerOverlay({ config }, { role: 'reviewer', canAssign: true, isMain: true });
-  assert.equal(beginProviderRouteSettingsSelection(reviewerProviders.items[0], workspace, reviewerProviders), true);
+  const reviewerModels = modelOverlay({ config }, { role: 'reviewer', rows: [] });
+  assert.equal(beginProviderRouteSettingsSelection(reviewerModels.items.at(-1), workspace, reviewerModels), true);
   assert.match(projection.overlay.lines.join('\n'), /No limit \(trusted local · operator cancellation\)/u);
   await handleProviderRouteSettingsAction({ action: 'submit' }, workspace);
   projection.overlay.editor.set('120');

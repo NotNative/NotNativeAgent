@@ -7,7 +7,7 @@ import { availableIdentifier, availableSecretLabel, handleSetupFormAction, paren
 import { createConfirmationOverlay, createMenuOverlay } from './surface-engine.js';
 import { applyProviderDeletion, applyProviderToolCallMode, profileSelectionOverlay, toolCallModeOverlay } from './provider-management-overlays.js';
 
-const SETUP_KINDS = new Set(['provider-preset', 'provider-profile-select', 'provider-form',
+const SETUP_KINDS = new Set(['provider-preset', 'provider-manage', 'provider-profile-select', 'provider-form',
   'provider-auth-select', 'provider-secret-select', 'provider-model-select', 'provider-tool-call-mode', 'provider-delete-confirm',
 ]);
 const PROFILE_OPERATIONS = new Set(['edit', 'limits', 'tool-calls', 'test', 'delete']);
@@ -51,23 +51,7 @@ export function beginProviderManagementSelection(selected, workspace, overlay) {
   return true;
 }
 
-export function handleProviderRoleNavigation(action, workspace) {
-  const overlay = workspace.projection.overlay;
-  if (overlay?.kind !== 'provider' || !['left', 'right'].includes(action.action)) return false;
-  const roles = ['primary', 'subagent', 'reviewer', 'vision'];
-  const current = Math.max(0, roles.indexOf(overlay.role));
-  const direction = action.action === 'left' ? -1 : 1;
-  const role = roles[(current + direction + roles.length) % roles.length];
-  const projected = workspace.projection.active();
-  const config = role === 'primary' ? workspace.activeConfig() : workspace.config;
-  if (!config?.routes) throw new ContractError('provider_config_unavailable', 'provider routing configuration is unavailable');
-  workspace.projection.openOverlay(providerOverlay({ config }, {
-    role, inheritRoute: projected.role === 'primary' ? null : workspace.config?.routes?.primary ?? null,
-    canManage: projected.role === 'primary' && role === 'primary',
-    canAssign: projected.role === 'primary', isMain: projected.role === 'primary',
-  }));
-  return true;
-}
+export function handleProviderRoleNavigation() { return false; }
 
 export async function handleProviderSetupAction(action, workspace) {
   const overlay = workspace.projection.overlay; if (!isProviderSetupOverlay(overlay)) return false;
@@ -92,6 +76,8 @@ export async function handleProviderSetupAction(action, workspace) {
       operation: 'add', draft: { ...preset, credential: null, credentialEnv: '', model: '' }, stepIndex: 0,
       returnParent: overlay.returnParent,
     }));
+  } else if (overlay.kind === 'provider-manage') {
+    await selectProfileAction(overlay.profileId, { operation: selected.id, returnParent: overlay.returnParent }, workspace);
   } else if (overlay.kind === 'provider-profile-select') {
     await selectProfileAction(selected.id, overlay, workspace);
   } else if (overlay.kind === 'provider-auth-select') {

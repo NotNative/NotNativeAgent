@@ -16,8 +16,8 @@ import { compactActiveConversation, confirmConversationClear, handoffActiveConve
 import { handleAttachmentCommand } from './tui/attachment-command.js';
 import { handleMemoryCommand } from './tui/memory-command.js';
 import { handleMcpCommand } from './tui/mcp-command.js';
-import { applyModelChoice, handleModelCommand, handleProviderCommand } from './tui/provider-command.js';
-import { handleRoutingAction, handleRoutingCommand } from './tui/routing-overlay.js';import { handleWorkspaceTrust } from './tui/trust-command.js';
+import { handleModelCommand, handleProviderCommand } from './tui/provider-command.js';
+import { handleWorkspaceTrust } from './tui/trust-command.js';
 import { handleMouse, scrollPageUp } from './tui/mouse.js';
 import { attachDroppedPaths, copyTerminalSelection, rightClickClipboard, clearTerminalSelection, pasteClipboard } from './tui/clipboard-actions.js';
 import { recordTuiClick } from './tui/telemetry.js';
@@ -29,7 +29,8 @@ import { handlePendingQuestion } from './tui/question-input.js';
 import { handleGatewayCommand, handleGatewaySelection } from './tui/gateway-command.js';
 import { handleOpencodeCommand, handleOpencodeSelection } from './tui/opencode-command.js';
 import { handleWebFetchCommand } from './tui/webfetch-command.js'; import { beginWebFetchManagementSelection, handleWebFetchSetupAction } from './tui/webfetch-setup.js'; import { beginWebSearchManagementSelection, handleWebSearchSetupAction } from './tui/websearch-setup.js';
-import { beginProviderManagementSelection, handleProviderRoleNavigation, handleProviderSetupAction } from './tui/provider-setup.js'; import { beginProviderRouteSettingsSelection, handleProviderRouteSettingsAction } from './tui/provider-route-settings.js';
+import { beginProviderManagementSelection, handleProviderSetupAction } from './tui/provider-setup.js'; import { beginProviderRouteSettingsSelection, handleProviderRouteSettingsAction } from './tui/provider-route-settings.js';
+import { handleModelMenuAction } from './tui/model-menu.js';
 import { beginMcpManagementSelection, handleMcpSetupAction } from './tui/mcp-setup.js';
 import { DestructiveKeyGuard, handleDestructiveCancel, handleDestructiveEscape } from './tui/destructive-key-guard.js';
 import { handleResumeCommand, openRuntimeInspection } from './tui/runtime-inspection.js';
@@ -244,11 +245,14 @@ async function handleOverlayAction(action, workspace) {
       await openConfigurationSection(selected.id, workspace);
       return;
     }
-    if (selected.id === 'inherit') await workspace.usePrimaryRoute();
-    else if (overlay.kind === 'provider' && selected.id === 'clear-role') await workspace.clearProviderForRole(overlay.role);
+    if (overlay.kind === 'provider' && !selected.id.startsWith('action:')) {
+      // Why: /providers never assigns; Enter on a connection opens its management menu.
+      const profile = workspace.activeConfig().connectionRecords[selected.id];
+      if (profile) { workspace.projection.openOverlay(providerManageOverlay(profile, overlay)); return; }
+      projection.showNotice('provider', 'Choose a connection or a manage action.');
+      return;
+    }
     else if (overlay.kind === 'tab' && selected.id === 'action:close') { projection.closeOverlay(); await workspace.closeActive(false); return; }
-    else if (overlay.kind === 'provider') await workspace.selectProviderForRole(overlay.role ?? 'primary', selected.id);
-    else if (overlay.kind === 'model') await applyModelChoice(selected, workspace);
     else if (overlay.kind === 'skills') { prepareSkillInvocation(projection, selected.id); return; }
     else if (overlay.kind === 'dream') { await handleDreamSelection(selected.id, workspace); return; }
     else if (overlay.kind === 'websearch') {
@@ -261,10 +265,7 @@ async function handleOverlayAction(action, workspace) {
     else if (overlay.kind === 'workspace-trust') { await updateWorkspaceTrust(selected.id, workspace); return; }
     else if (overlay.kind === 'resume') { projection.closeOverlay(); await workspace.resume(selected.id); return; }
     projection.closeOverlay();
-    const notice = overlay.kind === 'model' ? modelNotice(workspace)      : overlay.kind === 'provider' && overlay.role !== 'primary'
-        ? `${overlay.role} profile ${selected.id === 'clear-role' ? 'cleared' : 'updated'} globally for all conversations.`
-        : routeNotice(workspace);
-    projection.showNotice('route', notice);
+    projection.showNotice('route', routeNotice(workspace));
   } else if (action.action === 'back' && projection.overlay.parent === 'dream') {
     await reopenDreamManager(workspace);
   } else if (action.action === 'back' && projection.overlay.parent === 'config') {
@@ -283,7 +284,7 @@ async function handleSpecialOverlayAction(action, workspace) {
   if (await handleMcpSetupAction(action, workspace)) return true;
   if (await handleSecretSetupAction(action, workspace)) return true;
   if (await handleWebFetchSetupAction(action, workspace)) return true; if (await handleWebSearchSetupAction(action, workspace)) return true;
-  return handleProviderRoleNavigation(action, workspace) || handleRoutingAction(action, workspace) || handleHealthOverlayAction(action, workspace);
+  return handleModelMenuAction(action, workspace) || handleHealthOverlayAction(action, workspace);
 }
 function prepareSkillInvocation(projection, id) {
   projection.closeOverlay();
@@ -292,7 +293,6 @@ function prepareSkillInvocation(projection, id) {
 }
 async function openConfigurationSection(section, workspace) {
   if (section === 'provider') await handleProviderCommand('', workspace, { routeNotice, strictInteger });
-  else if (section === 'routing') await handleRoutingCommand('', workspace, (overlay) => workspace.projection.openOverlay(overlay));
   else if (section === 'model') await handleModelCommand('', workspace, { modelNotice });
   else if (section === 'mcp') await handleMcpCommand('', workspace);
   else if (section === 'secrets') await handleSecretsCommand('', workspace);
@@ -375,7 +375,6 @@ async function command(value, workspace, stop) {
   else if (['/hooks', '/extensions', '/stats', '/status', '/files', '/project', '/sessions', '/agents'].includes(name)) {
     await openRuntimeInspection(name === '/status' ? 'stats' : name.slice(1), workspace);
   }
-  else if (name === '/routing') await handleRoutingCommand(argument, workspace, (overlay) => workspace.projection.openOverlay(overlay));
   else if (name === '/provider') await handleProviderCommand(argument, workspace, { routeNotice, strictInteger });
   else if (name === '/model') await handleModelCommand(argument, workspace, { modelNotice });
   else if (name === '/mcp') await handleMcpCommand(argument, workspace);
