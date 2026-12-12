@@ -220,7 +220,10 @@ export function renderContinuation(item, maximumBytes = 49_152) {
   if (narrative.errorsAndFixes.length) critical.push(...narrative.errorsAndFixes.map((entry) => `- Error and fix: ${entry}`));
   if (item.openQuestions?.length) critical.push(...item.openQuestions.map((entry) => `- Open question: ${entry}`));
   if (item.latestOutcome) critical.push(`- Latest recorded outcome: ${item.latestOutcome}`);
-  if (item.hierarchyChunks > 1) critical.push(`- Historical context was reduced through ${item.hierarchyChunks} bounded deterministic chunks; exact attributed records remain searchable in the durable session ledger.`);
+  // Why: every reduced or omitted payload stays attributed in the durable ledger. The handoff
+  // must point at it, never restate or re-read it — restating duplicates indexed content and
+  // re-reading wastes the retrieval tools that exist for exactly this.
+  critical.push('- Reduced or omitted payloads remain attributed and searchable in the durable session ledger. Recover exact evidence with session_search_history and session_read_history instead of restating or re-reading content already reduced from context.');
   sections.push(`## Critical Context\n${critical.length ? critical.join('\n') : '(none)'}`);
   return bounded(sections.join('\n\n'), maximumBytes);
 }

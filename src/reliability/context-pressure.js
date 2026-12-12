@@ -90,7 +90,7 @@ function suppressHotAssistantProse(records, hotSteps, cold) {
   return records.map((item, index) => {
     if (cold.has(index) || item.type !== 'message' || item.role !== 'assistant') return item;
     if (item.metadata?.compacted === true || item.pressureCompacted === true) return item;
-    return { ...item, content: boundedHeadTail(item.content ?? '', 512), pressureCompacted: true };
+    return { ...item, content: `${boundedHeadTail(item.content ?? '', 512)}\n[Assistant narration reduced at the current pressure tier; the complete text remains in the session ledger.]`, pressureCompacted: true };
   });
 }
 
@@ -121,7 +121,7 @@ function receiptProjection(records, cold) {
     // teaches the provider a shape that the tool schema will correctly reject on reuse.
     if (item.type === 'tool_request') return item;
     if (item.type === 'message' && item.role === 'assistant') {
-      return { ...item, content: boundedHeadTail(item.content ?? '', 1024), pressureCompacted: true };
+      return { ...item, content: `${boundedHeadTail(item.content ?? '', 1024)}\n[Assistant narration reduced at the current pressure tier; the complete text remains in the session ledger.]`, pressureCompacted: true };
     }
     return item;
   });
@@ -143,7 +143,7 @@ function boundOperatorDirectives(records, turnId) {
   return records.map((item) => {
     if (recordTurnId(item) !== turnId || item.type !== 'message' || item.role !== 'user') return item;
     if (item.metadata?.compacted === true || item.pressureCompacted === true) return item;
-    return { ...item, content: boundedHeadTail(item.content ?? '', 512), pressureCompacted: true };
+    return { ...item, content: `${boundedHeadTail(item.content ?? '', 512)}\n[Operator message reduced at the current pressure tier; the complete text remains in the session ledger.]`, pressureCompacted: true };
   });
 }
 
