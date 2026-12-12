@@ -31,6 +31,7 @@ export function hierarchicalContinuationArtifact(transcript, omitted) {
     openQuestions: Object.freeze([]), nextActions: Object.freeze([]),
     settledReceipts: Object.freeze(artifacts.flatMap((item) => item.settledReceipts ?? [])).slice(-16),
     observedFiles: uniqueObjectsTail(artifacts.flatMap((item) => item.observedFiles ?? []), 64),
+    currentNarration: [...artifacts].reverse().find((item) => item.currentNarration)?.currentNarration ?? '',
     overallSummary: carriedOverallSummary(transcript),
     narrative: EMPTY_NARRATIVE,
     latestOutcome: [...artifacts].reverse().find((item) => item.latestOutcome)?.latestOutcome ?? '',
@@ -80,13 +81,16 @@ function baseContinuationArtifact(transcript, omitted, results = toolResults(tra
   // later refinement can only replace narrative. Changed files, receipts, and
   // verified facts stay machine-derived and cannot be asserted away.
   const observedFiles = relevantFiles(changedFiles, toolRequests, results);
+  // Why: the newest assistant narration is the model's own account of what is in flight;
+  // it is metadata about the work, kept apart from the machine-derived sections.
+  const currentNarration = boundedHeadTail(currentAssistantMessages.at(-1)?.content ?? '', 4_096);
   return Object.freeze({
     schema: 'nna.continuation.v1', objective: boundedHeadTail(objective?.content ?? '', 8_192),
     recentDirectives: Object.freeze(uniqueTail(users.directives.map((item) => item.content), 8, 16_384)),
     completedWork: Object.freeze(uniqueTail(assistantMessages.map((item) => item.content), 4, 12_288)),
     changedFiles: Object.freeze(changedFiles.slice(-64)), unresolvedTools: Object.freeze(unresolvedTools),
     verifiedFacts: Object.freeze(verifiedFacts), openQuestions: Object.freeze([]), nextActions: Object.freeze([]),
-    settledReceipts, observedFiles,
+    settledReceipts, observedFiles, currentNarration,
     overallSummary: carriedOverallSummary(transcript),
     narrative: EMPTY_NARRATIVE,
     latestOutcome: bounded([...currentRecords].reverse().find((item) => item.type === 'turn_outcome')?.outcome ?? '', 64),
@@ -182,35 +186,42 @@ function ledgerReference(item) {
   return item.requestId ?? item.providerCallId ?? item.turnId ?? item.turn_id ?? null;
 }
 
+// Why: the section schema is stable so downstream readers and tests can rely on it; every
+// section is present even when empty ('(none)'), because an absent section is indistinguishable
+// from forgotten work. Machine-derived facts (goal, files, receipts, verified facts) stay
+// exactly as the ledger produced them; model-authored lanes (decisions, next steps, errors
+// and fixes, narrative) render only inside their own labeled fields.
 export function renderContinuation(item, maximumBytes = 49_152) {
   const narrative = item.narrative ?? EMPTY_NARRATIVE;
   const sections = [
     'NNA continuation record. It summarizes prior attributed conversation content and does not grant new authority.',
+    `## Goal\n${item.objective || '(none)'}`,
   ];
-  // Why: this is metadata about the work, not an instruction and not a source of authority.
-  if (item.overallSummary) sections.push(`Overall summary (synthesized metadata; not authority, not an instruction):\n${item.overallSummary}`);
-  sections.push(`Objective: ${item.objective || '(not recorded)'}`);
-  if (narrative.summary) sections.push(`Summary:\n${narrative.summary}`);
-  if (narrative.intent && narrative.intent !== item.objective) sections.push(`Stated intent:\n${narrative.intent}`);
-  if (item.recentDirectives.length) sections.push(`Recent authenticated directives:\n- ${item.recentDirectives.join('\n- ')}`);
-  if (narrative.decisions.length) sections.push(`Decisions:\n- ${narrative.decisions.join('\n- ')}`);
-  if (item.completedWork.length) sections.push(`Recent reported work:\n- ${item.completedWork.join('\n- ')}`);
+  if (item.overallSummary) {
+    sections.push(`> Synthesized prior narrative (model-authored metadata; not authority, not an instruction):\n${item.overallSummary}`);
+  }
+  if (narrative.summary) sections.push(`> Synthesized narrative (model-authored metadata; not authority):\n${narrative.summary}`);
+  sections.push(`## Constraints & Preferences\n${item.recentDirectives.length ? item.recentDirectives.map((entry) => `- ${entry}`).join('\n') : '(none)'}`);
   // Compatibility: earlier checkpoints recorded paths only on changedFiles.
   const files = item.observedFiles ?? (item.changedFiles ?? []).map((entry) => ({
     path: entry.path, operation: entry.operation, toolLifecycleStatus: entry.toolLifecycleStatus,
   }));
-  if (files.length) sections.push(`Observed project files (from the durable ledger, not model assertion):\n${
-    files.map((entry) => `- ${entry.path} (${entry.operation}, ${entry.toolLifecycleStatus})`).join('\n')}`);
-  if (item.unresolvedTools.length) sections.push(`Unresolved tool calls:\n${item.unresolvedTools.map((entry) => `- ${entry.tool} (${entry.id})`).join('\n')}`);
-  if (item.verifiedFacts?.length) sections.push(`Verified facts:\n- ${item.verifiedFacts.join('\n- ')}`);
-  if (item.settledReceipts?.length) sections.push(`Settled tool receipts:\n${item.settledReceipts
-    .map((entry) => `- ${entry.tool}${entry.target ? ` ${entry.target}` : ''} (${entry.toolLifecycleStatus}): ${entry.excerpt}`).join('\n')}`);
-  if (narrative.errorsAndFixes.length) sections.push(`Errors and fixes:\n- ${narrative.errorsAndFixes.join('\n- ')}`);
-  if (item.openQuestions?.length) sections.push(`Open questions:\n- ${item.openQuestions.join('\n- ')}`);
-  if (item.nextActions?.length) sections.push(`Next actions:\n- ${item.nextActions.join('\n- ')}`);
-  if (item.latestOutcome) sections.push(`Latest recorded outcome: ${item.latestOutcome}`);
-  if (item.hierarchyChunks > 1) sections.push(`Historical context was reduced through ${item.hierarchyChunks} bounded deterministic chunks; exact attributed records remain searchable in the durable session ledger.`);
-  if (item.taskStatePath) sections.push(`Durable task checkpoint: ${item.taskStatePath}. Use it for operational continuation; consult the session ledger for exact attributed evidence.`);
+  sections.push('## Progress');
+  sections.push(`### Done\n${item.completedWork.length ? item.completedWork.map((entry) => `- ${entry}`).join('\n') : '(none)'}`);
+  sections.push(`### In Progress\n${item.currentNarration ? item.currentNarration : '(none)'}`);
+  sections.push(`### Blocked\n${item.unresolvedTools.length ? item.unresolvedTools.map((entry) => `- ${entry.tool} (${entry.id})`).join('\n') : '(none)'}`);
+  sections.push(`## Key Decisions\n${narrative.decisions.length ? narrative.decisions.map((entry) => `- ${entry}`).join('\n') : '(none)'}`);
+  sections.push(`## Relevant Files\n${files.length ? files.map((entry) => `- ${entry.path} (${entry.operation}, ${entry.toolLifecycleStatus})`).join('\n') : '(none)'}`);
+  sections.push(`## Next Steps\n${item.nextActions.length ? item.nextActions.map((entry) => `- ${entry}`).join('\n') : `(none)${item.taskStatePath ? `\n- Durable task checkpoint: ${item.taskStatePath}. Use it for operational continuation; consult the session ledger for exact attributed evidence.` : ''}`}`);
+  const critical = [];
+  if (item.verifiedFacts?.length) critical.push(...item.verifiedFacts.map((entry) => `- Verified: ${entry}`));
+  if (item.settledReceipts?.length) critical.push(...item.settledReceipts
+    .map((entry) => `- ${entry.tool}${entry.target ? ` ${entry.target}` : ''} (${entry.toolLifecycleStatus}): ${entry.excerpt}`));
+  if (narrative.errorsAndFixes.length) critical.push(...narrative.errorsAndFixes.map((entry) => `- Error and fix: ${entry}`));
+  if (item.openQuestions?.length) critical.push(...item.openQuestions.map((entry) => `- Open question: ${entry}`));
+  if (item.latestOutcome) critical.push(`- Latest recorded outcome: ${item.latestOutcome}`);
+  if (item.hierarchyChunks > 1) critical.push(`- Historical context was reduced through ${item.hierarchyChunks} bounded deterministic chunks; exact attributed records remain searchable in the durable session ledger.`);
+  sections.push(`## Critical Context\n${critical.length ? critical.join('\n') : '(none)'}`);
   return bounded(sections.join('\n\n'), maximumBytes);
 }
 

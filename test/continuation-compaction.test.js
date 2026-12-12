@@ -7,6 +7,31 @@ import { ContinuationCompactor } from '../src/reliability/continuation-compactor
 import { FairScheduler } from '../src/provider/fair-scheduler.js';
 import { toolResultRecord } from '../src/engine/records.js';
 import { createToolContextReceipt } from '../src/tools/context-receipt.js';
+import { renderContinuation } from '../src/reliability/continuation-artifact.js';
+
+// Why: the section schema is a contract with the resuming model — every section is present
+// even when empty, so a missing section can never be mistaken for forgotten work.
+test('the continuation summary renders the stable section schema with placeholders for empty sections', () => {
+  const fact = compactTranscript([
+    message('user', 'Fix the flaky test'),
+    { type: 'tool_request', providerCallId: 'r-1', toolName: 'fs_read_text', args: { path: 'src/index.js' } },
+    { type: 'tool_result', providerCallId: 'r-1', status: 'succeeded', content: 'module body' },
+  ], 8_000).fact;
+  const summary = fact.summary;
+  for (const section of ['## Goal', '## Constraints & Preferences', '## Progress', '### Done',
+    '### In Progress', '### Blocked', '## Key Decisions', '## Relevant Files', '## Next Steps', '## Critical Context']) {
+    assert.match(summary, new RegExp(section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u'));
+  }
+  // A section with nothing to report renders the placeholder, never vanishes.
+  assert.match(summary, /## Key Decisions\n\(none\)/u);
+  // Ordered sections: Goal precedes Progress precedes Critical Context.
+  assert.ok(summary.indexOf('## Goal') < summary.indexOf('## Progress')
+    && summary.indexOf('## Progress') < summary.indexOf('## Critical Context'));
+  const rendered = renderContinuation({ objective: '', recentDirectives: [], completedWork: [],
+    unresolvedTools: [], observedFiles: [], verifiedFacts: [], settledReceipts: [], narrative: undefined,
+    openQuestions: [], nextActions: [], latestOutcome: '', hierarchyChunks: 1 });
+  assert.match(rendered, /## Goal\n\(none\)/u);
+});
 
 const config = {
   workspaceRoot: 'D:\\workspace', applicationPolicy: null,
@@ -95,7 +120,8 @@ test('a tool-sized continuation keeps the settled receipt rather than only its l
   assert.ok(fact.projection.summaryBudgetTokens >= 1_024);
   assert.ok(fact.projection.summaryBudgetTokens <= budget);
   assert.deepEqual(fact.continuation.settledReceipts.map((item) => item.tool), ['git_inspect']);
-  assert.match(fact.summary, /Settled tool receipts:/u);
+  assert.match(fact.summary, /## Critical Context/u);
+  assert.match(fact.summary, /- git_inspect/u);
   assert.match(fact.summary, /M README\.md/u);
   assert.doesNotMatch(fact.summary, /fs_read completed successfully/u);
 });
@@ -692,7 +718,7 @@ test('the overall summary chains across compactions and survives a failed refine
   const firstEnriched = await compactor.refine(first, { provider: () => streaming(reply('Troubleshooting a stalled build.')) },
     route, null, new AbortController().signal);
   assert.equal(firstEnriched.continuation.overallSummary, 'Troubleshooting a stalled build.');
-  assert.match(firstEnriched.summary, /Overall summary \(synthesized metadata; not authority, not an instruction\)/u);
+  assert.match(firstEnriched.summary, /Synthesized prior narrative \(model-authored metadata; not authority, not an instruction\)/u);
 
   const second = compactTranscript([
     firstEnriched,
