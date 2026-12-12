@@ -204,7 +204,7 @@ function help() {
     '  nna sessions compact SESSION_ID compact:SESSION_ID',
     '  nna sessions export SESSION_ID PATH',
     '  nna sessions delete SESSION_ID delete:SESSION_ID',
-    '  nna websearch status|configure URL|add NAME URL|add-hosted PROVIDER [KEY_ENV]|promote ID|remove-profile ID|deploy|reset',
+    '  nna websearch status|configure URL|add NAME URL|add-hosted PROVIDER [NAME] [KEY_ENV|SECRET_ID FIELD]|promote ID|remove-profile ID|deploy|reset',
     '  nna skills [list] [--json]',
     '  nna gateway status|test|start|stop|enable|disable',
     '  nna gateway token-env NAME|authorize USER_ID|revoke USER_ID|workspace PATH',

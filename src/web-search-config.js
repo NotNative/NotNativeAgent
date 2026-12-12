@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { ContractError } from './ids.js';
+import { normalizeCredentialBinding } from './credential-bindings.js';
 import { HOSTED_SEARCH_PROVIDERS } from './web-search-hosted.js';
 
 const SEARXNG_PROVIDER = 'searxng';
@@ -110,7 +111,7 @@ export function appendWebSearchProfile(config, displayName, endpoint, options = 
     if (current.profiles.some((item) => item.provider === provider)) {
       throw new ContractError('web_search_provider_duplicate', `A ${provider} profile already exists; remove it before adding another`);
     }
-    return buildConfig([...current.profiles, hostedProfile(id, displayName, provider, options.keyEnv)]);
+    return buildConfig([...current.profiles, hostedProfile(id, displayName, provider, options.key)]);
   }
   if (provider !== SEARXNG_PROVIDER) {
     throw new ContractError('web_search_provider_invalid', `Unknown WebSearch provider: ${provider}`);
@@ -163,7 +164,7 @@ function normalizeProfile(value, index) {
   if (HOSTED_PROVIDER_SET.has(value.provider)) {
     const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
     const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
-    return hostedProfile(id, displayName, value.provider, value.key_env);
+    return hostedProfile(id, displayName, value.provider, normalizeHostedKey(value));
   }
   const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
   const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
@@ -174,17 +175,28 @@ function normalizeProfile(value, index) {
 }
 
 // Why: a hosted profile carries no endpoint — the endpoint is fixed per provider in
-// code — and names an optional key environment variable resolved at call time so no
-// credential is ever persisted in the configuration file.
-function hostedProfile(id, displayName, provider, keyEnv) {
-  if (keyEnv !== undefined && (typeof keyEnv !== 'string' || !/^[A-Z_][A-Z0-9_]{0,127}$/u.test(keyEnv))) {
-    throw new ContractError('web_search_config_invalid', 'Hosted WebSearch key environment name must look like ENV_VAR_NAME');
-  }
+// code — and names an optional credential binding resolved at call time. The binding is
+// either an environment variable or a Secret Broker record, so no credential value is
+// ever persisted in the configuration file. The legacy key_env spelling loads as an
+// environment binding; the canonical `key` document key wins when both are present.
+function hostedProfile(id, displayName, provider, key) {
   return Object.freeze({
     id, display_name: displayName, provider,
     endpoint: HOSTED_SEARCH_PROVIDERS[provider].endpoint, managed: false,
-    ...(keyEnv ? { key_env: keyEnv } : {}),
+    ...(key ? { key } : {}),
   });
+}
+
+function normalizeHostedKey(value) {
+  if (value.key !== undefined && value.key !== null) {
+    const binding = normalizeCredentialBinding(value.key);
+    return binding ? Object.freeze({ ...binding }) : undefined;
+  }
+  if (typeof value.key_env === 'string' && value.key_env) {
+    return Object.freeze({ ...normalizeCredentialBinding({ source: 'environment', name: value.key_env }) });
+  }
+  if (value.key_env !== undefined) throw new ContractError('web_search_config_invalid', 'Hosted WebSearch key environment name must look like ENV_VAR_NAME');
+  return undefined;
 }
 
 function profile(id, displayName, endpoint, managed) {

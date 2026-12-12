@@ -13,6 +13,7 @@ import {
 } from './provider/route-configuration.js';
 import { SearxngClient } from './searxng-client.js';
 import { HostedSearchClient } from './web-search-hosted.js';
+import { CredentialResolver } from './credential-bindings.js';
 import { SearxngDeployment } from './searxng-deployment.js';
 import { cleanupUnreferencedMcpCredential, configuredMcpStatus, deleteConfiguredMcpServer, isMcpCredentialCleanupPending, testConfiguredMcpServer, withMcpCredentialMutation } from './experience/mcp.js';
 import {
@@ -77,7 +78,8 @@ export class ExperienceEngine {
       audit: async (event) => this.options.logger?.record({ type: 'secret_broker_event', ...event }),
     });
     this.webSearchClient = options.webSearchClient ?? new SearxngClient();
-    this.hostedWebSearchClient = options.hostedWebSearchClient ?? new HostedSearchClient();
+    this.hostedWebSearchClient = options.hostedWebSearchClient
+      ?? new HostedSearchClient({ credentialResolver: new CredentialResolver({ secretBroker: this.secretBroker }) });
     this.searxngDeployment = options.searxngDeployment ?? new SearxngDeployment({
       root: options.managedSearxngRoot ?? this.dataPaths.managedSearxng ?? defaults.managedSearxng,
       client: this.webSearchClient,
@@ -450,6 +452,7 @@ export class ExperienceEngine {
     return {
       path: this.webSearchConfigPath, client: this.webSearchClient,
       hostedClient: this.hostedWebSearchClient, deployment: this.searxngDeployment,
+      secretBroker: this.secretBroker,
     };
   }
   #requirePrimaryMcpManagement() {

@@ -2,6 +2,7 @@
 import { ContractError } from './ids.js';
 import { loadWebSearchConfig } from './web-search-config.js';
 import { MAX_RESULT_LIMIT, SearxngClient } from './searxng-client.js';
+import { CredentialResolver } from './credential-bindings.js';
 import { HostedSearchClient, hostedSearchProvider } from './web-search-hosted.js';
 import { normalizeArgumentAliases } from './tools/argument-normalization.js';
 
@@ -15,7 +16,11 @@ const KEYED_COOLDOWN_FACTOR = 0.5;
 
 export function webSearchDefinition(options) {
   const client = options.client ?? new SearxngClient();
-  const hosted = options.hostedClient ?? new HostedSearchClient();
+  const hosted = options.hostedClient ?? new HostedSearchClient({
+    credentialResolver: options.credentialResolver
+      ?? new CredentialResolver({ secretBroker: options.secretBroker }),
+  });
+  const sessionId = options.sessionId ?? null;
   const cooldowns = options.cooldowns ?? new Map();
   return {
     name: 'web_search', version: 1,
@@ -37,8 +42,9 @@ export function webSearchDefinition(options) {
       safe_search: ['safeSearch'], limit: ['max_results', 'maxResults'],
     }),
     validate: async (args) => validate(args, options.configPath),
-    executor: async (request, signal) => {
-      const result = await searchProfiles(client, hosted, cooldowns, request.resolved.profiles, request.args, signal);
+    executor: async (request, signal, execution) => {
+      const result = await searchProfiles(client, hosted, { sessionId, execution }, cooldowns,
+        request.resolved.profiles, request.args, signal);
       validateSearchResult(result);
       const results = result.results.map((item) => resultProjection(item, options.references));
       const response = {
@@ -89,12 +95,12 @@ async function validate(args, configPath) {
   };
 }
 
-async function searchProfiles(client, hosted, cooldowns, profiles, args, signal) {
+async function searchProfiles(client, hosted, context, cooldowns, profiles, args, signal) {
   const attempts = []; const valid = []; let lastError;
   // Why: sequential routing preserves the operator's priority and avoids multiplying shared-service traffic.
   for (const item of orderedProfiles(cooldowns, profiles, Date.now())) {
     try {
-      const result = await executeProfile(client, hosted, item, args, signal);
+      const result = await executeProfile(client, hosted, context, item, args, signal);
       validateSearchResult(result);
       cooldowns.delete(item.id);
       attempts.push(Object.freeze({
@@ -153,13 +159,21 @@ function cooldownDelayMs(profile, error) {
   return isKeyed(profile) ? Math.max(base * KEYED_COOLDOWN_FACTOR, MIN_COOLDOWN_MS) : base;
 }
 
+// Why: a vault-backed hosted key may only leave the Secret Broker inside a committed
+// reviewer decision, mirroring the browser secret-injection rule; environment keys are
+// operator-managed outside NNA and need no decision.
 function isKeyed(profile) {
-  return typeof profile.key_env === 'string' && profile.key_env.length > 0;
+  return profile.key !== undefined;
 }
 
-async function executeProfile(client, hosted, profile, args, signal) {
+async function executeProfile(client, hosted, context, profile, args, signal) {
   if (!hostedSearchProvider(profile.provider)) return client.search(profile.endpoint, args, signal);
-  return hosted.search(profile.provider, profile.key_env, args, signal);
+  if (profile.key?.source === 'secret' && !context.execution?.reviewerDecisionId) {
+    throw new ContractError('secret_review_missing', 'hosted search with a stored secret requires a committed reviewer decision');
+  }
+  return hosted.search(profile.provider, profile.key ?? null, args, signal, {
+    authorityRef: context.execution?.reviewerDecisionId, sessionId: context.sessionId,
+  });
 }
 
 function combinedResult(result, profileId, attempts, valid) {

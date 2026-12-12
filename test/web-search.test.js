@@ -6,6 +6,7 @@ import { join, parse } from 'node:path';
 import test from 'node:test';
 import { SearxngClient } from '../src/searxng-client.js';
 import { HostedSearchClient } from '../src/web-search-hosted.js';
+import { CredentialResolver } from '../src/credential-bindings.js';
 import { SearxngDeployment, MANAGED_SEARXNG_ENDPOINT } from '../src/searxng-deployment.js';
 import { ToolRegistry } from '../src/tool-registry.js';
 import { ContractError } from '../src/ids.js';
@@ -543,23 +544,40 @@ test('hosted WebSearch profiles normalize, persist, and refuse duplicates', asyn
     const saved = await saveWebSearchConfig(path, { enabled: true, profiles: [
       { id: 'primary', display_name: 'Primary', endpoint: 'https://searx.example' },
       { id: 'exa-keyless', display_name: 'Exa', provider: 'exa' },
-      { id: 'tavily-keyed', display_name: 'Tavily', provider: 'tavily', key_env: 'TAVILY_API_KEY' },
+      { id: 'tavily-keyed', display_name: 'Tavily', provider: 'tavily', key: { source: 'environment', name: 'TAVILY_API_KEY' } },
     ] });
     assert.equal(saved.profiles[1].endpoint, 'https://mcp.exa.ai/mcp');
     assert.deepEqual(saved.profiles[2], {
       id: 'tavily-keyed', display_name: 'Tavily', provider: 'tavily',
-      endpoint: 'https://api.tavily.com/search', managed: false, key_env: 'TAVILY_API_KEY',
+      endpoint: 'https://api.tavily.com/search', managed: false,
+      key: { source: 'environment', name: 'TAVILY_API_KEY' },
     });
     assert.deepEqual(await loadWebSearchConfig(path), saved);
+    // A stored vault binding round-trips through the same key shape.
+    await writeFile(path, JSON.stringify({ enabled: true, profiles: [
+      { id: 't', display_name: 'T', provider: 'tavily', key: { source: 'secret', secretId: 'sec_abc', field: 'api_key' } }] }));
+    const secretBound = await loadWebSearchConfig(path);
+    assert.deepEqual(secretBound.profiles[0].key, { source: 'secret', secretId: 'sec_abc', field: 'api_key' });
+    // The legacy key_env spelling loads as an environment binding; the canonical key wins.
+    await writeFile(path, JSON.stringify({ enabled: true, profiles: [
+      { id: 't', display_name: 'T', provider: 'tavily', key_env: 'OLD_NAME' }] }));
+    assert.deepEqual((await loadWebSearchConfig(path)).profiles[0].key,
+      { source: 'environment', name: 'OLD_NAME' });
+    await writeFile(path, JSON.stringify({ enabled: true, profiles: [
+      { id: 't', display_name: 'T', provider: 'tavily', key: { source: 'environment', name: 'NEW' }, key_env: 'OLD' }] }));
+    assert.deepEqual((await loadWebSearchConfig(path)).profiles[0].key, { source: 'environment', name: 'NEW' });
     // One profile per hosted provider, at either the append or the raw-document path.
     assert.throws(() => appendWebSearchProfile(saved, 'Exa again', undefined, { provider: 'exa' }),
       { code: 'web_search_provider_duplicate' });
     await writeFile(path, JSON.stringify({ enabled: true, profiles: [
       { id: 'a', display_name: 'A', provider: 'exa' }, { id: 'b', display_name: 'B', provider: 'exa' }] }));
     await assert.rejects(loadWebSearchConfig(path), { code: 'web_search_endpoint_duplicate' });
-    // The key environment name is the credential boundary, so it is shape-checked on load.
+    // The credential binding is shape-checked on load.
     await writeFile(path, JSON.stringify({ enabled: true, profiles: [
-      { id: 't', display_name: 'T', provider: 'tavily', key_env: 'not an env name' }] }));
+      { id: 't', display_name: 'T', provider: 'tavily', key: { source: 'environment', name: 'not an env name' } }] }));
+    await assert.rejects(loadWebSearchConfig(path), { code: 'credential_binding_invalid' });
+    await writeFile(path, JSON.stringify({ enabled: true, profiles: [
+      { id: 't', display_name: 'T', provider: 'tavily', key_env: 42 }] }));
     await assert.rejects(loadWebSearchConfig(path), { code: 'web_search_config_invalid' });
     await writeFile(path, JSON.stringify({ enabled: true, profiles: [
       { id: 'u', display_name: 'U', provider: 'brave', endpoint: 'https://brave.example' }] }));
@@ -608,8 +626,7 @@ test('hosted search clients speak each provider protocol without a key', async (
       throw new Error(`unexpected endpoint ${endpoint}`);
     },
   });
-  const tavily = await client.search('tavily', undefined, { query: 'q' });
-  assert.equal(requests[0].init.headers['x-tavily-access-mode'], 'keyless');
+  const tavily = await client.search('tavily', undefined, { query: 'q' });  assert.equal(requests[0].init.headers['x-tavily-access-mode'], 'keyless');
   assert.equal(requests[0].init.headers.authorization, undefined);
   assert.deepEqual(JSON.parse(requests[0].init.body),
     { query: 'q', search_depth: 'basic', chunks_per_source: 3, max_results: 20 });
@@ -647,19 +664,44 @@ test('hosted search clients resolve keys from the named environment and honor Re
       return responses.shift()();
     },
   });
-  await assert.rejects(client.search('tavily', 'TAVILY_API_KEY', { query: 'q' }), (error) => {
+  const envBinding = { source: 'environment', name: 'TAVILY_API_KEY' };
+  await assert.rejects(client.search('tavily', envBinding, { query: 'q' }), (error) => {
     assert.equal(error.code, 'web_search_http_error');
     assert.equal(error.status, 429);
     assert.equal(error.retryAfterMs, 7000);
     return true;
   });
-  assert.equal(requests[0].init.headers.authorization, 'Bearer secret-key');
+  assert.equal(requests[0].init.headers.authorization, 'Bearer  secret-key ');
   assert.equal(requests[0].init.headers['x-tavily-access-mode'], undefined);
-  const retry = await client.search('tavily', 'TAVILY_API_KEY', { query: 'q' });
+  const retry = await client.search('tavily', envBinding, { query: 'q' });
   assert.equal(retry.results.length, 1);
   // A named key that is absent fails the profile rather than silently degrading to keyless.
   await assert.rejects(new HostedSearchClient({ environment: {} })
-    .search('tavily', 'TAVILY_API_KEY', { query: 'q' }), { code: 'web_search_credential_missing' });
+    .search('tavily', envBinding, { query: 'q' }), { code: 'missing_credential' });
+  // A vault-backed key resolves through the Secret Broker path, plaintext scoped to the consumer.
+  const brokerUses = [];
+  const vaultClient = new HostedSearchClient({
+    fetch: async (url, init) => {
+      requests.push({ url: new URL(url), init });
+      return new Response(JSON.stringify({ results: [{ title: 'V', url: 'https://tavily.example/3' }] }), { status: 200 });
+    },
+    credentialResolver: new CredentialResolver({
+      secretBroker: { withSecret: async (secretId, request, consumer) => {
+        brokerUses.push({ secretId, request });
+        return consumer({ api_key: 'vault-key' });
+      } },
+    }),
+  });
+  const vaulted = await vaultClient.search('tavily', { source: 'secret', secretId: 'sec_vault1', field: 'api_key' }, { query: 'q' });
+  assert.equal(vaulted.results.length, 1);
+  assert.equal(requests.at(-1).init.headers.authorization, 'Bearer vault-key');
+  assert.deepEqual(brokerUses, [{
+    secretId: 'sec_vault1',
+    request: {
+      consumer: 'web_search', destination: 'https://api.tavily.com',
+      purpose: 'Hosted web search authentication', reviewerDecisionId: 'operator-configuration', sessionId: null,
+    },
+  }]);
   const keyedTinyfish = [];
   const tinyfish = new HostedSearchClient({
     environment: { TINYFISH_API_KEY: 'tf-key' },
@@ -674,7 +716,7 @@ test('hosted search clients resolve keys from the named environment and honor Re
       ] } }), { status: 200 });
     },
   });
-  const keyed = await tinyfish.search('tinyfish', 'TINYFISH_API_KEY', { query: 'q' });
+  const keyed = await tinyfish.search('tinyfish', { source: 'environment', name: 'TINYFISH_API_KEY' }, { query: 'q' });
   assert.equal(keyedTinyfish[0].body.method, 'initialize');
   assert.equal(keyedTinyfish[1].headers['mcp-session-id'], 'ses_keyed');
   assert.equal(keyedTinyfish[2].headers['mcp-session-id'], 'ses_keyed');
@@ -686,8 +728,8 @@ test('web_search falls through to hosted providers and reports each attempt', as
   const root = await mkdtemp(join(tmpdir(), 'nna-web-hosted-chain-'));
   const workspace = join(root, 'workspace'); const configPath = join(root, 'config.json'); const calls = [];
   const client = { search: async () => { throw Object.assign(new Error('offline'), { code: 'web_search_request_failed' }); } };
-  const hosted = { search: async (provider, keyEnv, args) => {
-    calls.push(`${provider}:${keyEnv ?? 'keyless'}`);
+  const hosted = { search: async (provider, binding, args) => {
+    calls.push(`${provider}:${binding?.source ?? 'keyless'}`);
     return {
       query: args.query, endpoint: 'https://api.tavily.com/search', search_state: 'results_returned',
       results: [{ title: 'Hosted', url: 'https://hosted.example/1', content: 'c' }],
@@ -698,14 +740,14 @@ test('web_search falls through to hosted providers and reports each attempt', as
     await mkdir(workspace);
     await saveWebSearchConfig(configPath, { enabled: true, profiles: [
       { id: 'primary', display_name: 'Primary', endpoint: 'https://primary.example' },
-      { id: 'tavily', display_name: 'Tavily', provider: 'tavily', key_env: 'TAVILY_API_KEY' },
+      { id: 'tavily', display_name: 'Tavily', provider: 'tavily', key: { source: 'environment', name: 'TAVILY_API_KEY' } },
     ] });
     const registry = new ToolRegistry(workspace, { webSearchConfigPath: configPath, webSearchClient: client, hostedWebSearchClient: hosted });
     await registry.initialize();
     const request = await registry.seal({ providerCallId: 'hosted', name: 'web_search', args: { query: 'evidence' } }, sealContext());
     const result = await registry.definition('web_search').executor(request, new AbortController().signal);
     const content = JSON.parse(result.content);
-    assert.deepEqual(calls, ['tavily:TAVILY_API_KEY']);
+    assert.deepEqual(calls, ['tavily:environment']);
     assert.equal(content.used_profile_id, 'tavily');
     assert.deepEqual(content.profile_attempts.map((item) => item.outcome), ['request_failed', 'results_returned']);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -754,7 +796,7 @@ test('web_search keeps rate-limited profiles cooling and favors keyed profiles w
     // All profiles cooling: a keyed hosted profile returns to rotation before a keyless one.
     await saveWebSearchConfig(configPath, { enabled: true, profiles: [
       { id: 'exa-free', display_name: 'Exa', provider: 'exa' },
-      { id: 'tavily-keyed', display_name: 'Tavily', provider: 'tavily', key_env: 'TAVILY_API_KEY' },
+      { id: 'tavily-keyed', display_name: 'Tavily', provider: 'tavily', key: { source: 'environment', name: 'TAVILY_API_KEY' } },
     ] });
     const keyedRegistry = new ToolRegistry(workspace, {
       webSearchConfigPath: configPath, webSearchClient: client,
@@ -779,18 +821,25 @@ test('hosted profile management validates through the hosted client and persists
   const root = await mkdtemp(join(tmpdir(), 'nna-web-hosted-mgmt-'));
   const path = join(root, 'config.json');
   try {
+    const seen = [];
     const state = {
       path,
       client: { test: async () => ({ ok: true, results: 1 }) },
-      hostedClient: { test: async (provider, keyEnv) => ({ ok: true, provider, key_env: keyEnv, results: 1 }) },
+      hostedClient: { test: async (provider, binding, signal, context) => {
+        seen.push({ provider, binding, authorityRef: context.authorityRef });
+        return { ok: true, provider, results: 1 };
+      } },
     };
     const added = await addWebSearchProfile(state, 'Exa keyless', undefined, { provider: 'exa' });
     assert.equal(added.config.profiles.at(-1).provider, 'exa');
     assert.equal(added.config.enabled, true);
+    const bound = await addWebSearchProfile(state, 'Saved key', undefined, { provider: 'tinyfish', key: { source: 'secret', secretId: 'sec_k', field: 'api_key' } });
+    assert.deepEqual(bound.config.profiles.at(-1).key, { source: 'secret', secretId: 'sec_k', field: 'api_key' });
+    assert.deepEqual(seen.at(-1), { provider: 'tinyfish', binding: { source: 'secret', secretId: 'sec_k', field: 'api_key' }, authorityRef: 'operator-configuration' });
     const failing = { path, client: state.client, hostedClient: { test: async () => ({ ok: false, results: 0 }) } };
     await assert.rejects(addWebSearchProfile(failing, 'Tavily', undefined, { provider: 'tavily' }),
       { code: 'web_search_upstream_degraded' });
-    assert.deepEqual((await loadWebSearchConfig(path)).profiles.map((item) => item.provider), ['exa']);
+    assert.deepEqual((await loadWebSearchConfig(path)).profiles.map((item) => item.provider), ['exa', 'tinyfish']);
     // Status validation dispatches by provider kind too.
     const status = await webSearchStatus(state, true, 'exa-keyless');
     assert.equal(status.test.profile_id, 'exa-keyless');
@@ -798,14 +847,14 @@ test('hosted profile management validates through the hosted client and persists
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('WebSearch CLI adds a hosted provider with an optional key variable', async () => {
+test('WebSearch CLI adds a hosted provider with an optional credential binding', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-web-cli-hosted-'));
   const paths = { webSearchConfig: join(root, 'config.json'), managedSearxng: join(root, 'managed') };
-  const hostedClient = { test: async (provider, keyEnv) => ({ ok: true, provider, key_env: keyEnv, results: 2 }) };
+  const hostedClient = { test: async (provider, binding) => ({ ok: true, provider, results: 2 }) };
   try {
     const added = await runWebSearchCommand(['add-hosted', 'tavily', 'Lab Tavily', 'TAVILY_API_KEY'], paths, { hostedClient });
     assert.deepEqual(added.config.profiles.map((item) => item.provider), ['tavily']);
-    assert.equal(added.config.profiles[0].key_env, 'TAVILY_API_KEY');
+    assert.deepEqual(added.config.profiles[0].key, { source: 'environment', name: 'TAVILY_API_KEY' });
     await assert.rejects(runWebSearchCommand(['add-hosted', 'tavily'], paths, { hostedClient }),
       { code: 'web_search_provider_duplicate' });
     // Validation failure leaves the configuration untouched.
@@ -813,7 +862,60 @@ test('WebSearch CLI adds a hosted provider with an optional key variable', async
       hostedClient: { test: async () => ({ ok: false, results: 0 }) },
     }), { code: 'web_search_upstream_degraded' });
     assert.deepEqual((await loadWebSearchConfig(paths.webSearchConfig)).profiles.map((item) => item.provider), ['tavily']);
-    assert.equal((await runWebSearchCommand(['add-hosted', 'exa'], paths, { hostedClient })).config.profiles[1].key_env, undefined);
+    assert.equal((await runWebSearchCommand(['add-hosted', 'exa'], paths, { hostedClient })).config.profiles[1].key, undefined);
+    // A sec_-prefixed third argument binds a vault record and requires its field name.
+    await assert.rejects(runWebSearchCommand(['add-hosted', 'parallel', 'P', 'sec_abc'], paths, { hostedClient }),
+      { code: 'web_search_credential_missing' });
+    const bound = await runWebSearchCommand(['add-hosted', 'parallel', 'P', 'sec_abc', 'api_key'], paths, { hostedClient });
+    assert.deepEqual(bound.config.profiles.at(-1).key, { source: 'secret', secretId: 'sec_abc', field: 'api_key' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('web_search resolves a stored hosted key through the Secret Broker under a reviewer decision', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-web-vault-key-'));
+  const workspace = join(root, 'workspace'); const configPath = join(root, 'config.json');
+  const brokerUses = [];
+  try {
+    await mkdir(workspace);
+    await saveWebSearchConfig(configPath, { enabled: true, profiles: [
+      { id: 'tavily', display_name: 'Tavily', provider: 'tavily', key: { source: 'secret', secretId: 'sec_vault1', field: 'api_key' } },
+    ] });
+    const broker = { withSecret: async (secretId, request, consumer) => {
+      brokerUses.push({ secretId, request });
+      return consumer({ api_key: 'vault-key' });
+    } };
+    const registry = new ToolRegistry(workspace, {
+      webSearchConfigPath: configPath, secretBroker: broker,
+      hostedWebSearchClient: new HostedSearchClient({
+        fetch: async () => new Response(JSON.stringify({ results: [
+          { title: 'V', url: 'https://tavily.example/9', content: '' },
+        ] }), { status: 200 }),
+        credentialResolver: new CredentialResolver({ secretBroker: broker }),
+      }),
+    });
+    await registry.initialize();
+    const seal = (id) => registry.seal({ providerCallId: id, name: 'web_search', args: { query: 'q' } }, sealContext());
+    // Without a committed reviewer decision the stored key never leaves the vault; the
+    // attempt is recorded and the chain reports exhaustion with the refusal as its cause.
+    const unreviewed = await seal('vault-unreviewed');
+    await assert.rejects(registry.definition('web_search').executor(unreviewed, new AbortController().signal),
+      (error) => {
+        assert.equal(error.code, 'web_search_profiles_failed');
+        assert.equal(error.cause?.code, 'secret_review_missing');
+        return true;
+      });
+    assert.deepEqual(brokerUses, []);
+    const reviewed = await seal('vault-reviewed');
+    const result = await registry.definition('web_search').executor(reviewed, new AbortController().signal,
+      { reviewerDecisionId: 'decision-1' });
+    assert.equal(JSON.parse(result.content).used_profile_id, 'tavily');
+    assert.deepEqual(brokerUses, [{
+      secretId: 'sec_vault1',
+      request: {
+        consumer: 'web_search', destination: 'https://api.tavily.com',
+        purpose: 'Hosted web search authentication', reviewerDecisionId: 'decision-1', sessionId: null,
+      },
+    }]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

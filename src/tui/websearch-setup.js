@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createFormOverlay, formEditor, formField, handleFormEditing, parentFrom } from './form-engine.js';
+import { createFormOverlay, formEditor, formField, handleFormEditing, parentFrom, availableSecretLabel } from './form-engine.js';
 import { createMenuOverlay } from './surface-engine.js';
 import { webSearchOverlay } from './websearch-overlay.js';
 import { createConfirmationOverlay } from './surface-engine.js';
@@ -8,6 +8,8 @@ const FORM_KIND = 'websearch-form';
 const PROGRESS_KIND = 'websearch-progress';
 const REMOVE_KIND = 'websearch-remove-confirm';
 const PROVIDER_KIND = 'websearch-provider-select';
+const KEY_KIND = 'websearch-key-select';
+const SECRET_KIND = 'websearch-secret-select';
 
 const HOSTED_PROVIDER_CHOICES = Object.freeze([
   { id: 'exa', label: 'Exa', detail: 'Keyless neural/keyword web search; optional EXA_API_KEY' },
@@ -18,7 +20,7 @@ const HOSTED_PROVIDER_CHOICES = Object.freeze([
 ]);
 
 export function isWebSearchSetupOverlay(overlay) {
-  return [FORM_KIND, PROGRESS_KIND, REMOVE_KIND, PROVIDER_KIND].includes(overlay?.kind);
+  return [FORM_KIND, PROGRESS_KIND, REMOVE_KIND, PROVIDER_KIND, KEY_KIND, SECRET_KIND].includes(overlay?.kind);
 }
 
 export async function beginWebSearchManagementSelection(selected, workspace, overlay) {
@@ -56,6 +58,8 @@ export async function handleWebSearchSetupAction(action, workspace) {
   if (!isWebSearchSetupOverlay(overlay)) return false;
   if (overlay.kind === PROGRESS_KIND) return true;
   if (overlay.kind === PROVIDER_KIND) return handleProviderSelect(action, workspace, overlay);
+  if (overlay.kind === KEY_KIND) return handleKeySelect(action, workspace, overlay);
+  if (overlay.kind === SECRET_KIND) return handleSavedSecretSelect(action, workspace, overlay);
   if (overlay.kind === REMOVE_KIND) return handleRemoveAction(action, workspace, overlay);
   if (action.action === 'back') {
     if (overlay.form.stepIndex > 0) {
@@ -63,7 +67,7 @@ export async function handleWebSearchSetupAction(action, workspace) {
       return true;
     }
     if (overlay.form.operation === 'add-hosted') {
-      workspace.projection.openOverlay(providerSelect(overlay.form.returnParent));
+      workspace.projection.openOverlay(keySelect(overlay.form.returnParent, overlay.form.draft.provider, overlay.form.draft.key));
       return true;
     }
     await openWebSearchManager(workspace, overlay.form.returnParent);
@@ -97,9 +101,11 @@ async function submitWebSearchForm(workspace, overlay) {
   }
   workspace.projection.openOverlay(validationOverlay(form));
   try {
+    const credential = form.mode === 'key-new'
+      ? await newVaultCredential(form, workspace) : staticCredential(form);
     const result = form.operation === 'add-hosted'
       ? await workspace.addWebSearchProfile(form.draft.display_name, undefined, {
-        provider: form.draft.provider, keyEnv: form.draft.key_env || undefined,
+        provider: form.draft.provider, key: credential,
       })
       : form.operation === 'add'
         ? await workspace.addWebSearchProfile(form.draft.display_name, form.draft.endpoint)
@@ -118,6 +124,22 @@ async function submitWebSearchForm(workspace, overlay) {
 function hostedDefaultName(form, key) {
   if (form.operation !== 'add-hosted' || key !== 'display_name') return '';
   return HOSTED_PROVIDER_CHOICES.find((item) => item.id === form.draft.provider)?.label ?? form.draft.provider;
+}
+
+// Why: the key value itself exists only inside these functions' scope; the persisted
+// draft carries the binding (vault record or environment name), never the credential.
+function staticCredential(form) {
+  if (form.operation !== 'add-hosted') return undefined;
+  if (form.mode === 'key-environment') return { source: 'environment', name: form.draft.key_env };
+  return form.draft.key;
+}
+
+async function newVaultCredential(form, workspace) {
+  const secret = await workspace.createSecret({
+    label: await availableSecretLabel(workspace, `${form.draft.display_name}-WebSearch`),
+    kind: 'api_key', fields: { api_key: form.draft.key_value },
+  });
+  return { source: 'secret', secretId: secret.id, field: 'api_key' };
 }
 
 async function handleRemoveAction(action, workspace, overlay) {
@@ -145,7 +167,7 @@ function profileForm(form, editor) {
       ? `Add ${HOSTED_PROVIDER_CHOICES.find((item) => item.id === form.draft.provider)?.label ?? form.draft.provider} search provider`
       : 'Configure primary WebSearch',
     extraLines: () => form.operation === 'add-hosted'
-      ? ['Leave the key blank to use keyless access.', 'The current configuration remains unchanged unless validation succeeds.']
+      ? ['The current configuration remains unchanged unless validation succeeds.']
       : ['Example: http://192.168.1.50:8080', 'The current configuration remains unchanged unless validation succeeds.'],
   }, editor);
 }
@@ -161,16 +183,83 @@ async function handleProviderSelect(action, workspace, overlay) {
   }
   if (action.action !== 'submit') return true;
   const selected = overlay.items[overlay.selected];
-  workspace.projection.openOverlay(profileForm({
-    operation: 'add-hosted',
-    draft: { provider: selected.id, display_name: '', key_env: '' },
-    stepIndex: 0, returnParent: overlay.returnParent, formError: null,
-    steps: [
-      formField('display_name', 'Profile name', 'Enter a memorable name, or leave blank to use the provider name.', { limit: 128, optional: true }),
-      formField('key_env', 'API key environment variable', 'ENV_VAR_NAME holding an API key, or leave blank for keyless access.', { limit: 128, optional: true }),
-    ],
-  }));
+  workspace.projection.openOverlay(keySelect(overlay.returnParent, selected.id));
   return true;
+}
+
+async function handleKeySelect(action, workspace, overlay) {
+  const parent = overlay.returnParent;
+  if (['back', 'cancel', 'help'].includes(action.action)) {
+    await openWebSearchManager(workspace, parent);
+    return true;
+  }
+  if (['history_up', 'history_down'].includes(action.action)) {
+    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1);
+    return true;
+  }
+  if (action.action !== 'submit') return true;
+  const selected = overlay.items[overlay.selected].id;
+  if (selected === 'saved') {
+    workspace.projection.openOverlay(await savedSecretMenu(parent, overlay.providerId, workspace));
+    return true;
+  }
+  const mode = selected === 'new' ? 'key-new' : selected === 'environment' ? 'key-environment' : 'keyless';
+  workspace.projection.openOverlay(hostedForm(parent, overlay.providerId, mode, undefined));
+  return true;
+}
+
+async function handleSavedSecretSelect(action, workspace, overlay) {
+  const parent = overlay.returnParent;
+  if (['back', 'cancel', 'help'].includes(action.action)) {
+    workspace.projection.openOverlay(keySelect(parent, overlay.providerId));
+    return true;
+  }
+  if (['history_up', 'history_down'].includes(action.action)) {
+    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1);
+    return true;
+  }
+  if (action.action !== 'submit') return true;
+  const [secretId, field] = overlay.items[overlay.selected].id.split('#');
+  workspace.projection.openOverlay(hostedForm(parent, overlay.providerId, 'key-saved', { source: 'secret', secretId, field }));
+  return true;
+}
+
+function hostedForm(returnParent, providerId, mode, key) {
+  const steps = [formField('display_name', 'Profile name',
+    'Enter a memorable name, or leave blank to use the provider name.', { limit: 128, optional: true })];
+  if (mode === 'key-new') {
+    steps.push(formField('key_value', 'API key', 'Paste the key. NNA will encrypt it in the Secret vault.', { secret: true, limit: 20_000 }));
+  } else if (mode === 'key-environment') {
+    steps.push(formField('key_env', 'API key environment variable', 'ENV_VAR_NAME holding the API key.', { limit: 128 }));
+  }
+  return profileForm({
+    operation: 'add-hosted', mode,
+    draft: { provider: providerId, display_name: '', ...(key ? { key } : {}) },
+    stepIndex: 0, returnParent, formError: null, steps,
+  });
+}
+
+function keySelect(returnParent, providerId) {
+  return createMenuOverlay(KEY_KIND, 'Hosted provider authentication', [
+    'Choose how this provider authenticates. Keyless access needs no key.',
+    'A configured key makes the profile the favored one after failures.',
+  ], [
+    { id: 'keyless', label: 'Keyless access', detail: 'Use the provider without an API key' },
+    { id: 'new', label: 'Enter a new API key', detail: 'Encrypt a new credential in the Secret vault and use it here' },
+    { id: 'saved', label: 'Select a saved secret', detail: 'Use an enabled single-value credential already stored in NNA' },
+    { id: 'environment', label: 'Use environment variable', detail: 'Advanced: read a credential managed outside NNA' },
+  ], { returnParent, providerId, activeId: 'keyless' });
+}
+
+async function savedSecretMenu(returnParent, providerId, workspace) {
+  const secrets = (await workspace.listSecrets()).filter((secret) => secret.enabled
+    && ['api_key', 'token', 'text'].includes(secret.kind) && secret.fields.length === 1);
+  return createMenuOverlay(SECRET_KIND, 'Select hosted provider credential', [
+    'Choose an enabled single-value secret. Stored values remain hidden.',
+  ], secrets.map((secret) => ({
+    id: `${secret.id}#${secret.fields[0]}`, label: secret.label,
+    detail: `${secret.kind.replaceAll('_', ' ')} · field ${secret.fields[0]}`,
+  })), { returnParent, providerId });
 }
 
 function providerSelect(returnParent) {

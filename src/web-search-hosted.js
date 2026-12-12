@@ -5,6 +5,7 @@
 // Why: zero-configuration search needs hosted endpoints, but credential authority must
 // stay with the operator: keyless calls identify as NNA and carry no secret.
 import { ContractError } from './ids.js';
+import { CredentialResolver } from './credential-bindings.js';
 import { VERSION } from './product.js';
 import { normalizeWebResult } from './searxng-client.js';
 
@@ -38,11 +39,15 @@ export class HostedSearchClient {
   constructor(options = {}) {
     this.fetch = options.fetch ?? globalThis.fetch;
     this.timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
-    this.environment = options.environment ?? process.env;
+    // Why: credential resolution goes through the shared resolver so vault-backed keys
+    // stay inside the Secret Broker's redaction scope and audit path; environment keys
+    // resolve from the injected bag in tests.
+    this.resolver = options.credentialResolver
+      ?? new CredentialResolver({ environment: options.environment ?? process.env });
   }
 
-  async test(provider, keyEnv, signal) {
-    const result = await this.search(provider, keyEnv, { query: 'OpenChamber', limit: 1 }, signal);
+  async test(provider, binding, signal, context) {
+    const result = await this.search(provider, binding, { query: 'OpenChamber', limit: 1 }, signal, context);
     return Object.freeze({
       ok: result.results.length > 0, provider, endpoint: hostedSearchProvider(provider).endpoint,
       results: result.results.length, search_state: result.search_state,
@@ -51,16 +56,20 @@ export class HostedSearchClient {
     });
   }
 
-  async search(provider, keyEnv, input, signal) {
+  async search(provider, binding, input, signal, context = {}) {
     const spec = hostedSearchProvider(provider);
     if (!spec) throw new ContractError('web_search_provider_invalid', `Unknown hosted search provider: ${provider}`);
-    const key = resolveKey(spec, keyEnv, this.environment);
     const limit = boundedLimit(input?.limit);
-    const results = await HANDLERS[provider](this, spec, key, input, limit, signal);
-    return Object.freeze({
-      query: input.query, endpoint: spec.endpoint, search_state: results.length > 0 ? 'results_returned' : 'no_results',
+    return this.resolver.withCredential(binding ?? null, {
+      consumer: 'web_search', destination: new URL(spec.endpoint).origin,
+      purpose: 'Hosted web search authentication',
+      authorityRef: context.authorityRef ?? 'operator-configuration',
+      sessionId: context.sessionId ?? null,
+    }, (key) => HANDLERS[provider](this, spec, key, input, limit, signal).then((results) => Object.freeze({
+      query: input.query, endpoint: spec.endpoint,
+      search_state: results.length > 0 ? 'results_returned' : 'no_results',
       results: Object.freeze(results), suggestions: Object.freeze([]), upstream_failures: Object.freeze([]),
-    });
+    })));
   }
 }
 
@@ -115,16 +124,6 @@ const HANDLERS = {
 
 function bearerHeaders(key) {
   return key ? { authorization: `Bearer ${key}` } : {};
-}
-
-function resolveKey(spec, keyEnv, environment) {
-  if (!keyEnv) return undefined;
-  const value = environment[keyEnv];
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new ContractError('web_search_credential_missing',
-      `Hosted search key environment variable is not set: ${keyEnv}`);
-  }
-  return value.trim();
 }
 
 function boundedLimit(value) {

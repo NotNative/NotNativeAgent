@@ -8,7 +8,9 @@ export function webSearchOverlay(status, options = {}) {
     ? `${profile.display_name} · managed SearXNG`
     : profile.provider === 'searxng'
       ? `${profile.display_name} · ${profile.endpoint}`
-      : `${profile.display_name} · ${profile.provider}${profile.key_env ? ` (key: ${profile.key_env})` : ' (keyless)'}`;
+      : `${profile.display_name} · ${profile.provider}${keyNote(profile)}`;
+  const keyNote = (profile) => !profile.key ? ' (keyless)'
+    : profile.key.source === 'environment' ? ` (key: ${profile.key.name})` : ' (key: Secret vault)';
   const lines = [
     `Status     ${config.enabled ? 'Enabled' : 'Not configured'}`,
     `Profiles   ${profiles.length}`,

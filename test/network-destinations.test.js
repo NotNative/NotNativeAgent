@@ -15,7 +15,8 @@ test('AC-PRIV-01 every configured and dynamic egress surface exposes destination
     enabled: true, profiles: [
       { id: 'local', display_name: 'Local', endpoint: 'http://192.168.1.8:8080' },
       { id: 'public', display_name: 'Public', endpoint: 'https://search.example.test' },
-      { id: 'hosted', display_name: 'Hosted', provider: 'exa', key_env: 'EXA_API_KEY' },
+      { id: 'hosted', display_name: 'Hosted', provider: 'exa', key: { source: 'environment', name: 'EXA_API_KEY' } },
+      { id: 'vaulted', display_name: 'Vaulted', provider: 'tavily', key: { source: 'secret', secretId: 'sec_abc', field: 'api_key' } },
     ],
   });
   const config = resolveManifest({
@@ -38,17 +39,21 @@ test('AC-PRIV-01 every configured and dynamic egress surface exposes destination
   assert.equal(report.status, 'ready');
   assert.equal(report.default_unrelated_egress, false);
   assert.deepEqual(report.destinations.map((item) => item.kind), [
-    'provider', 'mcp', 'telemetry', 'web_search', 'web_search', 'web_search',
+    'provider', 'mcp', 'telemetry', 'web_search', 'web_search', 'web_search', 'web_search',
     'governed_tool', 'governed_tool', 'governed_tool', 'hook', 'extension',
   ]);
   assert.deepEqual(report.destinations.filter((item) => item.kind === 'web_search').map((item) => item.state),
-    ['primary', 'fallback', 'fallback']);
+    ['primary', 'fallback', 'fallback', 'fallback']);
   const hosted = report.destinations.find((item) => item.id === 'hosted');
   assert.equal(hosted.trust_zone, 'public_network');
   assert.equal(hosted.credential_reference, 'EXA_API_KEY');
+  assert.equal(report.destinations.find((item) => item.id === 'vaulted').credential_reference,
+    'secret:sec_abc#api_key');
   assert.equal(report.destinations.every((item) => item.destination && item.purpose && item.state), true);
   assert.equal(report.destinations.find((item) => item.kind === 'provider').credential_reference, 'MODEL_TOKEN');
-  assert.equal(JSON.stringify(report).includes('secret'), false);
+  // Credential references name where a key lives (env var or vault record); no value does.
+  const withoutReferences = report.destinations.map(({ credential_reference: _reference, ...rest }) => rest);
+  assert.equal(JSON.stringify(withoutReferences).includes('secret'), false);
 });
 
 test('AC-PRIV-01 local defaults disclose no unrelated fixed remote destination', async () => {

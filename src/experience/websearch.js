@@ -6,6 +6,7 @@ import {
 import { ContractError } from '../ids.js';
 import { requireSearxngValidation } from '../searxng-client.js';
 import { hostedSearchProvider } from '../web-search-hosted.js';
+import { CredentialResolver } from '../credential-bindings.js';
 
 export async function webSearchStatus(state, test = false, profileId = null) {
   requireWebSearchState(state, { client: test });
@@ -15,8 +16,7 @@ export async function webSearchStatus(state, test = false, profileId = null) {
     const profile = selectedProfile(config, profileId);
     checked = await testProfile(state, profile).catch((error) => ({
       ok: false, profile_id: profile.id, endpoint: profile.endpoint, error: error.code ?? error.message,
-    }));
-    checked = { ...checked, profile_id: profile.id };
+    }));    checked = { ...checked, profile_id: profile.id };
   }
   return { config, test: checked };
 }
@@ -40,7 +40,7 @@ export async function addWebSearchProfile(state, displayName, endpoint, options 
   const candidate = appendWebSearchProfile(current, displayName, endpoint, options);
   const added = candidate.profiles.at(-1);
   try {
-    const checked = await testProfile(state, added);
+    const checked = await testProfile(state, added, 'operator-configuration');
     requireProfileValidation(checked);
     return { config: await saveWebSearchConfig(state.path, candidate), test: { ...checked, profile_id: added.id } };
   } catch (error) {
@@ -50,10 +50,12 @@ export async function addWebSearchProfile(state, displayName, endpoint, options 
 
 // Why: validation dispatch follows the profile kind so an operator can prove a hosted
 // provider works before it enters the fallback chain, exactly as with SearXNG endpoints.
-function testProfile(state, profile) {
-  return hostedSearchProvider(profile.provider)
-    ? state.hostedClient.test(profile.provider, profile.key_env)
-    : state.client.test(profile.endpoint);
+// A vault-backed key is exercised through the real broker path before it is saved.
+function testProfile(state, profile, authorityRef) {
+  if (!hostedSearchProvider(profile.provider)) return state.client.test(profile.endpoint);
+  return state.hostedClient.test(profile.provider, profile.key ?? null, undefined, {
+    authorityRef: authorityRef ?? 'operator-configuration', sessionId: state.sessionId ?? null,
+  });
 }
 
 function requireProfileValidation(checked) {

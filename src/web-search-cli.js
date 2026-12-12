@@ -83,14 +83,26 @@ async function configureEndpoint(paths, client, current, args) {
 async function addHostedProfile(current, paths, client, args) {
   const provider = args[1];
   if (!provider) throw new ContractError('web_search_provider_invalid', 'add-hosted requires a provider id (exa, firecrawl, parallel, tavily, tinyfish)');
+  const key = hostedKeyArgument(args);
   const candidate = appendWebSearchProfile(current, args[2] ?? hostedSearchProvider(provider)?.name ?? provider,
-    undefined, { provider, keyEnv: args[3] || undefined });
+    undefined, { provider, key });
   const added = candidate.profiles.at(-1);
-  const checked = await client.test(added.provider, added.key_env);
+  const checked = await client.test(added.provider, added.key ?? null);
   if (checked.ok !== true) {
     throw new ContractError('web_search_upstream_degraded', 'Hosted search validation did not return a usable search result');
   }
   return { config: await saveWebSearchConfig(paths.webSearchConfig, candidate), test: { ...checked, profile_id: added.id } };
+}
+
+// Why: `add-hosted exa "Lab Exa" sec_abc123 api_key` binds a vault record; any other
+// third argument is an environment-variable name, and no argument at all is keyless.
+function hostedKeyArgument(args) {
+  if (!args[3]) return undefined;
+  if (args[3].startsWith('sec_')) {
+    if (!args[4]) throw new ContractError('web_search_credential_missing', 'a secret binding requires SECRET_ID and FIELD');
+    return { source: 'secret', secretId: args[3], field: args[4] };
+  }
+  return { source: 'environment', name: args[3] };
 }
 
 function validateRuntime(args, paths, options) {
