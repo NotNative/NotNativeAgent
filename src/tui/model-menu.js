@@ -20,9 +20,17 @@ export async function openModelMenu(workspace, options = {}) {
   // Why: one sweep per menu entry. The configured rows render immediately and the probe
   // results stream into the open menu; tab switches and saves reuse the stored sweep
   // instead of re-querying on every navigation. An explicit retry re-runs the sweep.
-  const probing = !options.rows && !options.discoveryError && typeof workspace.modelSweep === 'function';
+  // Compatibility: a workspace without the sweep keeps the single-provider discovery path,
+  // computed before the menu opens so its failures surface at this boundary.
+  let discoveryError = options.discoveryError ?? null;
+  let models = options.models ?? [];
+  if (typeof workspace.modelSweep !== 'function' && !discoveryError && !options.rows) {
+    try { models = await workspace.availableModels(); }
+    catch (error) { discoveryError = error.code ?? error.message ?? 'provider unavailable'; }
+  }
+  const probing = !options.rows && !discoveryError && typeof workspace.modelSweep === 'function';
   workspace.projection.openOverlay(modelOverlay({ config: workspace.activeConfig() }, {
-    ...base, rows: options.rows ?? [], models: options.models ?? [], discoveryError: options.discoveryError ?? null,
+    ...base, rows: options.rows ?? [], models, discoveryError,
     status: probing ? 'Probing connections · results appear as each connection answers.' : options.status,
   }));
   workspace.onChange?.();

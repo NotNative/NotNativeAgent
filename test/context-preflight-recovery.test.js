@@ -208,7 +208,10 @@ test('irreducible attachments fail closed without silently discarding evidence o
       && error.detail.best_candidate_estimated_tokens > run.budget.scaledTokens
       && error.detail.static_envelope_exceeds_ceiling
       && error.detail.floor_status === 'bounded_attempt_diagnostic');
-  assert.equal(candidates, 3);
+  // Why: the selection budget reserves the static envelope, so an irreducible attachment
+  // floors the selection budget immediately — the fit loop stops at one candidate because
+  // further attempts would repeat identical inputs.
+  assert.equal(candidates, 1);
   assert.equal(run.facts.length, 0);
   assert.deepEqual(run.terminals, ['failed']);
   assert.equal(run.active.enrichment.attachments[0].observation.length, 220000);

@@ -161,11 +161,16 @@ function selectRecentRecords(transcript, budget, options, sizing) {
   const exchanges = toolExchanges(projection.records);
   const normalized = projection.records.map((item, index) => ({
     index, item: compactRecord(item, budget, protection.indexes.has(index), exchanges.requests.get(item), sizing),
-    protected: protection.indexes.has(index),
+    protected: protection.indexes.has(index) && item.type !== 'compaction',
     turnKey: turns[index].turnKey,
   }));
   const consumed = new Set(); const units = [];
   for (const entry of normalized) {
+    // Invariant: a prior compaction checkpoint is never re-retained inside a newer fact.
+    // Its synthesis already carries into the new artifact and its machine sections are
+    // re-derived from the full source, so retaining it would only stack protected
+    // summaries into an unshrinkable floor that provider-size recovery cannot cross.
+    if (entry.item.type === 'compaction') { consumed.add(entry.index); continue; }
     if (consumed.has(entry.index)) continue;
     const partnerIndex = exchanges.partners.get(entry.index);
     if (partnerIndex !== undefined) {

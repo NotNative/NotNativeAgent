@@ -33,6 +33,19 @@
 - Advance the canonical version with `npm run version:bump` for every logical product slice.
 - Commit each verified logical slice. Do not push, publish, deploy, or add billed automation without authorization.
 
+## Close-out
+
+"Close out this slice" (or "wrap up") runs the end-of-slice process in this order:
+
+1. Verify the slice with the focused tests covering everything it changed. Run the full `npm test` at session end or before a PR, never as a substitute for focused checks.
+2. Advance the version with `npm run version:bump`.
+3. Regenerate the derived artifacts (`npm run graph:build`, `npm run language:report`) after the bump — the graph digest covers `VERSION` and `package.json`, so regenerating before it leaves the graph stale.
+4. Run the quality gates (`node scripts/quality-gates.js`) and fix or justify every violation.
+5. Commit the slice as one logical unit. Never sweep unrelated or untracked work into it; every untracked file gets an explicit decision (commit, ignore, or delete).
+6. Confirm `git status` is clean afterward.
+
+Never commit scratch or debug files; they belong in ignored paths or are deleted before step 5.
+
 ## Model-facing and tool contracts
 
 - Prefer deterministic structured state over prose inference.

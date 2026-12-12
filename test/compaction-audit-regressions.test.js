@@ -42,7 +42,7 @@ test('active work instructions agree with clean progress response completion', (
   assert.equal(work.goal.status, 'active');
 });
 
-test('ineffective automatic refresh completes real engine turns without checkpoint accumulation', async () => {
+test('scheduled age refreshes reduce once and never accumulate checkpoints', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-refresh-skip-'));
   const output = [];
   const engine = new SessionEngine({ telemetry: false, surface: 'interactive_tui', output: async (item) => output.push(item),
@@ -59,10 +59,12 @@ test('ineffective automatic refresh completes real engine turns without checkpoi
       const turn = await engine.submit({ request_id: `skip-${index}`, content: `Hello ${index}. ${'a'.repeat(500)}` }, 'operator');
       assert.equal(turn.outcome, 'completed');
     }
-    const skipped = output.filter((item) => item.type === 'context_compaction_status' && item.status === 'skipped');
-    assert.ok(skipped.length > 0);
-    assert.ok(skipped.every((item) => item.after_estimated_tokens === item.before_estimated_tokens
-      && item.candidate_estimated_tokens >= item.before_estimated_tokens));
-    assert.equal(engine.transcript.filter((item) => item.type === 'compaction').length, 0);
+    // Why: the selection budget reserves the static envelope, so a scheduled refresh that
+    // could not previously reduce now genuinely does — once. Later refreshes of the same
+    // consolidated source must complete without committing additional checkpoints.
+    const statuses = output.filter((item) => item.type === 'context_compaction_status');
+    assert.ok(statuses.some((item) => item.status === 'completed' && item.after_estimated_tokens < item.before_estimated_tokens));
+    assert.equal(engine.transcript.filter((item) => item.type === 'compaction').length, 1);
+    assert.equal(statuses.filter((item) => item.status === 'failed').length, 0);
   } finally { await engine.shutdown({ type: 'shutdown', request_id: 'shutdown' }); await rm(root, { recursive: true, force: true }); }
 });

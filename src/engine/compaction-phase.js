@@ -11,6 +11,7 @@ import { estimateUtf8Tokens } from '../reliability/context-budget.js';
 import { taskCheckpointPath, writeTaskCheckpoint } from '../task-checkpoint.js';
 import { toolLifecycleStatus, toolReviewOutcome } from '../tools/tool-result-contract.js';
 import { compactionBudgetDetail, measureCompactionInput } from './compaction-measurement.js';
+import { buildContext } from '../context.js';
 import { compactionFloorDiagnostic, compactionFloorError, MAX_COMPACTION_ATTEMPTS } from './compaction-floor.js';
 import { emitCompactionStatus } from './compaction-status.js';
 
@@ -19,6 +20,9 @@ const COMPACTION_REDUCTION_FACTOR = 0.6;
 const COMPACTION_TARGET_RATIO = 0.75;
 const PROTECTED_ACTIVE_STEPS = 3;
 const MAX_SKIPPED_REFRESHES = 32;
+// Why: token estimation is an approximation; the selection reserve keeps a small margin so
+// the candidate's rendered size stays under the conservative validation bound.
+const MEASUREMENT_MARGIN_TOKENS = 512;
 
 export const COMPACTION_TRIGGERS = Object.freeze({
   completedTurnInterval: 'completed_turn_interval',
@@ -35,6 +39,16 @@ export async function compactContext(engine, records, content, active, operation
   }
   engine.state.transition('compacting_context', { trigger: 'context_preflight', turnId: active.turnId });
   const budget = Math.min(plan.budget, Math.max(MIN_COMPACTION_BUDGET_TOKENS, targetTokens));
+  // Why: on the provider-size recovery ladder the candidate must fit by construction, so the
+  // static envelope (system policy, tool schemas, attachments — unselectable overhead) is
+  // reserved from the selection budget everywhere. The reserve makes pressure compactions
+  // more aggressive in genuinely full contexts — the emergency path is the honest response —
+  // and prevents the ladder from demanding requests smaller than envelope plus handoff.
+  const staticEnvelope = measureCompactionInput(engine, routes[0],
+    buildContext(engine.config, [], '', active.contextMeasurementEnrichment ?? active.enrichment ?? {},
+      Number.MAX_SAFE_INTEGER), active, planned).estimated_input_tokens;
+  const selectionBudget = Math.max(MIN_COMPACTION_BUDGET_TOKENS,
+    budget - staticEnvelope - MEASUREMENT_MARGIN_TOKENS);
   const started = { ...compactionStartedDetail(active, planned, beforeEstimatedTokens, targetTokens),
     journal_estimated_tokens: estimateUtf8Tokens(JSON.stringify(records)) + estimateUtf8Tokens(content) };
   await emitCompactionStatus(engine, active, 'started', started);
@@ -46,7 +60,7 @@ export async function compactContext(engine, records, content, active, operation
     await addHookContexts(engine, active, pre);
     await operations.publish('compaction.started', 'compaction', 'active', active);
     const fitted = await fitCompactedContext(engine, records, active, operations, {
-      budget, validationBudget: plan.budget, hardLimit, planned, route: routes[0], runtime,
+      budget: selectionBudget, validationBudget: plan.budget, hardLimit, planned, route: routes[0], runtime,
       cacheAlignedRequest: plan.cacheAlignedRequest, beforeContext: plan.beforeContext, beforeEstimatedTokens,
     });
     const { fact, context } = fitted;
