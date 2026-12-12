@@ -75,24 +75,21 @@ function itemsFor(role, rows, current, config, options) {
     items.push(settingsItem(role, config));
     return items;
   }
-  // Why: one section per connection — a connection's configured default and its enumerated
-  // catalog belong under a single header, so the operator reads one entry per provider.
+  // Why: one section per connection — only enumerated models are offered. A connection
+  // whose enumeration fails states that where its catalog would have been; the operator's
+  // configured default is never presented as a selectable model on its own.
   for (const group of groupRowsByConnection(rows)) {
     const name = String(group.rows[0].connection_name ?? config.connectionRecords[group.connectionId]?.displayName ?? group.connectionId);
-    for (const row of group.rows) {
-      if (row.status === 'configured' && group.observed.has(row.model)) continue;
-      if (row.model === null || row.model === undefined) {
-        // Why: an unreachable connection still owns its section; the failure is stated
-        // where its catalog would have been, and the configured default stays listed.
-        items.push({
-          id: `unavailable:${group.connectionId}`, label: 'enumeration unavailable',
-          badge: row.reason_code ? String(row.reason_code) : 'unavailable',
-          detail: 'The endpoint did not return a model catalog; its configured default remains selectable.',
-          section: name, value: null,
-        });
-        continue;
-      }
-      items.push(rowItem(role, row, current, config, name));
+    const enumerated = group.rows.filter((row) => row.status === 'observed' || row.status === 'vision');
+    for (const row of enumerated) items.push(rowItem(role, row, current, config, name));
+    if (enumerated.length === 0) {
+      const failure = group.rows.find((row) => row.status === 'unavailable');
+      items.push({
+        id: `unavailable:${group.connectionId}`, label: 'enumeration unavailable',
+        badge: failure?.reason_code ? String(failure.reason_code) : 'unavailable',
+        detail: 'The endpoint did not return a model catalog, so no models can be offered for it here.',
+        section: name, value: null,
+      });
     }
   }
   items.push(settingsItem(role, config));
@@ -120,7 +117,6 @@ function settingsItem(role, config) {
 function rowItem(role, row, current, config, name) {
   const badges = [];
   if (isActive(row, current)) badges.push('active');
-  if (row.status === 'configured') badges.push('configured default');
   else if (row.status === 'vision') badges.push('image capable');
   if (Number.isSafeInteger(row.context_limit_tokens)) badges.push(`${row.context_limit_tokens.toLocaleString('en-US')} ctx`);
   return {
