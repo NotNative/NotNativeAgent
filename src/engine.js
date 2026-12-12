@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { armMissionDeadline, assertMissionBudget, authorizeAndPersistTurn, missionFailureForError, persistAuthenticatedIntent } from './authority.js';
+import { restoreEngineState } from './engine/state-restore.js';
 import { appendRecoveryHint } from './context.js';
 import { EventFactory } from './event-factory.js';
 import { EventHub, phaseIsCancelable } from './events.js';
@@ -491,35 +492,6 @@ export class SessionEngine {
     await this.output({ type: 'accepted', request_id: command.request_id, accepted: false, reason: 'busy' });
     return { accepted: false, reason: 'busy' };
   }
-  async #restore(records, truncated = false, recovery = {}) {
-    const restored = restoreSessionRecords(records, {
-      controlRecords: recovery?.controlRecords, controlComplete: recovery?.controlComplete,
-    });
-    await restoreEngineWorkspace(this, restored.workspaceRoot);
-    if (truncated && !records.some((record) => record.type === 'work_state'
-      || record.type === 'conversation_cleared')) {
-      // Invariant: a bounded transcript tail cannot attest that no older work
-      // goal or clear marker exists. Use only the genesis-verified boundary.
-      if (recovery.controlComplete !== true) {
-        throw new ContractError('work_state_invalid', 'conversation work history is outside the verified recovery window');
-      }
-      this.work.restore(recovery.workBoundary ? [recovery.workBoundary] : []);
-    } else this.work.restore(records);
-    // Invariant: restart preserves the live context inputs; terminal carry has separate state.
-    this.transcript.push(...restored.transcript.filter((item) => item.type !== 'turn_outcome'));
-    this.latestTurnOutcome = restored.latestTurnOutcome;
-    const lineageComplete = typeof recovery?.controlComplete === 'boolean' ? recovery.controlComplete : null;
-    this.authority.restore(restored.authority, restored.missionTurns, {
-      conversationComplete: lineageComplete ?? (!truncated || restored.authorityReset),
-      requireMissionUsage: Boolean(this.config.mission),
-      missionUsageComplete: lineageComplete ?? (!truncated || restored.missionTurns.length > 0),
-    });
-    this.toolLoop.restore(restored.transcript, records);
-    await this.toolLoop.reconcilePendingSettlements();
-    this.steering.push(...restored.steering);
-    // Why: an orphaned admission (its turn boundary outside the recovery window) can
-    // neither be resumed nor silently dropped; record durable abandonment and surface it.
-    await abandonOrphanedSteering(this, restored.orphanedSteering);
-    return restored.interrupted;
-  }
+  #restore(records, truncated = false, recovery = {}) { return restoreEngineState(this, records, truncated, recovery); }
+
 }

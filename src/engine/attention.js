@@ -33,6 +33,21 @@ export async function awaitEngineAttention(engine, active, result, operations) {
   await emitEngineText(engine, explanation, active, 'recovery_attention');
   assertTurnActive(active);
   await emitEngineStatus(engine, 'attention_required', active);
+  const consumed = await awaitAuthenticatedSteering(engine, active, operations, category);
+  engine.state.transition('preparing_continuation', {
+    trigger: 'operator_attention_received', turnId: active.turnId,
+  });
+  await emitEngineStatus(engine, 'preparing', active);
+  return Object.freeze({
+    terminal: false,
+    hint: 'Automatic recovery was parked after repeated no-progress behavior. Authenticated operator direction is now available in the conversation. Reassess from the last verified checkpoint, follow that direction, and do not repeat the unchanged action.',
+  });
+}
+
+// Why: the wait outcome is inspected explicitly — an aborted park must surface as
+// the truthful cancellation contract error, never fall through to a steering
+// consumption check that would misreport it as attention_resume_invalid.
+async function awaitAuthenticatedSteering(engine, active, operations, category) {
   const waiter = attentionWaiter(active.controller.signal);
   active.attentionWaiter = waiter;
   if (engine.steering.length > 0) waiter.resolve('steering');
@@ -43,9 +58,6 @@ export async function awaitEngineAttention(engine, active, result, operations) {
     waiter.dispose();
     if (active.attentionWaiter === waiter) active.attentionWaiter = null;
   }
-  // Why: the wait outcome is inspected explicitly — an aborted park must surface as
-  // the truthful cancellation contract error, never fall through to a steering
-  // consumption check that would misreport it as attention_resume_invalid.
   assertTurnActive(active);
   if (settledReason !== 'steering') {
     throw new ContractError('attention_resume_invalid', 'attention wait resumed without authenticated steering');
@@ -59,14 +71,7 @@ export async function awaitEngineAttention(engine, active, result, operations) {
     category, steeringIds: consumed,
     resumedAt: new Date().toISOString(),
   });
-  engine.state.transition('preparing_continuation', {
-    trigger: 'operator_attention_received', turnId: active.turnId,
-  });
-  await emitEngineStatus(engine, 'preparing', active);
-  return Object.freeze({
-    terminal: false,
-    hint: 'Automatic recovery was parked after repeated no-progress behavior. Authenticated operator direction is now available in the conversation. Reassess from the last verified checkpoint, follow that direction, and do not repeat the unchanged action.',
-  });
+  return consumed;
 }
 
 function attentionWaiter(signal) {

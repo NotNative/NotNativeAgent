@@ -32,7 +32,7 @@ import { availableWorkspaceModels, qualifyWorkspaceModel } from './experience/mo
 import { sweepWorkspaceModels } from './experience/model-sweep.js';
 import { publishWorkspaceConfiguration } from './experience/configuration-publication.js';
 import { configurationIntent } from './experience/configuration-intents.js';
-import { providerAdditionPlan, providerCatalogEntries, routePresentation, specialistRouteEntries } from './experience/provider-catalog.js';
+import { providerAdditionPlan, providerCatalogEntries, projectSessionRoute, publishProviderCatalog, publishSpecialistRoutes, specialistRouteEntries } from './experience/provider-catalog.js';
 import { clearWorkspaceProviderRole, configureWorkspaceProviderRoute, deleteWorkspaceProvider, selectWorkspaceModel, selectWorkspaceProviderRole, selectWorkspaceRoleModel } from './experience/provider-routing.js';
 import { runGatewayCommand } from './gateway-cli.js';
 import { runOpencodeServiceCommand } from './opencode-cli.js';
@@ -304,8 +304,7 @@ export class ExperienceEngine {
     return { scope: 'copied' };
   }
   async followPrimaryRoute() { return this.usePrimaryRoute(); }
-  selectProviderForRole(role, providerId) { return selectWorkspaceProviderRole(this, role, providerId); }
-  selectRoleModel(role, providerId, model) { return selectWorkspaceRoleModel(this, role, providerId, model); }
+  selectProviderForRole(role, providerId) { return selectWorkspaceProviderRole(this, role, providerId); }  selectRoleModel(role, providerId, model) { return selectWorkspaceRoleModel(this, role, providerId, model); }
   clearProviderForRole(role) { return clearWorkspaceProviderRole(this, role); } configureProviderRoute(role, setting, value) { return configureWorkspaceProviderRoute(this, role, setting, value); }
   async addProvider(input) {
     if (this.projection.active().role !== 'primary') {
@@ -464,32 +463,14 @@ export class ExperienceEngine {
     await this._savePoolRecoverable();
     return { servers: next.config.mcpServers, restartRequired: true };
   }
-  async _publishProviderCatalog(next) {
-    const entries = providerCatalogEntries(this.sessions, next.config);
-    await publishWorkspaceConfiguration(this, entries, next, configurationIntent('provider'));
-    for (const { session } of entries) {
-      this._projectRoute(session.id, (session.engine.pendingConfig ?? session.engine.config).routes.primary);
-    }
-    this.onChange();
-    await this._savePoolRecoverable();
-  }
-  async _publishSpecialistRoutes(next, intent) {
-    const entries = specialistRouteEntries(this.sessions, next.config);
-    await publishWorkspaceConfiguration(this, entries, next, intent);
-    this.onChange();
-    await this._savePoolRecoverable();
-  }
+  _publishProviderCatalog(next) { return publishProviderCatalog(this, next); }
+  _publishSpecialistRoutes(next, intent) { return publishSpecialistRoutes(this, next, intent); }
   async _updateSession(session, manifest) {
     await session.engine.updateConfiguration({
       request_id: newId('tui_config'), type: 'configuration_update', manifest,
     });
   }
-  _projectRoute(sessionId, route) {
-    const projected = this.projection.sessions.get(sessionId);
-    const session = this.sessions.get(sessionId);
-    const config = session?.engine.pendingConfig ?? session?.engine.config;
-    if (projected) projected.metadata = routePresentation(config, route, projected.metadata);
-  }
+  _projectRoute(sessionId, route) { projectSessionRoute(this, sessionId, route); }
   _active() {
     const session = this.sessions.get(this.projection.activeId);
     if (!session) throw new ContractError('session_missing', 'no active conversation');

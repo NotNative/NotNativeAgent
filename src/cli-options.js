@@ -6,8 +6,7 @@ import { ContractError } from './ids.js';
 const MAX_MANIFEST_BYTES = 1_048_576;
 const MAX_PROMPT_BYTES = 131_072;
 
-export function parseCli(argv) {
-  let mode = 'tui';
+export function parseCli(argv) {  let mode = 'tui';
   let modeSelected = false;
   const options = {
     mode, manifestPath: null, sessionId: null, prompt: [], providerProfile: null,
@@ -26,21 +25,7 @@ export function parseCli(argv) {
       modeSelected = true;
     }
     else if (value === '-p' || value === '--prompt') {
-      if (modeSelected && mode !== 'text') {
-        throw new ContractError('invalid_option', `${value} cannot replace the selected ${mode} mode`);
-      }
-      mode = 'text'; modeSelected = true;
-      // Why: the next token is the prompt text, not configuration, so a dash-prefixed
-      // token is a missing value (the prompt was meant to be there), never an option to
-      // swallow; a token that is exactly `-` is content. No next token at all is the
-      // documented stdin fallback: text mode then reads the prompt from standard input.
-      const next = argv[index + 1];
-      if (next === undefined) continue;
-      if (next.startsWith('-') && next !== '-') {
-        throw new ContractError('option_value_missing', `${value} requires prompt text`);
-      }
-      options.prompt.push(next);
-      index += 1;
+      ({ mode, modeSelected, nextIndex: index } = promptToken(argv, index, value, mode, modeSelected, options));
     }
     else if (value === '--manifest' || value === '--config') options.manifestPath = requiredValue(argv[++index], value);
     else if (value === '--session') options.sessionId = requiredValue(argv[++index], '--session');
@@ -52,19 +37,7 @@ export function parseCli(argv) {
     else if (value === '--provider-credential-env') options.providerCredentialEnv = credentialName(argv[++index], value);
     else if (value === '--no-color') options.color = false;
     else if (value === '--reduced-motion') options.reducedMotion = true;
-    // Why these are collected regardless of the mode seen so far: a host may order argv
-    // as `--port 4055 opencode serve`, and the flag would otherwise be unrecoverable
-    // ("unknown option") purely because of ordering. assertModeOptions checks them
-    // against the final mode, so the error stays accurate for a non-opencode mode.
-    else if (value === '--hostname') options.serveHostname = requiredValue(argv[++index], value);
-    else if (value === '--port') {
-      options.servePort = parseServePort(requiredValue(argv[++index], value));
-    }
-    else if (value === '--preserve-environment') options.preserveEnvironment = true;
-    // Why: a host that spawns NNA as its OpenCode passes --stdio and closes stdin
-    // to stop it (OpenChamber does exactly this on Windows, where it has no signal
-    // to send). Accepting the flag is what lets that stop reach us.
-    else if (value === '--stdio') options.serveStdioLease = true;
+    else if (serveOptionToken(value, argv, index, options)) continue;
     // Why the actions guard excludes an action already chosen by the mode itself: a
     // bare `serve` sets serveAction, and a later word that names an action is a
     // second action — still an error, never silently ignored. Action words stay
@@ -84,6 +57,39 @@ export function parseCli(argv) {
   }
   assertModeOptions(options, mode);
   return Object.freeze({ ...options, mode });
+}
+
+function promptToken(argv, index, value, mode, modeSelected, options) {
+  if (modeSelected && mode !== 'text') {
+    throw new ContractError('invalid_option', `${value} cannot replace the selected ${mode} mode`);
+  }
+  // Why: the next token is the prompt text, not configuration, so a dash-prefixed
+  // token is a missing value (the prompt was meant to be there), never an option to
+  // swallow; a token that is exactly `-` is content. No next token at all is the
+  // documented stdin fallback: text mode then reads the prompt from standard input.
+  const next = argv[index + 1];
+  if (next === undefined) return { mode: 'text', modeSelected: true, nextIndex: index };
+  if (next.startsWith('-') && next !== '-') {
+    throw new ContractError('option_value_missing', `${value} requires prompt text`);
+  }
+  options.prompt.push(next);
+  return { mode: 'text', modeSelected: true, nextIndex: index + 1 };
+}
+
+// Why these are collected regardless of the mode seen so far: a host may order argv
+// as `--port 4055 opencode serve`, and the flag would otherwise be unrecoverable
+// ("unknown option") purely because of ordering. assertModeOptions checks them
+// against the final mode, so the error stays accurate for a non-opencode mode.
+// Why: a host that spawns NNA as its OpenCode passes --stdio and closes stdin
+// to stop it (OpenChamber does exactly this on Windows, where it has no signal
+// to send). Accepting the flag is what lets that stop reach us.
+function serveOptionToken(value, argv, index, options) {
+  if (value === '--hostname') options.serveHostname = requiredValue(argv[++index], value);
+  else if (value === '--port') options.servePort = parseServePort(requiredValue(argv[++index], value));
+  else if (value === '--preserve-environment') options.preserveEnvironment = true;
+  else if (value === '--stdio') options.serveStdioLease = true;
+  else return false;
+  return true;
 }
 
 /** Mode-bound options that are meaningless anywhere else. */

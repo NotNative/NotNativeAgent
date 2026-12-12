@@ -85,34 +85,7 @@ export class AuthorityRecord {
       intent.push(Object.freeze({ content: record.content, origin: ownedOrigin(record.origin),
         sequence: intent.length + 1, kind, ...(turnId === undefined ? {} : { turnId }) }));
     }
-    const missionTurns = new Map();
-    const missionToolCalls = new Map();
-    const missionStartedAt = new Map();
-    // Why: usage is aggregated per mission instance, and the revocation id separates
-    // instances: a mission revoked and re-armed under the same missionId must not inherit
-    // the previous instance's turns, tool calls, or duration anchor.
-    const instanceRevocations = new Map();
-    for (const record of missionUsage) {
-      const toolCalls = record?.toolCalls ?? 0;
-      const startedAt = record?.startedAt
-        ?? Date.parse(record?.authorizedAt ?? record?.reservedAt ?? '');
-      const revocation = record?.revocationId ?? null;
-      if (!record || !boundedIdentity(record.missionId) || !Number.isSafeInteger(record.turns) || record.turns < 1
-        || !Number.isSafeInteger(toolCalls) || toolCalls < 0 || !Number.isFinite(startedAt)
-        || !(revocation === null || typeof revocation === 'string')) {
-        throw new ContractError('authority_journal_invalid', 'mission budget recovery record is invalid');
-      }
-      if (instanceRevocations.has(record.missionId) && instanceRevocations.get(record.missionId) !== revocation) {
-        missionTurns.set(record.missionId, record.turns);
-        missionToolCalls.set(record.missionId, toolCalls);
-        missionStartedAt.set(record.missionId, startedAt);
-      } else {
-        missionTurns.set(record.missionId, Math.max(missionTurns.get(record.missionId) ?? 0, record.turns));
-        missionToolCalls.set(record.missionId, Math.max(missionToolCalls.get(record.missionId) ?? 0, toolCalls));
-        missionStartedAt.set(record.missionId, Math.min(missionStartedAt.get(record.missionId) ?? startedAt, startedAt));
-      }
-      instanceRevocations.set(record.missionId, revocation);
-    }
+    const { missionTurns, missionToolCalls, missionStartedAt } = restoredMissionUsage(missionUsage);
     if (lineage) this.#id = lineage;
     this.#complete = options.conversationComplete ?? true;
     this.#version = intent.length;
@@ -227,6 +200,38 @@ export class AuthorityRecord {
       if ((this.#missionToolCalls.get(id) ?? 0) === 0) this.#missionStartedAt.delete(id);
     } else this.#missionTurns.set(id, turns - 1);
   }
+}
+
+// Why: usage is aggregated per mission instance, and the revocation id separates
+// instances: a mission revoked and re-armed under the same missionId must not inherit
+// the previous instance's turns, tool calls, or duration anchor.
+function restoredMissionUsage(missionUsage) {
+  const missionTurns = new Map();
+  const missionToolCalls = new Map();
+  const missionStartedAt = new Map();
+  const instanceRevocations = new Map();
+  for (const record of missionUsage) {
+    const toolCalls = record?.toolCalls ?? 0;
+    const startedAt = record?.startedAt
+      ?? Date.parse(record?.authorizedAt ?? record?.reservedAt ?? '');
+    const revocation = record?.revocationId ?? null;
+    if (!record || !boundedIdentity(record.missionId) || !Number.isSafeInteger(record.turns) || record.turns < 1
+      || !Number.isSafeInteger(toolCalls) || toolCalls < 0 || !Number.isFinite(startedAt)
+      || !(revocation === null || typeof revocation === 'string')) {
+      throw new ContractError('authority_journal_invalid', 'mission budget recovery record is invalid');
+    }
+    if (instanceRevocations.has(record.missionId) && instanceRevocations.get(record.missionId) !== revocation) {
+      missionTurns.set(record.missionId, record.turns);
+      missionToolCalls.set(record.missionId, toolCalls);
+      missionStartedAt.set(record.missionId, startedAt);
+    } else {
+      missionTurns.set(record.missionId, Math.max(missionTurns.get(record.missionId) ?? 0, record.turns));
+      missionToolCalls.set(record.missionId, Math.max(missionToolCalls.get(record.missionId) ?? 0, toolCalls));
+      missionStartedAt.set(record.missionId, Math.min(missionStartedAt.get(record.missionId) ?? startedAt, startedAt));
+    }
+    instanceRevocations.set(record.missionId, revocation);
+  }
+  return { missionTurns, missionToolCalls, missionStartedAt };
 }
 
 function validRestoredOrigin(value) {

@@ -6,6 +6,8 @@ import {
 } from '../provider/route-configuration.js';
 import { resolveManifest } from '../config.js';
 import { ContractError } from '../ids.js';
+import { publishWorkspaceConfiguration } from './configuration-publication.js';
+import { configurationIntent } from './configuration-intents.js';
 
 // Why: one business identifier — onboarding and manifest migration write the same id.
 const AUTO_DISCOVERED_PROVIDER_ID = 'auto-discovered-local';
@@ -120,4 +122,30 @@ function currentSessionConfig(session) {
   const config = session?.engine?.pendingConfig ?? session?.engine?.config;
   if (!config) throw new ContractError('session_engine_unavailable', 'session provider configuration is unavailable');
   return config;
+}
+
+// Why: the publication wrappers live beside the catalog entries they consume; the workspace
+// class delegates to them so experience-engine.js stays under the 500-line gate.
+export async function publishProviderCatalog(workspace, next) {
+  const entries = providerCatalogEntries(workspace.sessions, next.config);
+  await publishWorkspaceConfiguration(workspace, entries, next, configurationIntent('provider'));
+  for (const { session } of entries) {
+    projectSessionRoute(workspace, session.id, (session.engine.pendingConfig ?? session.engine.config).routes.primary);
+  }
+  workspace.onChange();
+  await workspace._savePoolRecoverable();
+}
+
+export async function publishSpecialistRoutes(workspace, next, intent) {
+  const entries = specialistRouteEntries(workspace.sessions, next.config);
+  await publishWorkspaceConfiguration(workspace, entries, next, intent);
+  workspace.onChange();
+  await workspace._savePoolRecoverable();
+}
+
+export function projectSessionRoute(workspace, sessionId, route) {
+  const projected = workspace.projection.sessions.get(sessionId);
+  const session = workspace.sessions.get(sessionId);
+  const config = session?.engine.pendingConfig ?? session?.engine.config;
+  if (projected) projected.metadata = routePresentation(config, route, projected.metadata);
 }

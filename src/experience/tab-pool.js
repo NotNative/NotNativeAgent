@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { ContractError } from '../ids.js';
 import { SessionLock } from '../persistence/session-lock.js';
 import { isGeneratedConversationName } from './conversation-title.js';
-import { endpointZone } from '../config.js';
+import { endpointZone } from '../endpoint-zone.js';
 
 const SCHEMA_VERSION = 5;
 const MAX_TABS = 64;

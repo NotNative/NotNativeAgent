@@ -18,6 +18,19 @@ export async function finalizeEngineTurn(engine, outcome, text, failureDetail, o
   return active.finalizationPromise;
 }
 
+async function persistFinalDeliverable(engine, active, text, options, operations, faults, deliverableStepId) {
+  let finalMessagePersisted = text.length > 0 && text === active.committedStepText;
+  if (text.length > 0 && text !== active.committedStepText) await faults.capture('persistence', async () => {
+    await operations.persist('message', assistantMessage(active.turnId, text, { ...faults.primary, stepId: deliverableStepId }));
+    finalMessagePersisted = true;
+  });
+  if (faults.outcome === 'completed' && finalMessagePersisted && engine.work?.snapshot()?.pendingCompletion) {
+    await faults.capture('persistence', () => engine.work.commitPendingCompletion(
+      `assistant_message:${active.turnId}:${deliverableStepId ?? 'terminal'}`,
+    ));
+  }
+}
+
 async function finalizeOnce(engine, active, text, options, operations, faults) {
   const outcome = faults.outcome;
   // Why: child settlement clears stepId. The deliverable reference must retain its message identity.
@@ -31,16 +44,7 @@ async function finalizeOnce(engine, active, text, options, operations, faults) {
   await faults.capture('lifecycle', () => settleEngineChildren(
     engine, active, faults.outcome, operations.publish,
   ));
-  let finalMessagePersisted = text.length > 0 && text === active.committedStepText;
-  if (text.length > 0 && text !== active.committedStepText) await faults.capture('persistence', async () => {
-    await operations.persist('message', assistantMessage(active.turnId, text, { ...faults.primary, stepId: deliverableStepId }));
-    finalMessagePersisted = true;
-  });
-  if (faults.outcome === 'completed' && finalMessagePersisted && engine.work?.snapshot()?.pendingCompletion) {
-    await faults.capture('persistence', () => engine.work.commitPendingCompletion(
-      `assistant_message:${active.turnId}:${deliverableStepId ?? 'terminal'}`,
-    ));
-  }
+  await persistFinalDeliverable(engine, active, text, options, operations, faults, deliverableStepId);
   if (text.length > 0 && options.emitText === true) {
     await faults.capture('output', () => emitEngineText(engine, text, active, 'recovery_explanation'));
   }

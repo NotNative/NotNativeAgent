@@ -69,7 +69,11 @@ export async function handleProviderSetupAction(action, workspace) {
     return true;
   }
   if (action.action !== 'submit' || !overlay.items?.length) return true;
-  const selected = overlay.items[overlay.selected];
+  await submitProviderSelection(overlay.items[overlay.selected], overlay, workspace);
+  return true;
+}
+
+async function submitProviderSelection(selected, overlay, workspace) {
   if (overlay.kind === 'provider-preset') {
     const preset = PRESETS[selected.id];
     workspace.projection.openOverlay(profileFormOverlay({
@@ -112,7 +116,6 @@ export async function handleProviderSetupAction(action, workspace) {
     const selectedId = await applyProviderDeletion(workspace, overlay, selected.id);
     openProviderManager(workspace, overlay.returnParent, selectedId);
   }
-  return true;
 }
 async function selectProfileAction(profileId, overlay, workspace) {
   const profile = workspace.activeConfig().connectionRecords[profileId];

@@ -8,28 +8,7 @@ const DEFAULT_MAX_DEPTH = 512;
  *  cycle, a non-finite number, an unsupported value, or an over-deep graph is
  *  handled; it must throw or return the text used for that value. */
 export function canonicalJson(value, options) {
-  const { maxDepth } = options ?? {};
-  const bound = maxDepth ?? DEFAULT_MAX_DEPTH;
-  // Why: a non-integer bound (NaN, a string, zero) silently disables the depth guard;
-  // Number.POSITIVE_INFINITY is the one accepted unbounded mode, and it is an explicit
-  // caller decision (the reviewer ledger walks journal shapes whose nesting the caller
-  // does not bound itself).
-  if (bound !== Number.POSITIVE_INFINITY
-    && (typeof bound !== 'number' || !Number.isSafeInteger(bound) || bound < 1)) {
-    throw new ContractError('canonical_json_invalid', 'canonical JSON depth bound must be a positive integer');
-  }
-  const decide = options?.onInvalid ?? ((reason) => {
-    throw new ContractError('canonical_json_invalid', `canonical JSON rejected ${reason}`);
-  });
-  const reject = (reason, current) => {
-    const text = decide(reason, current);
-    // Why: a handler that returns undefined must not be coerced to the text "undefined"
-    // and silently emitted as JSON.
-    if (typeof text !== 'string') {
-      throw new ContractError('canonical_json_invalid', `canonical JSON rejection for ${reason} returned no text`);
-    }
-    return text;
-  };
+  const { bound, reject } = canonicalOptions(options);
   const ancestors = new Set();
   const encode = (current, depth) => {
     if (depth > bound) return reject('too_deep', current);
@@ -71,4 +50,29 @@ export function canonicalJson(value, options) {
     return text;
   };
   return encode(value, 0);
+}
+
+function canonicalOptions(options) {
+  const bound = options?.maxDepth ?? DEFAULT_MAX_DEPTH;
+  // Why: a non-integer bound (NaN, a string, zero) silently disables the depth guard;
+  // Number.POSITIVE_INFINITY is the one accepted unbounded mode, and it is an explicit
+  // caller decision (the reviewer ledger walks journal shapes whose nesting the caller
+  // does not bound itself).
+  if (bound !== Number.POSITIVE_INFINITY
+    && (typeof bound !== 'number' || !Number.isSafeInteger(bound) || bound < 1)) {
+    throw new ContractError('canonical_json_invalid', 'canonical JSON depth bound must be a positive integer');
+  }
+  const decide = options?.onInvalid ?? ((reason) => {
+    throw new ContractError('canonical_json_invalid', `canonical JSON rejected ${reason}`);
+  });
+  const reject = (reason, current) => {
+    const text = decide(reason, current);
+    // Why: a handler that returns undefined must not be coerced to the text "undefined"
+    // and silently emitted as JSON.
+    if (typeof text !== 'string') {
+      throw new ContractError('canonical_json_invalid', `canonical JSON rejection for ${reason} returned no text`);
+    }
+    return text;
+  };
+  return { bound, reject };
 }

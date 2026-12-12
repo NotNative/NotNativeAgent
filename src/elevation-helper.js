@@ -140,14 +140,7 @@ export function runExact(request, cancelPath, options = {}) {
   const terminate = options.terminateTree ?? terminateTree;
   const checkAccess = options.access ?? access;
   return new Promise((resolveRun, reject) => {
-    const child = spawnProcess(request.executable, request.args, {
-      cwd: request.cwd, shell: false, windowsHide: true, detached: process.platform !== 'win32',
-      env: safeEnvironment(process.env),
-    });
-    // Why: stdin is intentionally unused — end it so a command that reads stdin gets
-    // deterministic EOF instead of blocking until timeout, and drop EPIPE errors.
-    child.stdin?.on('error', () => undefined);
-    child.stdin?.end();
+    const child = spawnExactChild(request, spawnProcess);
     const stdout = [];
     const stderr = [];
     let bytes = 0;
@@ -199,6 +192,18 @@ export function runExact(request, cancelPath, options = {}) {
     child.once('error', onError);
     child.once('close', onExit);
   });
+}
+
+function spawnExactChild(request, spawnProcess) {
+  const child = spawnProcess(request.executable, request.args, {
+    cwd: request.cwd, shell: false, windowsHide: true, detached: process.platform !== 'win32',
+    env: safeEnvironment(process.env),
+  });
+  // Why: stdin is intentionally unused — end it so a command that reads stdin gets
+  // deterministic EOF instead of blocking until timeout, and drop EPIPE errors.
+  child.stdin?.on('error', () => undefined);
+  child.stdin?.end();
+  return child;
 }
 
 async function terminateTree(child) {
