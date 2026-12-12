@@ -123,6 +123,12 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
       continue;
     }
     const rendered = recordRows(record, width, session); if (rendered.length === 0) continue;
+    // Why: a resumed assistant segment often begins with the blank line the model wrote
+    // before its text; the spacing rule already owns the segment separator, so the
+    // record's own leading blanks would double it.
+    if (record.type === 'stream_delta' && lastMessageKind === 'stream_delta') {
+      while (rendered.length > 0 && rendered[0].text.trim() === '') rendered.shift();
+    }
     applyConversationSpacing(lines, record.type, lastMessageKind, lastVisibleKind);
     const start = lines.length;
     lines.push(...rendered.map((row) => row.text));

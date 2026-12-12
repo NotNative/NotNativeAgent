@@ -10,7 +10,7 @@ export async function restoreEngineState(engine, records, truncated = false, rec
   const restored = restoreSessionRecords(records, {
     controlRecords: recovery?.controlRecords, controlComplete: recovery?.controlComplete,
   });
-  await restoreEngineWorkspace(this, restored.workspaceRoot);
+  await restoreEngineWorkspace(engine, restored.workspaceRoot);
   if (truncated && !records.some((record) => record.type === 'work_state'
     || record.type === 'conversation_cleared')) {
     // Invariant: a bounded transcript tail cannot attest that no older work
@@ -34,6 +34,6 @@ export async function restoreEngineState(engine, records, truncated = false, rec
   engine.steering.push(...restored.steering);
   // Why: an orphaned admission (its turn boundary outside the recovery window) can
   // neither be resumed nor silently dropped; record durable abandonment and surface it.
-  await abandonOrphanedSteering(this, restored.orphanedSteering);
+  await abandonOrphanedSteering(engine, restored.orphanedSteering);
   return restored.interrupted;
 }

@@ -11,6 +11,8 @@ export function applyConversationSpacing(lines, recordType, previousMessageType,
 }
 
 function setBlankLines(lines, count) {
-  while (lines.at(-1) === '') lines.pop();
+  // Why: markdown continuation rows render blanks as indented whitespace, not ''; a
+  // segment boundary must collapse both forms or two separators stack into three.
+  while (lines.length > 0 && lines.at(-1).trim() === '') lines.pop();
   for (let index = 0; index < count; index += 1) lines.push('');
 }

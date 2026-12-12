@@ -56,7 +56,6 @@ export const TUI_COMMANDS = Object.freeze([
   command('/stats', 'Show conversation turns, tool outcomes, token totals, and context usage', 'diagnostics'),
   command('/status', 'Alias for /stats; show statistics for the active conversation', 'diagnostics'),
   command('/help', 'Browse commands and current key bindings', 'console'),
-  command('/model [NAME]', 'Choose or directly set the active model', 'configuration'),
   command('/model [NAME]', 'Choose which model serves each job, or set the conversation model by name', 'configuration'),
   command('/model qualify', 'Run bounded compatibility probes for the active model', 'configuration'),
   command('/mcp', 'Manage Model Context Protocol servers', 'configuration'),
