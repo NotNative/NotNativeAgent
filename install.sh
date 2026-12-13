@@ -11,7 +11,7 @@ case "$system_name" in
   *) printf '%s\n' "Unsupported operating system: $system_name" >&2; exit 1 ;;
 esac
 data_root="$HOME/.nna"
-web_search_mode=prompt
+web_search_mode=skip
 web_search_endpoint=''
 gateway_mode=prompt
 playwright_mode=prompt
@@ -465,21 +465,9 @@ else
     fi
   elif [ "$search_configured" = true ]; then
     skip 'WebSearch is already usable through its configured profile chain; setup skipped.'
-  elif [ "$web_search_mode" = prompt ] && [ -t 0 ] && [ -t 1 ]; then
-    printf '%s' 'Configure WebSearch now? [y/N] '
-    IFS= read -r configure_search || configure_search=n
-    case "$configure_search" in
-      y|Y|yes|YES)
-        printf '%s' 'Enter the base URL of your existing SearXNG server (example: http://192.168.1.50:8080), or leave blank to deploy a new local instance with Docker: '
-        read_answer endpoint
-        if [ -n "$endpoint" ]; then
-          nna_runtime websearch configure "$endpoint" >/dev/null
-        else
-          nna_runtime websearch deploy >/dev/null
-        fi
-        ok 'WebSearch configured and validated' ;;
-    esac
   else
+    # Why: the standing keyless default chain makes WebSearch usable with no
+    # configuration, so an interactive prompt has nothing to ask.
     skip 'WebSearch setup not requested'
   fi
 

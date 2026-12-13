@@ -546,10 +546,9 @@ test('installer sources declare per-user locations and preserve data by default'
   assert.match(windowsInstall, /SkipPlaywrightSetup/u);
   assert.match(windowsInstall, /Playwright Chromium v.*already installed; setup skipped/u);
   assert.match(windowsInstall, /webbrowse verify/u);
-  assert.match(windowsInstall, /base URL of your existing SearXNG server/u);
+  assert.match(windowsInstall, /WebSearch setup not requested/u);
   assert.match(windowsInstall, /function Invoke-WebSearchInstallerAction/u);
   assert.match(windowsInstall, /WebSearch setup action[^\r\n]+failed validation/u);
-  assert.match(windowsInstall, /WebSearch validation failed; no WebSearch configuration was saved/u);
   assert.match(windowsInstall, /Test-LegacyGatewayTask/u);
   assert.match(windowsInstall, /NotNativeAgentGateway/u);
   assert.match(windowsInstall, /Unregister-ScheduledTask/u);
@@ -617,7 +616,7 @@ test('installer sources declare per-user locations and preserve data by default'
   assert.match(linuxInstall, /Playwright Chromium v.*already installed; setup skipped/u);
   assert.match(linuxInstall, /PATH="\$node_dir:\$PATH" PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD/u);
   assert.match(linuxInstall, /webbrowse verify/u);
-  assert.match(linuxInstall, /base URL of your existing SearXNG server/u);
+  assert.match(linuxInstall, /WebSearch setup not requested/u);
   assert.match(linuxInstall, /gateway_running/u);
   assert.ok(linuxInstall.indexOf('Stopping the running Telegram gateway before replacing its runtime files')
     < linuxInstall.indexOf('rm -rf -- "$target"'));

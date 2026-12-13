@@ -744,19 +744,11 @@ try {
         Write-InstallerStep 'Checking Docker and deploying loopback-only SearXNG'
         Invoke-WebSearchInstallerAction @('deploy')
         Write-InstallerOk 'Loopback-only SearXNG deployed and configured'
-    } elseif (-not $SkipWebSearchSetup -and -not [Console]::IsInputRedirected) {
-        $ConfigureSearch = Read-Host 'Configure WebSearch now? [y/N]'
-        if ($ConfigureSearch -match '^(?i:y|yes)$') {
-            $Endpoint = Read-Host 'Enter the base URL of your existing SearXNG server (example: http://192.168.1.50:8080), or leave blank to deploy a new local instance with Docker'
-            try {
-                if ($Endpoint) { Invoke-WebSearchInstallerAction @('configure', $Endpoint) }
-                else { Invoke-WebSearchInstallerAction @('deploy') }
-                Write-InstallerOk 'WebSearch configured and validated'
-            } catch {
-                Write-InstallerWarning 'WebSearch validation failed; no WebSearch configuration was saved. Continue installation and use /websearch to configure it later.'
-            }
-        }
-    } else { Write-InstallerSkip 'WebSearch setup not requested' }
+    } else {
+        # Why: the standing keyless default chain makes WebSearch usable with no
+        # configuration, so an interactive prompt has nothing to ask.
+        Write-InstallerSkip 'WebSearch setup not requested'
+    }
 } finally {
     $env:NNA_HOME = $PriorNnaHome
 }
