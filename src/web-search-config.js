@@ -75,11 +75,17 @@ export function disableWebSearchConfig() {
 
 /** Appends the keyless defaults for hosted providers that are neither configured nor removed. */
 function synthesizeDefaultProviders(config) {
+  // Why: a persisted document with no profiles and no recorded removals was never
+  // explicitly configured or disabled — the pre-defaults remove-last-profile flow
+  // wrote exactly that shape — so it serves the enabled default chain. A document
+  // with removals is an explicit Disable and stays off.
+  const unconfigured = config.profiles.length === 0 && config.removed_defaults.length === 0;
   const present = new Set(config.profiles.map((item) => item.provider));
   const missing = HOSTED_PROVIDER_IDS.filter((provider) => !present.has(provider)
     && !config.removed_defaults.includes(provider));
-  if (missing.length === 0) return config;
-  return buildConfig(config.profiles, config.removed_defaults, config.enabled,
+  if (missing.length === 0 && !unconfigured) return config;
+  return buildConfig(config.profiles, config.removed_defaults,
+    unconfigured ? true : config.enabled,
     defaultWebSearchProfiles().filter((item) => missing.includes(item.provider)));
 }
 

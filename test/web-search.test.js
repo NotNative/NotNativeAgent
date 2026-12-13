@@ -42,6 +42,25 @@ test('global WebSearch configuration is absent-safe, normalized, and durable', a
     // The saved operator profile persists and the defaults ride along after it.
     assert.equal(loaded.profiles.length, saved.profiles.length + 5);
     assert.match(await readFile(path, 'utf8'), /"provider": "searxng"/u);
+    // A legacy document that merely lost its last profile was never explicitly
+    // disabled — it migrates to the enabled default chain.
+    await writeFile(path, JSON.stringify({ version: 2, enabled: false, profiles: [] }));
+    const migrated = await loadWebSearchConfig(path);
+    assert.equal(migrated.enabled, true);
+    assert.deepEqual(migrated.profiles.map((item) => item.id),
+      ['default-exa', 'default-firecrawl', 'default-parallel', 'default-tavily', 'default-tinyfish']);
+    // A document with recorded removals is an explicit disable and stays off.
+    await writeFile(path, JSON.stringify({
+      version: 2, enabled: false, profiles: [], removed_defaults: ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish'],
+    }));
+    assert.equal((await loadWebSearchConfig(path)).enabled, false);
+    // An operator chain that was switched off stays off, defaults ride along disabled.
+    await writeFile(path, JSON.stringify({ version: 2, enabled: false, profiles: [
+      { id: 'primary', display_name: 'Primary', provider: 'searxng', endpoint: 'https://search.example' },
+    ] }));
+    const off = await loadWebSearchConfig(path);
+    assert.equal(off.enabled, false);
+    assert.equal(off.profiles.length, 6);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
