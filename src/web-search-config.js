@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { ContractError } from './ids.js';
 import { normalizeCredentialBinding } from './credential-bindings.js';
-import { HOSTED_SEARCH_PROVIDERS } from './web-search-hosted.js';
+import { HOSTED_SEARCH_PROVIDERS } from './web-search-providers.js';
 
 const SEARXNG_PROVIDER = 'searxng';
 const HOSTED_PROVIDER_IDS = Object.freeze(Object.keys(HOSTED_SEARCH_PROVIDERS));
@@ -17,15 +17,32 @@ export const DEFAULT_WEB_SEARCH_CONFIG = Object.freeze({
   version: 2, enabled: false, profiles: Object.freeze([]),
 });
 
+// Why: the hosted providers are operator-supported defaults, not implicit egress —
+// the chain is synthesized at load from this fixed vendor order, and a removal is
+// persisted so it survives every later load. Each default is keyless; binding a key
+// converts the profile to an operator-owned one.
+export function defaultWebSearchProfiles() {
+  return HOSTED_PROVIDER_IDS.map((provider) => Object.freeze({
+    id: `default-${provider}`, display_name: HOSTED_SEARCH_PROVIDERS[provider].name,
+    provider, endpoint: HOSTED_SEARCH_PROVIDERS[provider].endpoint, managed: false, default: true,
+  }));
+}
+
+export function defaultWebSearchConfig() {
+  return normalizeWebSearchConfig({
+    version: 2, enabled: true, profiles: defaultWebSearchProfiles(), removed_defaults: [],
+  });
+}
+
 export async function loadWebSearchConfig(path) {
   try {
     const bytes = await readFile(path);
     if (bytes.length > MAX_WEB_SEARCH_CONFIG_BYTES) {
       throw new ContractError('web_search_config_too_large', 'WebSearch configuration exceeds its size bound');
     }
-    return normalizeWebSearchConfig(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+    return synthesizeDefaultProviders(normalizeWebSearchConfig(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))));
   } catch (error) {
-    if (error.code === 'ENOENT') return DEFAULT_WEB_SEARCH_CONFIG;
+    if (error.code === 'ENOENT') return defaultWebSearchConfig();
     if (error instanceof ContractError) throw error;
     throw new ContractError('web_search_config_invalid', 'WebSearch configuration is not valid JSON encoded as UTF-8');
   }
@@ -46,7 +63,24 @@ export async function saveWebSearchConfig(path, value) {
 
 export async function resetWebSearchConfig(path) {
   await rm(path, { force: true });
-  return DEFAULT_WEB_SEARCH_CONFIG;
+  return defaultWebSearchConfig();
+}
+
+/** An explicit disable stays disabled: every default provider is recorded as removed. */
+export function disableWebSearchConfig() {
+  return normalizeWebSearchConfig({
+    version: 2, enabled: false, profiles: [], removed_defaults: [...HOSTED_PROVIDER_IDS],
+  });
+}
+
+/** Appends the keyless defaults for hosted providers that are neither configured nor removed. */
+function synthesizeDefaultProviders(config) {
+  const present = new Set(config.profiles.map((item) => item.provider));
+  const missing = HOSTED_PROVIDER_IDS.filter((provider) => !present.has(provider)
+    && !config.removed_defaults.includes(provider));
+  if (missing.length === 0) return config;
+  return buildConfig(config.profiles, config.removed_defaults, config.enabled,
+    defaultWebSearchProfiles().filter((item) => missing.includes(item.provider)));
 }
 
 export function normalizeWebSearchConfig(value) {
@@ -55,7 +89,9 @@ export function normalizeWebSearchConfig(value) {
   }
   // Compatibility: version 1 stored one unnamed SearXNG endpoint at the configuration root.
   const sourceProfiles = Array.isArray(value.profiles) ? value.profiles : legacyProfiles(value);
-  if (sourceProfiles.length > MAX_WEB_SEARCH_PROFILES) {
+  // Why: the size cap bounds operator-authored configuration; synthesized defaults ride
+  // along without consuming it, so the chain stays intact beside a full profile list.
+  if (sourceProfiles.filter((item) => item?.default !== true).length > MAX_WEB_SEARCH_PROFILES) {
     throw new ContractError('web_search_profiles_too_many', `WebSearch supports at most ${MAX_WEB_SEARCH_PROFILES} profiles`);
   }
   const profiles = sourceProfiles.map((item, index) => normalizeProfile(item, index));
@@ -77,7 +113,18 @@ export function normalizeWebSearchConfig(value) {
   if (enabled && profiles.length === 0) {
     throw new ContractError('web_search_endpoint_required', 'Enabled WebSearch requires at least one profile');
   }
-  return Object.freeze({ version: 2, enabled, profiles: Object.freeze(profiles) });
+  return Object.freeze({
+    version: 2, enabled, profiles: Object.freeze(profiles),
+    removed_defaults: normalizeRemovedDefaults(value.removed_defaults),
+  });
+}
+
+function normalizeRemovedDefaults(value) {
+  if (value === undefined || value === null) return Object.freeze([]);
+  if (!Array.isArray(value) || value.some((item) => !HOSTED_PROVIDER_SET.has(item))) {
+    throw new ContractError('web_search_config_invalid', 'removed_defaults must list hosted provider identifiers');
+  }
+  return Object.freeze([...new Set(value)]);
 }
 
 export function normalizeSearxngEndpoint(value) {
@@ -94,24 +141,34 @@ export function normalizeSearxngEndpoint(value) {
 
 export function replacePrimaryWebSearch(config, endpoint, managed = false, displayName) {
   const current = normalizeWebSearchConfig(config);
-  const existing = current.profiles[0];
-  const primary = profile(existing?.id ?? 'primary', displayName ?? existing?.display_name
+  // Why: the primary slot belongs to the SearXNG profile; a synthesized default that
+  // happens to sit first must keep its identity, or the next load would collide with
+  // the re-synthesized default for the same provider.
+  const existingPrimary = current.profiles.find((item) => item.provider === SEARXNG_PROVIDER);
+  const primary = profile(existingPrimary?.id ?? 'primary', displayName ?? existingPrimary?.display_name
     ?? (managed ? 'Local SearXNG' : 'Primary SearXNG'), endpoint, managed);
-  return buildConfig([primary, ...current.profiles.slice(1).filter((item) => item.endpoint !== primary.endpoint)]);
+  return buildConfig([primary, ...current.profiles.filter((item) => item.id !== primary.id)],
+    current.removed_defaults, true);
 }
 
 export function appendWebSearchProfile(config, displayName, endpoint, options = {}) {
   const current = normalizeWebSearchConfig(config);
-  if (current.profiles.length >= MAX_WEB_SEARCH_PROFILES) {
+  if (current.profiles.filter((item) => item.default !== true).length >= MAX_WEB_SEARCH_PROFILES) {
     throw new ContractError('web_search_profiles_too_many', `WebSearch supports at most ${MAX_WEB_SEARCH_PROFILES} profiles`);
   }
   const provider = options.provider ?? SEARXNG_PROVIDER;
   const id = availableProfileId(displayName, current.profiles.map((item) => item.id));
   if (HOSTED_PROVIDER_SET.has(provider)) {
     if (current.profiles.some((item) => item.provider === provider)) {
-      throw new ContractError('web_search_provider_duplicate', `A ${provider} profile already exists; remove it before adding another`);
+      throw new ContractError('web_search_provider_duplicate', `A ${provider} profile already exists; bind a key to it instead of adding another`);
     }
-    return buildConfig([...current.profiles, hostedProfile(id, displayName, provider, options.key)]);
+    // Why: an operator-added profile belongs ahead of the synthesized defaults — the
+    // operator chose it explicitly, so it precedes the standing vendor order.
+    const firstDefault = current.profiles.findIndex((item) => item.default === true);
+    const appended = hostedProfile(id, displayName, provider, options.key);
+    const profiles = [...current.profiles];
+    profiles.splice(firstDefault < 0 ? profiles.length : firstDefault, 0, appended);
+    return buildConfig(profiles, current.removed_defaults);
   }
   if (provider !== SEARXNG_PROVIDER) {
     throw new ContractError('web_search_provider_invalid', `Unknown WebSearch provider: ${provider}`);
@@ -120,7 +177,31 @@ export function appendWebSearchProfile(config, displayName, endpoint, options = 
   if (current.profiles.some((item) => item.endpoint === normalizedEndpoint)) {
     throw new ContractError('web_search_endpoint_duplicate', 'That SearXNG endpoint already has a WebSearch profile');
   }
-  return buildConfig([...current.profiles, profile(id, displayName, normalizedEndpoint, false)]);
+  const firstDefault = current.profiles.findIndex((item) => item.default === true);
+  const appended = profile(id, displayName, normalizedEndpoint, false);
+  const profiles = [...current.profiles];
+  profiles.splice(firstDefault < 0 ? profiles.length : firstDefault, 0, appended);
+  return buildConfig(profiles, current.removed_defaults);
+}
+
+/** Replaces the credential binding on the one profile of a hosted provider. */
+export function bindHostedWebSearchKey(config, provider, key) {
+  if (!HOSTED_PROVIDER_SET.has(provider)) {
+    throw new ContractError('web_search_provider_invalid', `Unknown WebSearch provider: ${provider}`);
+  }
+  const current = normalizeWebSearchConfig(config);
+  const index = current.profiles.findIndex((item) => item.provider === provider);
+  if (index < 0) {
+    throw new ContractError('web_search_profile_missing', `No ${provider} profile exists; add one instead`);
+  }
+  const existing = current.profiles[index];
+  // Why: binding a key — or clearing one — is an operator decision, so the profile
+  // stops being a synthesized default and its removal becomes an ordinary removal.
+  const updated = hostedProfile(existing.id, existing.display_name, provider,
+    key ? normalizeCredentialBinding(key) : undefined);
+  const profiles = [...current.profiles];
+  profiles.splice(index, 1, updated);
+  return buildConfig(profiles, current.removed_defaults);
 }
 
 export function promoteWebSearchProfile(config, profileId) {
@@ -130,7 +211,7 @@ export function promoteWebSearchProfile(config, profileId) {
   if (index === 0) return current;
   const profiles = [...current.profiles];
   const [selected] = profiles.splice(index, 1); profiles.unshift(selected);
-  return buildConfig(profiles);
+  return buildConfig(profiles, current.removed_defaults, current.enabled);
 }
 
 export function removeWebSearchProfile(config, profileId) {
@@ -138,8 +219,16 @@ export function removeWebSearchProfile(config, profileId) {
   if (!current.profiles.some((item) => item.id === profileId)) {
     throw new ContractError('web_search_profile_missing', `WebSearch profile does not exist: ${profileId}`);
   }
+  const removed = current.profiles.find((item) => item.id === profileId);
   const profiles = current.profiles.filter((item) => item.id !== profileId);
-  return Object.freeze({ version: 2, enabled: profiles.length > 0 && current.enabled, profiles: Object.freeze(profiles) });
+  // Why: removing a synthesized default must persist, or the next load would
+  // resurrect it — the provider joins removed_defaults instead of just disappearing.
+  const removedDefaults = removed.default === true && !current.removed_defaults.includes(removed.provider)
+    ? [...current.removed_defaults, removed.provider] : current.removed_defaults;
+  return Object.freeze({
+    version: 2, enabled: profiles.length > 0 && current.enabled,
+    profiles: Object.freeze(profiles), removed_defaults: Object.freeze(removedDefaults),
+  });
 }
 
 function legacyProfiles(value) {
@@ -164,7 +253,7 @@ function normalizeProfile(value, index) {
   if (HOSTED_PROVIDER_SET.has(value.provider)) {
     const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
     const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
-    return hostedProfile(id, displayName, value.provider, normalizeHostedKey(value));
+    return hostedProfile(id, displayName, value.provider, normalizeHostedKey(value), value.default === true);
   }
   const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
   const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
@@ -179,10 +268,11 @@ function normalizeProfile(value, index) {
 // either an environment variable or a Secret Broker record, so no credential value is
 // ever persisted in the configuration file. The legacy key_env spelling loads as an
 // environment binding; the canonical `key` document key wins when both are present.
-function hostedProfile(id, displayName, provider, key) {
+function hostedProfile(id, displayName, provider, key, isDefault = false) {
   return Object.freeze({
     id, display_name: displayName, provider,
     endpoint: HOSTED_SEARCH_PROVIDERS[provider].endpoint, managed: false,
+    ...(isDefault ? { default: true } : {}),
     ...(key ? { key } : {}),
   });
 }
@@ -203,8 +293,11 @@ function profile(id, displayName, endpoint, managed) {
   return normalizeProfile({ id, display_name: displayName, provider: SEARXNG_PROVIDER, endpoint, managed }, 0);
 }
 
-function buildConfig(profiles) {
-  return normalizeWebSearchConfig({ version: 2, enabled: profiles.length > 0, profiles });
+function buildConfig(profiles, removedDefaults = [], enabled, extraProfiles = []) {
+  const all = [...profiles, ...extraProfiles];
+  return normalizeWebSearchConfig({
+    version: 2, enabled: enabled ?? all.length > 0, profiles: all, removed_defaults: removedDefaults,
+  });
 }
 
 function normalizeProfileId(value) {

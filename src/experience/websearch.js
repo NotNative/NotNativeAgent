@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  appendWebSearchProfile, loadWebSearchConfig, promoteWebSearchProfile, removeWebSearchProfile,
-  replacePrimaryWebSearch, resetWebSearchConfig, saveWebSearchConfig,
+  appendWebSearchProfile, bindHostedWebSearchKey, disableWebSearchConfig, loadWebSearchConfig,
+  promoteWebSearchProfile, removeWebSearchProfile, replacePrimaryWebSearch, resetWebSearchConfig,
+  saveWebSearchConfig,
 } from '../web-search-config.js';
 import { ContractError } from '../ids.js';
 import { requireSearxngValidation } from '../searxng-client.js';
@@ -38,7 +39,10 @@ export async function addWebSearchProfile(state, displayName, endpoint, options 
   requireWebSearchState(state, { client: true });
   const current = await loadWebSearchConfig(state.path);
   const candidate = appendWebSearchProfile(current, displayName, endpoint, options);
-  const added = candidate.profiles.at(-1);
+  // Why: the appended profile is the one whose identity is new — operator profiles
+  // enter ahead of the standing defaults, so "last" is not necessarily the addition.
+  const known = new Set(current.profiles.map((item) => item.id));
+  const added = candidate.profiles.find((item) => !known.has(item.id)) ?? candidate.profiles.at(-1);
   try {
     const checked = await testProfile(state, added, 'operator-configuration');
     requireProfileValidation(checked);
@@ -70,6 +74,31 @@ export async function setPrimaryWebSearchProfile(state, profileId) {
   return { config: await saveWebSearchConfig(state.path, config), test: null };
 }
 
+// Why: binding a key to an already-standing default is validated like any explicit
+// profile — the key is proven against the live provider before the profile is saved.
+export async function bindWebSearchProviderKey(state, provider, credential) {
+  requireWebSearchState(state, { client: true });
+  const candidate = bindHostedWebSearchKey(await loadWebSearchConfig(state.path), provider, credential);
+  const bound = candidate.profiles.find((item) => item.provider === provider);
+  try {
+    const checked = await testProfile(state, bound, 'operator-configuration');
+    requireProfileValidation(checked);
+    return { config: await saveWebSearchConfig(state.path, candidate), test: { ...checked, profile_id: bound.id } };
+  } catch (error) {
+    throw operationFailure(error, 'web_search_configuration_failed', 'WebSearch credential could not be verified and saved');
+  }
+}
+
+export async function enableWebSearch(state) {
+  requireWebSearchState(state);
+  const current = await loadWebSearchConfig(state.path);
+  if (current.enabled) return { config: current, test: null, enabled: false };
+  if (current.profiles.length === 0) {
+    throw new ContractError('web_search_endpoint_required', 'Enabled WebSearch requires at least one profile');
+  }
+  return { config: await saveWebSearchConfig(state.path, { ...current, enabled: true }), test: null, enabled: true };
+}
+
 export async function deleteWebSearchProfile(state, profileId) {
   requireWebSearchState(state);
   const config = removeWebSearchProfile(await loadWebSearchConfig(state.path), profileId);
@@ -77,7 +106,10 @@ export async function deleteWebSearchProfile(state, profileId) {
 }
 
 export async function disableWebSearch(state) {
-  return resetConfiguration(state, 'disabled');
+  requireWebSearchState(state);
+  // Why: an explicit disable persists as removed defaults — deleting the file would
+  // let the next load resurrect the standing default chain.
+  return { config: await saveWebSearchConfig(state.path, disableWebSearchConfig()), test: null, disabled: true };
 }
 
 export async function resetWebSearch(state) {

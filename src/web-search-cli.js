@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  appendWebSearchProfile, loadWebSearchConfig, promoteWebSearchProfile, removeWebSearchProfile,
-  replacePrimaryWebSearch, resetWebSearchConfig, saveWebSearchConfig,
+  appendWebSearchProfile, bindHostedWebSearchKey, disableWebSearchConfig, loadWebSearchConfig,
+  promoteWebSearchProfile, removeWebSearchProfile, replacePrimaryWebSearch, resetWebSearchConfig,
+  saveWebSearchConfig,
 } from './web-search-config.js';
 import { requireSearxngValidation, SearxngClient } from './searxng-client.js';
 import { hostedSearchProvider, HostedSearchClient } from './web-search-hosted.js';
@@ -30,8 +31,11 @@ export async function runWebSearchCommand(args, paths, options = {}) {
     const refreshed = await managedDeployment().refreshIfNeeded();
     return { configured: true, config: current, deployment: refreshed, refreshed: refreshed.refreshed === true };
   }
-  if (action === ACTION.reset || action === ACTION.disable) {
-    return { configured: false, reset: true, config: await resetWebSearchConfig(paths.webSearchConfig) };
+  if (action === ACTION.reset) {
+    return { configured: true, reset: true, config: await resetWebSearchConfig(paths.webSearchConfig) };
+  }
+  if (action === ACTION.disable) {
+    return { configured: false, disabled: true, config: await saveWebSearchConfig(paths.webSearchConfig, disableWebSearchConfig()) };
   }
   if (action === ACTION.installIfUnconfigured && current.enabled) return { skipped: true, reason: 'already_configured', config: current };
   if (action === ACTION.installIfUnconfigured && !args[1]) {
@@ -84,14 +88,34 @@ async function addHostedProfile(current, paths, client, args) {
   const provider = args[1];
   if (!provider) throw new ContractError('web_search_provider_invalid', 'add-hosted requires a provider id (exa, firecrawl, parallel, tavily, tinyfish)');
   const key = hostedKeyArgument(args);
+  const existing = current.profiles.find((item) => item.provider === provider);
+  if (existing) return bindHostedProfile(current, paths, client, provider, key, existing);
   const candidate = appendWebSearchProfile(current, args[2] ?? hostedSearchProvider(provider)?.name ?? provider,
     undefined, { provider, key });
-  const added = candidate.profiles.at(-1);
+  // Why: operator profiles enter ahead of the standing defaults, so the addition is
+  // the new identity, not necessarily the last profile.
+  const known = new Set(current.profiles.map((item) => item.id));
+  const added = candidate.profiles.find((item) => !known.has(item.id)) ?? candidate.profiles.at(-1);
   const checked = await client.test(added.provider, added.key ?? null);
   if (checked.ok !== true) {
     throw new ContractError('web_search_upstream_degraded', 'Hosted search validation did not return a usable search result');
   }
   return { config: await saveWebSearchConfig(paths.webSearchConfig, candidate), test: { ...checked, profile_id: added.id } };
+}
+
+// Why: a provider standing as a keyless default takes a credential through the bind
+// path — one profile per provider, so a second add-hosted would be indistinguishable.
+async function bindHostedProfile(current, paths, client, provider, key, existing) {
+  if (existing.key) {
+    throw new ContractError('web_search_provider_duplicate', `A keyed ${provider} profile already exists; remove it before adding another`);
+  }
+  const candidate = bindHostedWebSearchKey(current, provider, key);
+  const bound = candidate.profiles.find((item) => item.provider === provider);
+  const checked = await client.test(bound.provider, bound.key ?? null);
+  if (checked.ok !== true) {
+    throw new ContractError('web_search_upstream_degraded', 'Hosted search validation did not return a usable search result');
+  }
+  return { config: await saveWebSearchConfig(paths.webSearchConfig, candidate), test: { ...checked, profile_id: bound.id } };
 }
 
 // Why: `add-hosted exa "Lab Exa" sec_abc123 api_key` binds a vault record; any other

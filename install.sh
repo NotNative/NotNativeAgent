@@ -438,11 +438,20 @@ fi
 
 section 'WebSearch integration'
 search_status=$(nna_runtime websearch status)
-search_configured=$(printf '%s' "$search_status" | "$node_path" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).configured?'true':'false'))")
-if [ "$search_configured" = true ]; then
-  search_endpoint=$(printf '%s' "$search_status" | "$node_path" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).config.endpoint||''))")
+# Why: an explicitly passed endpoint is operator intent — it is validated and
+# configured even when the standing default chain already makes WebSearch usable.
+if [ "$web_search_mode" = endpoint ]; then
+  step "Validating existing SearXNG endpoint: $web_search_endpoint"
+  nna_runtime websearch configure "$web_search_endpoint" >/dev/null
+  ok "WebSearch configured at $web_search_endpoint"
+elif [ "$web_search_mode" = local ]; then
+  step 'Checking Docker and deploying loopback-only SearXNG'
+  nna_runtime websearch deploy >/dev/null
+  ok 'Loopback-only SearXNG deployed and configured'
+else
+  search_configured=$(printf '%s' "$search_status" | "$node_path" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).configured?'true':'false'))")
   search_managed=$(printf '%s' "$search_status" | "$node_path" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).config.managed?'true':'false'))")
-  if [ "$search_managed" = true ]; then
+  if [ "$search_configured" = true ] && [ "$search_managed" = true ]; then
     step 'Checking the NNA-managed SearXNG deployment profile'
     if refresh_status=$(nna_runtime websearch refresh-managed); then
       search_refreshed=$(printf '%s' "$refresh_status" | "$node_path" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).refreshed?'true':'false'))")
@@ -454,34 +463,25 @@ if [ "$search_configured" = true ]; then
     else
       warn 'Managed SearXNG refresh was deferred; use /websearch to inspect or redeploy it.'
     fi
+  elif [ "$search_configured" = true ]; then
+    skip 'WebSearch is already usable through its configured profile chain; setup skipped.'
+  elif [ "$web_search_mode" = prompt ] && [ -t 0 ] && [ -t 1 ]; then
+    printf '%s' 'Configure WebSearch now? [y/N] '
+    IFS= read -r configure_search || configure_search=n
+    case "$configure_search" in
+      y|Y|yes|YES)
+        printf '%s' 'Enter the base URL of your existing SearXNG server (example: http://192.168.1.50:8080), or leave blank to deploy a new local instance with Docker: '
+        read_answer endpoint
+        if [ -n "$endpoint" ]; then
+          nna_runtime websearch configure "$endpoint" >/dev/null
+        else
+          nna_runtime websearch deploy >/dev/null
+        fi
+        ok 'WebSearch configured and validated' ;;
+    esac
   else
-    skip "WebSearch is already configured at $search_endpoint; setup skipped."
+    skip 'WebSearch setup not requested'
   fi
-elif [ "$web_search_mode" = endpoint ]; then
-  step "Validating existing SearXNG endpoint: $web_search_endpoint"
-  nna_runtime websearch configure "$web_search_endpoint" >/dev/null
-  ok "WebSearch configured at $web_search_endpoint"
-elif [ "$web_search_mode" = local ]; then
-  step 'Checking Docker and deploying loopback-only SearXNG'
-  nna_runtime websearch deploy >/dev/null
-  ok 'Loopback-only SearXNG deployed and configured'
-elif [ "$web_search_mode" = prompt ] && [ -t 0 ] && [ -t 1 ]; then
-  printf '%s' 'Configure WebSearch now? [y/N] '
-  IFS= read -r configure_search || configure_search=n
-  case "$configure_search" in
-    y|Y|yes|YES)
-      printf '%s' 'Enter the base URL of your existing SearXNG server (example: http://192.168.1.50:8080), or leave blank to deploy a new local instance with Docker: '
-      read_answer endpoint
-      if [ -n "$endpoint" ]; then
-        nna_runtime websearch configure "$endpoint" >/dev/null
-      else
-        nna_runtime websearch deploy >/dev/null
-      fi
-      ok 'WebSearch configured and validated' ;;
-  esac
-else
-  skip 'WebSearch setup not requested'
-fi
 
 section 'Telegram gateway'
 gateway_status=$(nna_runtime gateway status)

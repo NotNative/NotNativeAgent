@@ -8,28 +8,11 @@ import { ContractError } from './ids.js';
 import { CredentialResolver } from './credential-bindings.js';
 import { VERSION } from './product.js';
 import { normalizeWebResult } from './searxng-client.js';
+import { HOSTED_SEARCH_PROVIDERS } from './web-search-providers.js';
 
 const MAX_RESPONSE_BYTES = 262_144;
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_RESULTS = 20;
-
-export const HOSTED_SEARCH_PROVIDERS = Object.freeze({
-  exa: Object.freeze({
-    name: 'Exa', endpoint: 'https://mcp.exa.ai/mcp', env: 'EXA_API_KEY', keyPlacement: 'query',
-  }),
-  firecrawl: Object.freeze({
-    name: 'Firecrawl', endpoint: 'https://mcp.firecrawl.dev/v2/mcp', env: 'FIRECRAWL_API_KEY', keyPlacement: 'bearer',
-  }),
-  parallel: Object.freeze({
-    name: 'Parallel', endpoint: 'https://search.parallel.ai/mcp', env: 'PARALLEL_API_KEY', keyPlacement: 'bearer',
-  }),
-  tavily: Object.freeze({
-    name: 'Tavily', endpoint: 'https://api.tavily.com/search', env: 'TAVILY_API_KEY', keyPlacement: 'bearer',
-  }),
-  tinyfish: Object.freeze({
-    name: 'TinyFish', endpoint: 'https://agent.tinyfish.ai/mcp', env: 'TINYFISH_API_KEY', keyPlacement: 'header',
-  }),
-});
 
 export function hostedSearchProvider(provider) {
   return HOSTED_SEARCH_PROVIDERS[provider] ?? null;

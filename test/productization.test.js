@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createScratchSync } from './scratch.js';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, parse, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -542,7 +542,7 @@ test('installer sources declare per-user locations and preserve data by default'
   assert.match(windowsInstall, /Join-Path \$InstallRoot 'uninstall\.ps1'/u);
   assert.match(windowsInstall, /\$PriorNnaHome/u);
   assert.match(windowsInstall, /SkipWebSearchSetup/u);
-  assert.match(windowsInstall, /WebSearch is already configured/u);
+  assert.match(windowsInstall, /WebSearch is already usable through its configured profile chain/u);
   assert.match(windowsInstall, /SkipPlaywrightSetup/u);
   assert.match(windowsInstall, /Playwright Chromium v.*already installed; setup skipped/u);
   assert.match(windowsInstall, /webbrowse verify/u);
@@ -612,7 +612,7 @@ test('installer sources declare per-user locations and preserve data by default'
   assert.match(linuxInstall, /for file in package\.json VERSION LICENSE/u);
   assert.match(linuxInstall, /\$install_root\/uninstall\.sh/u);
   assert.match(linuxInstall, /--skip-websearch-setup/u);
-  assert.match(linuxInstall, /WebSearch is already configured/u);
+  assert.match(linuxInstall, /WebSearch is already usable through its configured profile chain/u);
   assert.match(linuxInstall, /--skip-playwright-setup/u);
   assert.match(linuxInstall, /Playwright Chromium v.*already installed; setup skipped/u);
   assert.match(linuxInstall, /PATH="\$node_dir:\$PATH" PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD/u);
@@ -650,7 +650,9 @@ test('Windows installer rejects an invalid explicit WebSearch endpoint without r
     assert.notEqual(result.status, 0, result.stdout);
     assert.doesNotMatch(result.stdout, /WebSearch configured at|WebSearch configured and validated/u);
     assert.match(`${result.stdout}\n${result.stderr}`, /failed validation/u);
-    assert.equal((await loadWebSearchConfig(join(data, 'config', 'web-search.json'))).enabled, false);
+    // Why: the standing defaults live in code, so "nothing was saved" means no
+    // configuration file exists — a load would serve the default chain regardless.
+    await assert.rejects(stat(join(data, 'config', 'web-search.json')), { code: 'ENOENT' });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

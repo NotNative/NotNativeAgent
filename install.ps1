@@ -720,7 +720,13 @@ $PriorNnaHome = $env:NNA_HOME
 $env:NNA_HOME = $DataRoot
 try {
     $SearchStatus = & $NodePath --disable-warning=ExperimentalWarning (Join-Path $Target 'src\cli.js') websearch status | ConvertFrom-Json
-    if ($SearchStatus.configured) {
+    if ($WebSearchEndpoint) {
+        # Why: an explicitly passed endpoint is operator intent — it is validated and
+        # configured even when the standing default chain already makes WebSearch usable.
+        Write-InstallerStep "Validating existing SearXNG endpoint: $WebSearchEndpoint"
+        Invoke-WebSearchInstallerAction @('configure', $WebSearchEndpoint)
+        Write-InstallerOk "WebSearch configured at $WebSearchEndpoint"
+    } elseif ($SearchStatus.configured) {
         if ($SearchStatus.config.managed) {
             Write-InstallerStep 'Checking the NNA-managed SearXNG deployment profile'
             $RefreshJson = & $NodePath --disable-warning=ExperimentalWarning (Join-Path $Target 'src\cli.js') websearch refresh-managed
@@ -732,12 +738,8 @@ try {
                 else { Write-InstallerSkip 'Managed SearXNG configuration is current; setup skipped.' }
             }
         } else {
-            Write-InstallerSkip "WebSearch is already configured at $($SearchStatus.config.endpoint); setup skipped."
+            Write-InstallerSkip 'WebSearch is already usable through its configured profile chain; setup skipped.'
         }
-    } elseif ($WebSearchEndpoint) {
-        Write-InstallerStep "Validating existing SearXNG endpoint: $WebSearchEndpoint"
-        Invoke-WebSearchInstallerAction @('configure', $WebSearchEndpoint)
-        Write-InstallerOk "WebSearch configured at $WebSearchEndpoint"
     } elseif ($DeployLocalSearch) {
         Write-InstallerStep 'Checking Docker and deploying loopback-only SearXNG'
         Invoke-WebSearchInstallerAction @('deploy')

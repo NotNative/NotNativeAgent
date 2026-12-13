@@ -18,6 +18,7 @@ test('AC-PRIV-01 every configured and dynamic egress surface exposes destination
       { id: 'hosted', display_name: 'Hosted', provider: 'exa', key: { source: 'environment', name: 'EXA_API_KEY' } },
       { id: 'vaulted', display_name: 'Vaulted', provider: 'tavily', key: { source: 'secret', secretId: 'sec_abc', field: 'api_key' } },
     ],
+    removed_defaults: ['firecrawl', 'parallel', 'tinyfish'],
   });
   const config = resolveManifest({
     persistence: 'ephemeral', workspace_root: root,
@@ -56,7 +57,7 @@ test('AC-PRIV-01 every configured and dynamic egress surface exposes destination
   assert.equal(JSON.stringify(withoutReferences).includes('secret'), false);
 });
 
-test('AC-PRIV-01 local defaults disclose no unrelated fixed remote destination', async () => {
+test('AC-PRIV-01 local defaults disclose exactly the standing hosted search destinations', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-local-destinations-'));
   const config = resolveManifest({
     persistence: 'ephemeral', workspace_root: root,
@@ -67,7 +68,16 @@ test('AC-PRIV-01 local defaults disclose no unrelated fixed remote destination',
     hooks: { health: () => ({ bundles: [] }) }, extensions: { list: () => [] },
   });
   const fixed = report.destinations.filter((item) => !['per_request', 'process_arguments', 'shell_script'].includes(item.destination));
-  assert.deepEqual(fixed.map((item) => [item.kind, item.trust_zone]), [['provider', 'loopback']]);
+  // The standing keyless defaults are the only fixed remote destinations a fresh
+  // install carries, each disclosed with its vendor endpoint and purpose.
+  assert.deepEqual(fixed.map((item) => [item.kind, item.id]), [
+    ['provider', 'local'],
+    ['web_search', 'default-exa'], ['web_search', 'default-firecrawl'], ['web_search', 'default-parallel'],
+    ['web_search', 'default-tavily'], ['web_search', 'default-tinyfish'],
+  ]);
+  assert.ok(fixed.filter((item) => item.kind === 'web_search')
+    .every((item) => item.trust_zone === 'public_network' && item.purpose === 'reviewed_web_search'
+      && item.credential_reference === null));
 });
 
 test('telemetry destinations reject embedded credentials before runtime', () => {

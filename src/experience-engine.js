@@ -17,8 +17,9 @@ import { CredentialResolver } from './credential-bindings.js';
 import { SearxngDeployment } from './searxng-deployment.js';
 import { cleanupUnreferencedMcpCredential, configuredMcpStatus, deleteConfiguredMcpServer, isMcpCredentialCleanupPending, testConfiguredMcpServer, withMcpCredentialMutation } from './experience/mcp.js';
 import {
-  addWebSearchProfile, configureWebSearch, deleteWebSearchProfile, deployWebSearch, disableWebSearch,
-  manageWebSearch, removeWebSearchDeployment, resetWebSearch, setPrimaryWebSearchProfile, webSearchStatus,
+  addWebSearchProfile, bindWebSearchProviderKey, configureWebSearch, deleteWebSearchProfile,
+  deployWebSearch, disableWebSearch, enableWebSearch, manageWebSearch, removeWebSearchDeployment,
+  resetWebSearch, setPrimaryWebSearchProfile, webSearchStatus,
 } from './experience/websearch.js';
 import { nextReviewPosture, reviewPostureNotice } from './review-posture.js';
 import { tabPoolRecords } from './experience/presentation.js';
@@ -421,6 +422,8 @@ export class ExperienceEngine {
   webSearchStatus(test = false, profileId = null) { return webSearchStatus(this.#webSearchState(), test, profileId); }
   configureWebSearch(endpoint, managed = false) { return configureWebSearch(this.#webSearchState(), endpoint, managed); }
   addWebSearchProfile(displayName, endpoint, options = {}) { return addWebSearchProfile(this.#webSearchState(), displayName, endpoint, options); }
+  bindWebSearchProviderKey(provider, credential) { return bindWebSearchProviderKey(this.#webSearchState(), provider, credential); }
+  async enableWebSearch() { return enableWebSearch(this.#webSearchState()); }
   setPrimaryWebSearchProfile(profileId) { return setPrimaryWebSearchProfile(this.#webSearchState(), profileId); }
   deleteWebSearchProfile(profileId) { return deleteWebSearchProfile(this.#webSearchState(), profileId); }
   async disableWebSearch() { return disableWebSearch(this.#webSearchState()); }

@@ -17,19 +17,30 @@ import { runWebSearchCommand } from '../src/web-search-cli.js';
 import { addWebSearchProfile } from '../src/experience/websearch.js';
 import { commandDefinition } from '../src/tui/commands.js';
 import { webSearchOverlay } from '../src/tui/websearch-overlay.js';
-import { webSearchStatus } from '../src/experience/websearch.js';
+import { webSearchStatus, bindWebSearchProviderKey, deleteWebSearchProfile } from '../src/experience/websearch.js';
+import { disableWebSearchConfig } from '../src/web-search-config.js';
 
 test('global WebSearch configuration is absent-safe, normalized, and durable', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-web-config-'));
   const path = join(root, 'config', 'web-search.json');
   try {
-    assert.equal((await loadWebSearchConfig(path)).enabled, false);
+    // Absent configuration serves the standing keyless default chain: all five hosted
+    // providers, enabled, with no removals recorded.
+    const fresh = await loadWebSearchConfig(path);
+    assert.equal(fresh.enabled, true);
+    assert.deepEqual(fresh.removed_defaults, []);
+    assert.deepEqual(fresh.profiles.map((item) => item.id),
+      ['default-exa', 'default-firecrawl', 'default-parallel', 'default-tavily', 'default-tinyfish']);
+    assert.ok(fresh.profiles.every((item) => item.default === true && !item.key));
     const saved = await saveWebSearchConfig(path, {
       enabled: true, provider: 'searxng', endpoint: 'http://192.168.1.8:8080/search/', managed: false,
     });
     assert.equal(saved.version, 2);
     assert.equal(saved.profiles[0].endpoint, 'http://192.168.1.8:8080');
-    assert.deepEqual(await loadWebSearchConfig(path), saved);
+    const loaded = await loadWebSearchConfig(path);
+    assert.deepEqual(loaded.profiles[0], saved.profiles[0]);
+    // The saved operator profile persists and the defaults ride along after it.
+    assert.equal(loaded.profiles.length, saved.profiles.length + 5);
     assert.match(await readFile(path, 'utf8'), /"provider": "searxng"/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -46,12 +57,12 @@ test('the version-1 document keys load into the served version-2 shape as an ali
     await writeFile(path, JSON.stringify({
       enabled: true, provider: 'searxng', endpoint: 'http://192.168.1.8:8080/search/', managed: false,
     }));
-    assert.deepEqual(await loadWebSearchConfig(path), {
-      version: 2, enabled: true, profiles: [{
-        id: 'primary', display_name: 'Primary SearXNG', provider: 'searxng',
-        endpoint: 'http://192.168.1.8:8080', managed: false,
-      }],
-    });
+    const searxngOnly = (config) => config.profiles.filter((item) => item.provider === 'searxng');
+    assert.deepEqual(searxngOnly(await loadWebSearchConfig(path)), [{
+      id: 'primary', display_name: 'Primary SearXNG', provider: 'searxng',
+      endpoint: 'http://192.168.1.8:8080', managed: false,
+    }]);
+    assert.deepEqual((await loadWebSearchConfig(path)).removed_defaults, []);
     await writeFile(path, JSON.stringify({
       enabled: true, provider: 'searxng', endpoint: 'http://192.168.1.8:8080/search/', managed: true,
     }));
@@ -76,7 +87,8 @@ test('the version-1 document keys load into the served version-2 shape as an ali
         { id: 'docs', display_name: 'Docs', endpoint: 'https://a.example' }],
     }));
     const ignored = await loadWebSearchConfig(path);
-    assert.deepEqual(ignored.profiles.map((item) => item.endpoint), ['https://a.example']);
+    assert.deepEqual(ignored.profiles.filter((item) => item.provider === 'searxng').map((item) => item.endpoint),
+      ['https://a.example']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -193,12 +205,17 @@ test('web_search is globally configured and unavailable when disabled', async ()
     endpoint, query: args.query, search_state: 'upstream_degraded', results: [], suggestions: [],
     upstream_failures: [{ engine: 'brave', reason: 'Too many requests' }],
   }) };
-  const registry = new ToolRegistry(workspace, { webSearchConfigPath: configPath, webSearchClient: client });
+  // Why: the standing keyless defaults are part of the chain, so a test that pins the
+  // SearXNG behavior injects a failing hosted client rather than touching the network.
+  const hosted = { search: async () => ({ search_state: 'upstream_degraded', results: [], suggestions: [], upstream_failures: [] }) };
+  const registry = new ToolRegistry(workspace, { webSearchConfigPath: configPath, webSearchClient: client, hostedWebSearchClient: hosted });
   try {
     await mkdir(workspace);
     await registry.initialize();
     assert.equal(registry.definition('web_search').purpose,
       'Search the web through ordered search profiles (SearXNG endpoints and hosted providers) and return bounded source summaries.');
+    // An explicit disable persists removed defaults, so the tool stays unavailable.
+    await saveWebSearchConfig(configPath, disableWebSearchConfig());
     await assert.rejects(
       registry.seal({ providerCallId: 'disabled', name: 'web_search', args: { query: 'hello' } }, sealContext()),
       { code: 'web_search_disabled', message: /\/websearch[^]*https:\/\/searx\.space\//u },
@@ -209,6 +226,7 @@ test('web_search is globally configured and unavailable when disabled', async ()
       args: { q: 'hello', recency: 'week', maxResults: '6' },
     }, sealContext());
     assert.equal(request.resolved.profiles[0].endpoint, 'http://10.0.0.5:8080');
+    assert.equal(request.resolved.profiles.length, 6);
     assert.deepEqual(request.publicArgs, { query: 'hello', time_range: 'week', limit: 6 });
     const result = await registry.definition('web_search').executor(request, new AbortController().signal);
     const content = JSON.parse(result.content);
@@ -216,7 +234,7 @@ test('web_search is globally configured and unavailable when disabled', async ()
     assert.equal(content.search_state, 'upstream_degraded');
     assert.equal(content.recovery_hint,
       'Every configured search profile was tried. Ask the user to add a backup profile in /websearch. Public SearXNG instances are listed at https://searx.space/; hosted providers work without a key.');
-    assert.equal(content.profile_attempts.length, 1);
+    assert.equal(content.profile_attempts.length, 6);
     assert.equal(result.metadata.upstream_failure_count, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -326,17 +344,20 @@ test('configuration is not persisted until endpoint validation succeeds', async 
     await assert.rejects(runWebSearchCommand(['configure', 'https://search.invalid'], paths, {
       client: { test: async () => { throw Object.assign(new Error('offline'), { code: 'offline' }); } },
     }), { code: 'offline' });
-    assert.equal((await loadWebSearchConfig(paths.webSearchConfig)).enabled, false);
+    // Why: the standing defaults live in code, so "not persisted" means no configuration
+    // file exists at all until a validated operator profile is saved.
+    assert.equal(await stat(paths.webSearchConfig).then(() => true, () => false), false);
     const degraded = { test: async () => ({ ok: false, search_state: 'upstream_degraded' }) };
     await assert.rejects(runWebSearchCommand(['configure', 'https://search.example'], paths, { client: degraded }),
       { code: 'web_search_upstream_degraded' });
-    assert.equal((await loadWebSearchConfig(paths.webSearchConfig)).enabled, false);
+    assert.equal(await stat(paths.webSearchConfig).then(() => true, () => false), false);
     await runWebSearchCommand(['configure', 'https://primary.example'], paths, {
       client: { test: async () => ({ ok: true, search_state: 'no_results', results: 0 }) },
     });
     await assert.rejects(runWebSearchCommand(['add', 'backup', 'https://backup.example'], paths, { client: degraded }),
       { code: 'web_search_upstream_degraded' });
-    assert.deepEqual((await loadWebSearchConfig(paths.webSearchConfig)).profiles.map((item) => item.id), ['primary']);
+    assert.deepEqual((await loadWebSearchConfig(paths.webSearchConfig)).profiles
+      .filter((item) => item.provider === 'searxng').map((item) => item.id), ['primary']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -363,11 +384,13 @@ test('WebSearch CLI adds, promotes, and removes validated profiles', async () =>
   try {
     await runWebSearchCommand(['configure', 'https://primary.example'], paths, { client });
     const added = await runWebSearchCommand(['add', 'community', 'https://backup.example'], paths, { client });
-    assert.deepEqual(added.config.profiles.map((item) => item.id), ['primary', 'community']);
+    // Operator profiles keep their order ahead of the standing keyless defaults.
+    assert.deepEqual(added.config.profiles.map((item) => item.id),
+      ['primary', 'community', 'default-exa', 'default-firecrawl', 'default-parallel', 'default-tavily', 'default-tinyfish']);
     const promoted = await runWebSearchCommand(['promote', 'community'], paths, { client });
-    assert.deepEqual(promoted.config.profiles.map((item) => item.id), ['community', 'primary']);
+    assert.deepEqual(promoted.config.profiles.map((item) => item.id).slice(0, 3), ['community', 'primary', 'default-exa']);
     const removed = await runWebSearchCommand(['remove-profile', 'community'], paths, { client });
-    assert.deepEqual(removed.config.profiles.map((item) => item.id), ['primary']);
+    assert.deepEqual(removed.config.profiles.map((item) => item.id).slice(0, 2), ['primary', 'default-exa']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -380,8 +403,15 @@ test('reset removes only saved WebSearch configuration for installer rediscovery
       enabled: true, provider: 'searxng', endpoint: 'http://127.0.0.1:8888', managed: true,
     });
     const result = await runWebSearchCommand(['reset'], paths);
-    assert.equal(result.configured, false);
-    assert.deepEqual(result.config.profiles, []);
+    // A reset restores the standing default chain and re-points discovery at the file.
+    assert.equal(result.configured, true);
+    assert.deepEqual(result.config.profiles.map((item) => item.id),
+      ['default-exa', 'default-firecrawl', 'default-parallel', 'default-tavily', 'default-tinyfish']);
+    assert.equal((await loadWebSearchConfig(paths.webSearchConfig)).enabled, true);
+    const disabled = await runWebSearchCommand(['disable'], paths);
+    assert.equal(disabled.configured, false);
+    assert.deepEqual(disabled.config.removed_defaults,
+      ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish']);
     assert.equal((await loadWebSearchConfig(paths.webSearchConfig)).enabled, false);
     assert.equal((await stat(paths.managedSearxng)).isDirectory(), true);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -427,13 +457,29 @@ test('/websearch exposes an actionable keyboard menu', () => {
   });
   assert.equal(view.kind, 'websearch');
   assert.deepEqual(view.items.map((item) => item.id), [
-    'action:configure', 'action:add', 'action:add-hosted', 'test:primary', 'deploy', 'start', 'stop', 'disable', 'remove',
+    'action:configure', 'action:add', 'test:primary',
+    'restore-hosted:exa', 'restore-hosted:firecrawl', 'restore-hosted:parallel', 'restore-hosted:tavily', 'restore-hosted:tinyfish',
+    'deploy', 'start', 'stop', 'disable', 'remove',
   ]);
   const disabled = webSearchOverlay({
-    config: { enabled: false, profiles: [] }, test: null,
+    config: { enabled: false, profiles: [], removed_defaults: ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish'] }, test: null,
   });
   assert.deepEqual(disabled.items.map((item) => item.id),
-    ['action:configure', 'action:add', 'action:add-hosted', 'deploy', 'remove']);
+    ['action:configure', 'action:add', 'deploy', 'remove']);
+  // A standing default chain offers key management per provider and an enable action.
+  const defaulted = webSearchOverlay({
+    config: { enabled: false, removed_defaults: ['tinyfish'], profiles: [
+      { id: 'default-exa', display_name: 'Exa', provider: 'exa', endpoint: 'https://mcp.exa.ai/mcp', managed: false, default: true },
+      { id: 'default-tavily', display_name: 'Tavily', provider: 'tavily', endpoint: 'https://api.tavily.com/search', managed: false, default: true },
+    ] },
+    test: null,
+  });
+  assert.deepEqual(defaulted.items.map((item) => item.id), [
+    'action:configure', 'action:add', 'test:default-exa', 'remove-profile:default-exa',
+    'test:default-tavily', 'promote:default-tavily', 'remove-profile:default-tavily',
+    'key:default-exa', 'restore-hosted:firecrawl', 'restore-hosted:parallel', 'key:default-tavily',
+    'action:enable', 'deploy', 'remove',
+  ]);
 });
 
 test('WebSearch profiles are bounded, unique, ordered, and removable', () => {
@@ -493,7 +539,7 @@ test('web_search preserves degraded empty evidence and fails only when every pro
     await saveWebSearchConfig(configPath, { enabled: true, profiles: [
       { id: 'one', display_name: 'One', endpoint: 'https://one.example' },
       { id: 'two', display_name: 'Two', endpoint: 'https://two.example' },
-    ] });
+    ], removed_defaults: ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish'] });
     const mixed = new ToolRegistry(workspace, { webSearchConfigPath: configPath, webSearchClient: {
       search: async (endpoint, args) => endpoint.includes('one')
         ? Promise.reject(Object.assign(new Error('offline'), { code: 'web_search_request_failed' }))
@@ -552,7 +598,11 @@ test('hosted WebSearch profiles normalize, persist, and refuse duplicates', asyn
       endpoint: 'https://api.tavily.com/search', managed: false,
       key: { source: 'environment', name: 'TAVILY_API_KEY' },
     });
-    assert.deepEqual(await loadWebSearchConfig(path), saved);
+    // The saved profiles persist verbatim and the standing defaults ride along after them.
+    const loaded = await loadWebSearchConfig(path);
+    assert.deepEqual(loaded.profiles.slice(0, 3), saved.profiles);
+    assert.deepEqual(loaded.profiles.slice(3).map((item) => item.id),
+      ['default-firecrawl', 'default-parallel', 'default-tinyfish']);
     // A stored vault binding round-trips through the same key shape.
     await writeFile(path, JSON.stringify({ enabled: true, profiles: [
       { id: 't', display_name: 'T', provider: 'tavily', key: { source: 'secret', secretId: 'sec_abc', field: 'api_key' } }] }));
@@ -775,7 +825,7 @@ test('web_search keeps rate-limited profiles cooling and favors keyed profiles w
     await saveWebSearchConfig(configPath, { enabled: true, profiles: [
       { id: 'primary', display_name: 'Primary', endpoint: 'https://primary.example' },
       { id: 'backup', display_name: 'Backup', endpoint: 'https://backup.example' },
-    ] });
+    ], removed_defaults: ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish'] });
     let searxngPlan;
     const client = { search: async (endpoint) => searxngPlan(endpoint) };
     const registry = new ToolRegistry(workspace, { webSearchConfigPath: configPath, webSearchClient: client, hostedWebSearchClient: { search: async () => { throw new ContractError('web_search_provider_invalid', 'unused'); } } });
@@ -797,7 +847,7 @@ test('web_search keeps rate-limited profiles cooling and favors keyed profiles w
     await saveWebSearchConfig(configPath, { enabled: true, profiles: [
       { id: 'exa-free', display_name: 'Exa', provider: 'exa' },
       { id: 'tavily-keyed', display_name: 'Tavily', provider: 'tavily', key: { source: 'environment', name: 'TAVILY_API_KEY' } },
-    ] });
+    ], removed_defaults: ['firecrawl', 'parallel', 'tinyfish'] });
     const keyedRegistry = new ToolRegistry(workspace, {
       webSearchConfigPath: configPath, webSearchClient: client,
       hostedWebSearchClient: { search: async (provider) => { hostedCalls.push(provider); rateLimited(); } },
@@ -830,19 +880,31 @@ test('hosted profile management validates through the hosted client and persists
         return { ok: true, provider, results: 1 };
       } },
     };
-    const added = await addWebSearchProfile(state, 'Exa keyless', undefined, { provider: 'exa' });
-    assert.equal(added.config.profiles.at(-1).provider, 'exa');
-    assert.equal(added.config.enabled, true);
-    const bound = await addWebSearchProfile(state, 'Saved key', undefined, { provider: 'tinyfish', key: { source: 'secret', secretId: 'sec_k', field: 'api_key' } });
-    assert.deepEqual(bound.config.profiles.at(-1).key, { source: 'secret', secretId: 'sec_k', field: 'api_key' });
+    // The standing defaults are keyless; binding a key proves it live before saving.
+    const bound = await bindWebSearchProviderKey(state, 'exa', { source: 'environment', name: 'EXA_API_KEY' });
+    const exa = bound.config.profiles.find((item) => item.provider === 'exa');
+    assert.equal(exa.id, 'default-exa');
+    assert.deepEqual(exa.key, { source: 'environment', name: 'EXA_API_KEY' });
+    assert.deepEqual(seen.at(-1), { provider: 'exa', binding: { source: 'environment', name: 'EXA_API_KEY' }, authorityRef: 'operator-configuration' });
+    // A removed default frees its provider for an explicit operator profile.
+    await deleteWebSearchProfile(state, 'default-tinyfish');
+    const added = await addWebSearchProfile(state, 'Saved key', undefined, { provider: 'tinyfish', key: { source: 'secret', secretId: 'sec_k', field: 'api_key' } });
+    assert.equal(added.config.profiles.find((item) => item.provider === 'tinyfish').key.source, 'secret');
     assert.deepEqual(seen.at(-1), { provider: 'tinyfish', binding: { source: 'secret', secretId: 'sec_k', field: 'api_key' }, authorityRef: 'operator-configuration' });
     const failing = { path, client: state.client, hostedClient: { test: async () => ({ ok: false, results: 0 }) } };
-    await assert.rejects(addWebSearchProfile(failing, 'Tavily', undefined, { provider: 'tavily' }),
+    await assert.rejects(bindWebSearchProviderKey(failing, 'tavily', { source: 'environment', name: 'TAVILY_API_KEY' }),
       { code: 'web_search_upstream_degraded' });
-    assert.deepEqual((await loadWebSearchConfig(path)).profiles.map((item) => item.provider), ['exa', 'tinyfish']);
+    // The failed binding left the configuration untouched: tavily is still keyless.
+    assert.equal((await loadWebSearchConfig(path)).profiles.find((item) => item.provider === 'tavily').key, undefined);
+    // Removing a default persists the removal, so the next load does not resurrect it.
+    const removed = await deleteWebSearchProfile(state, 'default-parallel');
+    assert.deepEqual(removed.config.removed_defaults, ['tinyfish', 'parallel']);
+    const reloaded = await loadWebSearchConfig(path);
+    assert.equal(reloaded.profiles.some((item) => item.provider === 'parallel'), false);
+    assert.deepEqual(reloaded.removed_defaults, ['tinyfish', 'parallel']);
     // Status validation dispatches by provider kind too.
-    const status = await webSearchStatus(state, true, 'exa-keyless');
-    assert.equal(status.test.profile_id, 'exa-keyless');
+    const status = await webSearchStatus(state, true, 'default-exa');
+    assert.equal(status.test.profile_id, 'default-exa');
     assert.equal(status.test.ok, true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -852,6 +914,12 @@ test('WebSearch CLI adds a hosted provider with an optional credential binding',
   const paths = { webSearchConfig: join(root, 'config.json'), managedSearxng: join(root, 'managed') };
   const hostedClient = { test: async (provider, binding) => ({ ok: true, provider, results: 2 }) };
   try {
+    // Why: an explicitly emptied chain pins the append path — the standing defaults are
+    // covered by the bind test below.
+    await saveWebSearchConfig(paths.webSearchConfig, {
+      version: 2, enabled: false, profiles: [],
+      removed_defaults: ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish'],
+    });
     const added = await runWebSearchCommand(['add-hosted', 'tavily', 'Lab Tavily', 'TAVILY_API_KEY'], paths, { hostedClient });
     assert.deepEqual(added.config.profiles.map((item) => item.provider), ['tavily']);
     assert.deepEqual(added.config.profiles[0].key, { source: 'environment', name: 'TAVILY_API_KEY' });
@@ -871,6 +939,22 @@ test('WebSearch CLI adds a hosted provider with an optional credential binding',
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('WebSearch CLI binds a key to a standing keyless default in place', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-web-cli-bind-'));
+  const paths = { webSearchConfig: join(root, 'config.json'), managedSearxng: join(root, 'managed') };
+  const hostedClient = { test: async (provider, binding) => ({ ok: true, provider, binding, results: 2 }) };
+  try {
+    const bound = await runWebSearchCommand(['add-hosted', 'tavily', 'Lab Tavily', 'TAVILY_API_KEY'], paths, { hostedClient });
+    const tavily = bound.config.profiles.find((item) => item.provider === 'tavily');
+    assert.equal(tavily.id, 'default-tavily');
+    assert.deepEqual(tavily.key, { source: 'environment', name: 'TAVILY_API_KEY' });
+    assert.equal(tavily.default, undefined);
+    // A keyed profile refuses a second binding instead of silently replacing it.
+    await assert.rejects(runWebSearchCommand(['add-hosted', 'tavily', 'OTHER_KEY'], paths, { hostedClient }),
+      { code: 'web_search_provider_duplicate' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('web_search resolves a stored hosted key through the Secret Broker under a reviewer decision', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-web-vault-key-'));
   const workspace = join(root, 'workspace'); const configPath = join(root, 'config.json');
@@ -879,7 +963,7 @@ test('web_search resolves a stored hosted key through the Secret Broker under a 
     await mkdir(workspace);
     await saveWebSearchConfig(configPath, { enabled: true, profiles: [
       { id: 'tavily', display_name: 'Tavily', provider: 'tavily', key: { source: 'secret', secretId: 'sec_vault1', field: 'api_key' } },
-    ] });
+    ], removed_defaults: ['exa', 'firecrawl', 'parallel', 'tinyfish'] });
     const broker = { withSecret: async (secretId, request, consumer) => {
       brokerUses.push({ secretId, request });
       return consumer({ api_key: 'vault-key' });
