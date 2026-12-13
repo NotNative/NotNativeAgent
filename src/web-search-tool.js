@@ -91,7 +91,9 @@ async function validate(args, configPath) {
   }
   return {
     args: { ...args, limit: args.limit ?? 8 },
-    resolved: { profiles: config.profiles, source: 'global_web_search_profiles' },
+    // Why: a disabled provider stays configured but out of the rotation — the chain
+    // only ever runs profiles the operator has not parked.
+    resolved: { profiles: config.profiles.filter((item) => item.disabled !== true), source: 'global_web_search_profiles' },
   };
 }
 

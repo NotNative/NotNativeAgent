@@ -2,7 +2,7 @@
 import {
   appendWebSearchProfile, bindHostedWebSearchKey, disableWebSearchConfig, loadWebSearchConfig,
   promoteWebSearchProfile, removeWebSearchProfile, replacePrimaryWebSearch, resetWebSearchConfig,
-  saveWebSearchConfig,
+  saveWebSearchConfig, setWebSearchProfileDisabled,
 } from '../web-search-config.js';
 import { ContractError } from '../ids.js';
 import { requireSearxngValidation } from '../searxng-client.js';
@@ -65,6 +65,28 @@ function testProfile(state, profile, authorityRef) {
 function requireProfileValidation(checked) {
   if (checked?.ok !== true) {
     throw new ContractError('web_search_upstream_degraded', 'WebSearch validation did not return a usable search result');
+  }
+}
+
+export async function setWebSearchProviderState(state, profileId, disabled) {
+  requireWebSearchState(state, { client: disabled !== true });
+  const current = await loadWebSearchConfig(state.path);
+  const profile = current.profiles.find((item) => item.id === profileId);
+  if (!profile) throw new ContractError('web_search_profile_missing', `WebSearch profile does not exist: ${profileId}`);
+  if ((profile.disabled === true) === (disabled === true)) return { config: current, test: null };
+  const candidate = setWebSearchProfileDisabled(current, profileId, disabled);
+  const updated = candidate.profiles.find((item) => item.id === profileId);
+  if (disabled === true) {
+    return { config: await saveWebSearchConfig(state.path, candidate), test: null, disabled: true };
+  }
+  // Why: rejoining the chain is proven like any explicit profile — the provider must
+  // answer a bounded search before it re-enters the rotation.
+  try {
+    const checked = await testProfile(state, updated, 'operator-configuration');
+    requireProfileValidation(checked);
+    return { config: await saveWebSearchConfig(state.path, candidate), test: { ...checked, profile_id: updated.id } };
+  } catch (error) {
+    throw operationFailure(error, 'web_search_configuration_failed', 'WebSearch provider could not be verified and enabled');
   }
 }
 

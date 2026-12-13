@@ -17,7 +17,7 @@ import { runWebSearchCommand } from '../src/web-search-cli.js';
 import { addWebSearchProfile } from '../src/experience/websearch.js';
 import { commandDefinition } from '../src/tui/commands.js';
 import { webSearchOverlay } from '../src/tui/websearch-overlay.js';
-import { webSearchStatus, bindWebSearchProviderKey, deleteWebSearchProfile } from '../src/experience/websearch.js';
+import { webSearchStatus, bindWebSearchProviderKey, deleteWebSearchProfile, setWebSearchProviderState } from '../src/experience/websearch.js';
 import { disableWebSearchConfig } from '../src/web-search-config.js';
 
 test('global WebSearch configuration is absent-safe, normalized, and durable', async () => {
@@ -476,29 +476,35 @@ test('/websearch exposes an actionable keyboard menu', () => {
   });
   assert.equal(view.kind, 'websearch');
   assert.deepEqual(view.items.map((item) => item.id), [
-    'action:configure', 'action:add', 'test:primary',
-    'restore-hosted:exa', 'restore-hosted:firecrawl', 'restore-hosted:parallel', 'restore-hosted:tavily', 'restore-hosted:tinyfish',
-    'deploy', 'start', 'stop', 'disable', 'remove',
+    'disable', 'action:configure', 'action:add', 'deploy', 'start', 'stop', 'remove',
+    'provider:exa', 'provider:firecrawl', 'provider:parallel', 'provider:tavily', 'provider:tinyfish',
   ]);
+  // Online providers read as a quiet roster; the state sits in the subdued detail.
+  assert.deepEqual(view.items.filter((item) => item.section === 'Online providers').map((item) => item.detail),
+    ['removed — not in the chain', 'removed — not in the chain', 'removed — not in the chain', 'removed — not in the chain', 'removed — not in the chain']);
   const disabled = webSearchOverlay({
     config: { enabled: false, profiles: [], removed_defaults: ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish'] }, test: null,
   });
   assert.deepEqual(disabled.items.map((item) => item.id),
-    ['action:configure', 'action:add', 'deploy', 'remove']);
-  // A standing default chain offers key management per provider and an enable action.
+    ['action:enable', 'action:configure', 'action:add', 'deploy',
+      'provider:exa', 'provider:firecrawl', 'provider:parallel', 'provider:tavily', 'provider:tinyfish']);
+  assert.deepEqual(disabled.items.filter((item) => item.section === 'Online providers').map((item) => item.detail),
+    ['removed — not in the chain', 'removed — not in the chain', 'removed — not in the chain', 'removed — not in the chain', 'removed — not in the chain']);
+  // A standing default chain offers Enable and lists each provider's state.
   const defaulted = webSearchOverlay({
     config: { enabled: false, removed_defaults: ['tinyfish'], profiles: [
       { id: 'default-exa', display_name: 'Exa', provider: 'exa', endpoint: 'https://mcp.exa.ai/mcp', managed: false, default: true },
-      { id: 'default-tavily', display_name: 'Tavily', provider: 'tavily', endpoint: 'https://api.tavily.com/search', managed: false, default: true },
+      { id: 'default-tavily', display_name: 'Tavily', provider: 'tavily', endpoint: 'https://api.tavily.com/search', managed: false, default: true,
+        key: { source: 'environment', name: 'TAVILY_API_KEY' } },
     ] },
     test: null,
   });
   assert.deepEqual(defaulted.items.map((item) => item.id), [
-    'action:configure', 'action:add', 'test:default-exa', 'remove-profile:default-exa',
-    'test:default-tavily', 'promote:default-tavily', 'remove-profile:default-tavily',
-    'key:default-exa', 'restore-hosted:firecrawl', 'restore-hosted:parallel', 'key:default-tavily',
-    'action:enable', 'deploy', 'remove',
+    'action:enable', 'action:configure', 'action:add', 'deploy',
+    'provider:default-exa', 'provider:firecrawl', 'provider:parallel', 'provider:default-tavily', 'provider:tinyfish',
   ]);
+  assert.deepEqual(defaulted.items.filter((item) => item.section === 'Online providers').map((item) => item.detail),
+    ['keyless', 'removed — not in the chain', 'removed — not in the chain', 'key: TAVILY_API_KEY', 'removed — not in the chain']);
 });
 
 test('WebSearch profiles are bounded, unique, ordered, and removable', () => {
@@ -651,6 +657,36 @@ test('hosted WebSearch profiles normalize, persist, and refuse duplicates', asyn
     await writeFile(path, JSON.stringify({ enabled: true, profiles: [
       { id: 'u', display_name: 'U', provider: 'brave', endpoint: 'https://brave.example' }] }));
     await assert.rejects(loadWebSearchConfig(path), { code: 'web_search_provider_invalid' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a provider is disabled in place and re-enabled only after a live probe', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-web-disable-'));
+  const path = join(root, 'config.json');
+  try {
+    const state = {
+      path,
+      client: { test: async () => ({ ok: true, results: 1 }) },
+      hostedClient: { test: async (provider) => ({ ok: provider !== 'firecrawl', provider, results: provider === 'firecrawl' ? 0 : 1 }) },
+    };
+    // Disabling parks the provider: it persists flagged, out of the chain but listed.
+    const disabled = await setWebSearchProviderState(state, 'default-firecrawl', true);
+    assert.equal(disabled.config.profiles.find((item) => item.id === 'default-firecrawl').disabled, true);
+    assert.deepEqual((await loadWebSearchConfig(path)).profiles.find((item) => item.id === 'default-firecrawl').disabled, true);
+    // The tool's chain excludes it; the other four defaults keep serving.
+    assert.deepEqual((await loadWebSearchConfig(path)).profiles.filter((item) => item.disabled !== true)
+      .map((item) => item.provider), ['exa', 'parallel', 'tavily', 'tinyfish']);
+    // Enabling a failing provider is refused and leaves the flag untouched.
+    // Why: the probe failure surfaces by its own contract code — the wrap keeps the
+    // original ContractError identity so the operator sees the real cause.
+    await assert.rejects(setWebSearchProviderState(state, 'default-firecrawl', false),
+      { code: 'web_search_upstream_degraded' });
+    assert.equal((await loadWebSearchConfig(path)).profiles.find((item) => item.id === 'default-firecrawl').disabled, true);
+    // Enabling a healthy provider proves it live, then returns it to the chain.
+    await setWebSearchProviderState(state, 'default-exa', true);
+    const enabled = await setWebSearchProviderState(state, 'default-exa', false);
+    assert.equal(enabled.test.profile_id, 'default-exa');
+    assert.equal(enabled.config.profiles.find((item) => item.id === 'default-exa').disabled, undefined);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

@@ -203,8 +203,10 @@ export function bindHostedWebSearchKey(config, provider, key) {
   const existing = current.profiles[index];
   // Why: binding a key — or clearing one — is an operator decision, so the profile
   // stops being a synthesized default and its removal becomes an ordinary removal.
+  // Why: binding a key — or clearing one — is an operator decision, so the profile
+  // stops being a synthesized default; a disabled state is kept as configured.
   const updated = hostedProfile(existing.id, existing.display_name, provider,
-    key ? normalizeCredentialBinding(key) : undefined);
+    key ? normalizeCredentialBinding(key) : undefined, false, existing.disabled === true);
   const profiles = [...current.profiles];
   profiles.splice(index, 1, updated);
   return buildConfig(profiles, current.removed_defaults);
@@ -259,14 +261,28 @@ function normalizeProfile(value, index) {
   if (HOSTED_PROVIDER_SET.has(value.provider)) {
     const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
     const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
-    return hostedProfile(id, displayName, value.provider, normalizeHostedKey(value), value.default === true);
+    return hostedProfile(id, displayName, value.provider, normalizeHostedKey(value),
+      value.default === true, value.disabled === true);
   }
   const id = normalizeProfileId(value.id ?? `search-${index + 1}`);
   const displayName = normalizeDisplayName(value.display_name ?? value.displayName ?? id);
   return Object.freeze({
     id, display_name: displayName, provider: SEARXNG_PROVIDER,
     endpoint: normalizeSearxngEndpoint(value.endpoint), managed: value.managed === true,
+    ...(value.disabled === true ? { disabled: true } : {}),
   });
+}
+
+/** Why: a provider leaves the chain by being disabled, not removed — it stays
+ *  configured and listed so the operator can inspect it and enable it again. */
+export function setWebSearchProfileDisabled(config, profileId, disabled) {
+  const current = normalizeWebSearchConfig(config);
+  if (!current.profiles.some((item) => item.id === profileId)) {
+    throw new ContractError('web_search_profile_missing', `WebSearch profile does not exist: ${profileId}`);
+  }
+  const profiles = current.profiles.map((item) => item.id === profileId
+    ? normalizeProfile({ ...item, disabled }, item) : item);
+  return buildConfig(profiles, current.removed_defaults, current.enabled);
 }
 
 // Why: a hosted profile carries no endpoint — the endpoint is fixed per provider in
@@ -274,11 +290,12 @@ function normalizeProfile(value, index) {
 // either an environment variable or a Secret Broker record, so no credential value is
 // ever persisted in the configuration file. The legacy key_env spelling loads as an
 // environment binding; the canonical `key` document key wins when both are present.
-function hostedProfile(id, displayName, provider, key, isDefault = false) {
+function hostedProfile(id, displayName, provider, key, isDefault = false, isDisabled = false) {
   return Object.freeze({
     id, display_name: displayName, provider,
     endpoint: HOSTED_SEARCH_PROVIDERS[provider].endpoint, managed: false,
     ...(isDefault ? { default: true } : {}),
+    ...(isDisabled ? { disabled: true } : {}),
     ...(key ? { key } : {}),
   });
 }

@@ -19,7 +19,7 @@ import { cleanupUnreferencedMcpCredential, configuredMcpStatus, deleteConfigured
 import {
   addWebSearchProfile, bindWebSearchProviderKey, configureWebSearch, deleteWebSearchProfile,
   deployWebSearch, disableWebSearch, enableWebSearch, manageWebSearch, removeWebSearchDeployment,
-  resetWebSearch, setPrimaryWebSearchProfile, webSearchStatus,
+  resetWebSearch, setPrimaryWebSearchProfile, setWebSearchProviderState, webSearchStatus,
 } from './experience/websearch.js';
 import { nextReviewPosture, reviewPostureNotice } from './review-posture.js';
 import { tabPoolRecords } from './experience/presentation.js';
@@ -423,6 +423,7 @@ export class ExperienceEngine {
   configureWebSearch(endpoint, managed = false) { return configureWebSearch(this.#webSearchState(), endpoint, managed); }
   addWebSearchProfile(displayName, endpoint, options = {}) { return addWebSearchProfile(this.#webSearchState(), displayName, endpoint, options); }
   bindWebSearchProviderKey(provider, credential) { return bindWebSearchProviderKey(this.#webSearchState(), provider, credential); }
+  setWebSearchProviderState(profileId, disabled) { return setWebSearchProviderState(this.#webSearchState(), profileId, disabled); }
   async enableWebSearch() { return enableWebSearch(this.#webSearchState()); }
   setPrimaryWebSearchProfile(profileId) { return setPrimaryWebSearchProfile(this.#webSearchState(), profileId); }
   deleteWebSearchProfile(profileId) { return deleteWebSearchProfile(this.#webSearchState(), profileId); }

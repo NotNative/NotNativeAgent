@@ -46,6 +46,21 @@ function fixture(options = {}) {
       delete profile.default;
       return { config, test: { ok: true, results: 1, profile_id: profile.id } };
     },
+    setPrimaryWebSearchProfile: async (profileId) => {
+      const index = config.profiles.findIndex((item) => item.id === profileId);
+      if (index > 0) {
+        const selected = config.profiles[index];
+        config = { ...config, profiles: [selected, ...config.profiles.filter((item) => item.id !== profileId)] };
+      }
+      return { config, test: null };
+    },
+    setWebSearchProviderState: async (profileId, disabled) => {
+      const profile = config.profiles.find((item) => item.id === profileId);
+      const { disabled: _dropped, ...rest } = profile;
+      const updated = disabled === true ? { ...profile, disabled: true } : rest;
+      config = { ...config, profiles: config.profiles.map((item) => item.id === profileId ? updated : item) };
+      return { config, test: disabled === true ? null : { ok: true, results: 1, profile_id: profileId } };
+    },
     enableWebSearch: async () => {
       config = { ...config, enabled: true };
       return { config, test: null, enabled: true };
@@ -92,7 +107,9 @@ test('/websearch configure shows validation progress and returns to the menu on 
     });
   });
   workspace.projection.openOverlay(webSearchOverlay(await workspace.webSearchStatus(false)));
-  await beginWebSearchManagementSelection(workspace.projection.overlay.items[0], workspace, workspace.projection.overlay);
+  await beginWebSearchManagementSelection(
+    workspace.projection.overlay.items.find((item) => item.id === 'action:configure'), workspace,
+    workspace.projection.overlay);
   workspace.projection.overlay.editor.set('https://search.example.test');
   const pending = handleWebSearchSetupAction({ action: 'submit' }, workspace);
   assert.equal(workspace.projection.overlay.kind, 'websearch-progress');
@@ -119,28 +136,66 @@ test('/websearch adds a named fallback through a two-step validated form', async
   assert.match(workspace.projection.overlay.lines.join('\n'), /Fallback 1 Community backup · https:\/\/public\.example/u);
 });
 
-test('/websearch requires explicit confirmation before removing a profile', async () => {
+test('/websearch disables a provider from its sub-menu and re-enables it after a probe', async () => {
   const workspace = fixture();
   await workspace.configureWebSearch('https://primary.example');
-  await workspace.addWebSearchProfile('Backup', 'https://backup.example');
+  await workspace.addWebSearchProfile('Tavily backup', undefined, { provider: 'tavily' });
   workspace.projection.openOverlay(webSearchOverlay(await workspace.webSearchStatus(false)));
-  const remove = workspace.projection.overlay.items.find((item) => item.id === 'remove-profile:backup');
-  assert.equal(await beginWebSearchManagementSelection(remove, workspace, workspace.projection.overlay), true);
-  assert.equal(workspace.projection.overlay.kind, 'websearch-remove-confirm');
-  assert.equal(workspace.projection.overlay.items[workspace.projection.overlay.selected].id, 'cancel');
-  workspace.projection.moveOverlaySelection(1);
+  await beginWebSearchManagementSelection(
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:tavily'), workspace,
+    workspace.projection.overlay);
+  assert.deepEqual(workspace.projection.overlay.items.map((item) => item.id),
+    ['test:tavily', 'key:tavily', 'promote:tavily', 'disable-provider:tavily']);
+  // Disabling parks the provider: it stays configured but out of the chain.
+  workspace.projection.moveOverlaySelection(3);
   await handleWebSearchSetupAction({ action: 'submit' }, workspace);
-  assert.equal(workspace.projection.overlay.kind, 'websearch');
-  assert.equal((await workspace.webSearchStatus(false)).config.profiles.length, 1);
+  assert.equal(workspace.projection.overlay.kind, 'websearch-provider-menu');
+  assert.deepEqual(workspace.projection.overlay.items.map((item) => item.id),
+    ['test:tavily', 'key:tavily', 'enable-provider:tavily']);
+  workspace.projection.openOverlay(webSearchOverlay(await workspace.webSearchStatus(false)));
+  assert.equal(workspace.projection.overlay.items.find((item) => item.id === 'provider:tavily').detail, 'disabled');
+  // Enabling proves the provider answers before it rejoins the chain.
+  await beginWebSearchManagementSelection(
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:tavily'), workspace,
+    workspace.projection.overlay);
+  workspace.projection.moveOverlaySelection(2); // enable provider
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
+  assert.deepEqual((await workspace.webSearchStatus(false)).config.profiles.find((item) => item.id === 'tavily').disabled, undefined);
 });
 
-test('/websearch restores an online provider keyless from the Online providers section', async () => {
+test('/websearch validates and promotes a provider from its sub-menu', async () => {
+  const workspace = fixture();
+  await workspace.configureWebSearch('https://primary.example');
+  await workspace.addWebSearchProfile('Tavily backup', undefined, { provider: 'tavily' });
+  workspace.projection.openOverlay(webSearchOverlay(await workspace.webSearchStatus(false)));
+  await beginWebSearchManagementSelection(
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:tavily'), workspace,
+    workspace.projection.overlay);
+  assert.equal(workspace.projection.overlay.kind, 'websearch-provider-menu');
+  assert.deepEqual(workspace.projection.overlay.items.map((item) => item.id),
+    ['test:tavily', 'key:tavily', 'promote:tavily', 'disable-provider:tavily']);
+  // Validate is the first sub-menu action and reports back on the sub-menu itself.
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
+  assert.equal(workspace.projection.overlay.kind, 'websearch-provider-menu');
+  workspace.projection.moveOverlaySelection(2); // make primary
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
+  assert.equal(workspace.projection.overlay.kind, 'websearch-provider-menu');
+  // The primary no longer offers Make primary.
+  assert.deepEqual(workspace.projection.overlay.items.map((item) => item.id),
+    ['test:tavily', 'key:tavily', 'disable-provider:tavily']);
+});
+
+test('/websearch restores an online provider keyless from its sub-menu', async () => {
   const workspace = fixture({ removedDefaults: ['exa', 'firecrawl', 'parallel', 'tinyfish'] });
   workspace.projection.openOverlay(webSearchOverlay(await workspace.webSearchStatus(false)));
-  // A provider that was never explicitly removed keeps its restore action.
+  // A provider that was never explicitly removed still lists in the roster.
+  await beginWebSearchManagementSelection(
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:tavily'), workspace,
+    workspace.projection.overlay);
+  assert.equal(workspace.projection.overlay.kind, 'websearch-provider-menu');
   const restore = workspace.projection.overlay.items.find((item) => item.id === 'restore-hosted:tavily');
-  assert.match(restore.label, /Restore · Tavily/u);
-  assert.equal(await beginWebSearchManagementSelection(restore, workspace, workspace.projection.overlay), true);
+  assert.match(restore.label, /Restore keyless/u);
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
   assert.equal(workspace.projection.overlay.kind, 'websearch');
   assert.match(workspace.projection.overlay.lines.join('\n'), /Tavily validated and restored to the chain \(keyless\)/u);
   const saved = (await workspace.webSearchStatus(false)).config.profiles.at(-1);
@@ -179,9 +234,12 @@ test('/websearch adds a key to a standing default through the Online providers s
   ], removed_defaults: ['firecrawl', 'parallel', 'tavily', 'tinyfish'] };
   workspace.webSearchStatus = async () => ({ config, test: null });
   workspace.projection.openOverlay(webSearchOverlay(await workspace.webSearchStatus(false)));
-  const addKey = workspace.projection.overlay.items.find((item) => item.id === 'key:default-exa');
-  assert.match(addKey.label, /Add API key · Exa/u);
-  assert.equal(await beginWebSearchManagementSelection(addKey, workspace, workspace.projection.overlay), true);
+  await beginWebSearchManagementSelection(
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:default-exa'), workspace,
+    workspace.projection.overlay);
+  assert.equal(workspace.projection.overlay.kind, 'websearch-provider-menu');
+  workspace.projection.moveOverlaySelection(1); // Add API key
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
   assert.equal(workspace.projection.overlay.kind, 'websearch-key-select');
   assert.deepEqual(workspace.projection.overlay.items.map((item) => item.id),
     ['keyless', 'new', 'saved', 'environment']);
@@ -219,8 +277,10 @@ test('/websearch binds an existing vault secret or an environment variable to a 
   workspace.webSearchStatus = async () => ({ config, test: null });
   workspace.projection.openOverlay(webSearchOverlay(await workspace.webSearchStatus(false)));
   await beginWebSearchManagementSelection(
-    workspace.projection.overlay.items.find((item) => item.id === 'key:default-exa'), workspace,
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:default-exa'), workspace,
     workspace.projection.overlay);
+  workspace.projection.moveOverlaySelection(1); // Add API key
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
   workspace.projection.moveOverlaySelection(2); // saved secret
   await handleWebSearchSetupAction({ action: 'submit' }, workspace);
   assert.equal(workspace.projection.overlay.kind, 'websearch-secret-select');
@@ -233,8 +293,10 @@ test('/websearch binds an existing vault secret or an environment variable to a 
 
   // The environment path keeps the key outside NNA.
   await beginWebSearchManagementSelection(
-    workspace.projection.overlay.items.find((item) => item.id === 'key:default-exa'), workspace,
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:default-exa'), workspace,
     workspace.projection.overlay);
+  workspace.projection.moveOverlaySelection(1); // Add API key
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
   workspace.projection.moveOverlaySelection(3); // environment
   await handleWebSearchSetupAction({ action: 'submit' }, workspace);
   workspace.projection.overlay.editor.set('EXA_API_KEY');
@@ -244,8 +306,10 @@ test('/websearch binds an existing vault secret or an environment variable to a 
 
   // Clearing the key returns the profile to keyless after a live probe.
   await beginWebSearchManagementSelection(
-    workspace.projection.overlay.items.find((item) => item.id === 'key:default-exa'), workspace,
+    workspace.projection.overlay.items.find((item) => item.id === 'provider:default-exa'), workspace,
     workspace.projection.overlay);
-  await handleWebSearchSetupAction({ action: 'submit' }, workspace); // keyless
+  workspace.projection.moveOverlaySelection(1); // Change API key
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace);
+  await handleWebSearchSetupAction({ action: 'submit' }, workspace); // clear the key
   assert.deepEqual(bindings.at(-1), { provider: 'exa', credential: undefined });
 });

@@ -28,47 +28,49 @@ export function webSearchOverlay(status, options = {}) {
     : `Failed for ${status.test.profile_id ?? 'primary'} (${status.test.error})`}`);
   if (options.message) lines.push('', options.message);
   lines.push('', config.enabled
-    ? 'WebSearch tries these profiles in order after failure, degradation, or zero results. The online providers below stand in the chain keyless by default; a configured key is favored.'
+    ? 'WebSearch tries these profiles in order after failure, degradation, or zero results. Enter an online provider to manage it.'
     : 'WebSearch is disabled. Enable it to use the chain, connect a SearXNG service, or let NNA deploy SearXNG locally with Docker.');
-  const items = profileActions(profiles, config, config.enabled);
-  return createMenuOverlay('websearch', 'WebSearch profiles · SearXNG and hosted providers', lines, items, {
+  const items = menuSections(config, profiles);
+  return createMenuOverlay('websearch', 'WebSearch · configuration, local and online providers', lines, items, {
     activeId: options.selectedId ?? items[0]?.id,
   });
 }
 
-function profileActions(profiles, config, enabled) {
-  const items = [
-    { id: 'action:configure', label: enabled ? 'Change primary endpoint' : 'Connect primary SearXNG', detail: 'Validate and preserve configured fallbacks', section: 'Profiles' },
-    { id: 'action:add', label: 'Add SearXNG fallback profile', detail: 'Name and validate another SearXNG endpoint', section: 'Profiles' },
-  ];
-  for (const [index, profile] of profiles.entries()) {
-    items.push({ id: `test:${profile.id}`, label: `Validate · ${profile.display_name}`, detail: profile.provider === 'searxng' ? profile.endpoint : `${profile.provider} search provider`, section: 'Profile actions' });
-    if (index > 0) items.push({ id: `promote:${profile.id}`, label: `Make primary · ${profile.display_name}`, detail: 'Move this profile to the front of the fallback chain', section: 'Profile actions' });
-    if (!profile.managed) items.push({ id: `remove-profile:${profile.id}`, label: `Remove · ${profile.display_name}`, detail: profile.default === true
-      ? 'Take this keyless default out of the chain; it stays removed' : 'Remove this saved endpoint profile', section: 'Profile actions' });
-  }
-  for (const provider of HOSTED_PROVIDER_IDS) {
-    if ((config.removed_defaults ?? []).includes(provider)) continue;
-    const profile = profiles.find((item) => item.provider === provider);
-    if (!profile) {
-      items.push({ id: `restore-hosted:${provider}`, label: `Restore · ${HOSTED_SEARCH_PROVIDERS[provider].name}`, detail: 'Return the keyless default to the fallback chain', section: 'Online providers' });
-    } else {
-      items.push({ id: `key:${profile.id}`, label: `${profile.key ? 'Change' : 'Add'} API key · ${profile.display_name}`,
-        detail: profile.key ? 'Replace or clear this profile\'s credential' : 'Optional; a keyed profile is favored after failures', section: 'Online providers' });
-    }
-  }
-  if (!enabled && profiles.length > 0) {
-    items.push({ id: 'action:enable', label: 'Enable WebSearch', detail: 'Activate the configured chain, including the keyless online providers', section: 'Configuration' });
-  }
+function menuSections(config, profiles) {
+  const enabled = config.enabled === true;
+  const items = [enabled
+    ? { id: 'disable', label: 'Disable WebSearch', detail: 'Turn the chain off and keep it off, including the online defaults', section: 'Configuration' }
+    : { id: 'action:enable', label: 'Enable WebSearch', detail: 'Activate the configured chain, including the keyless online providers', section: 'Configuration' }];
   const hasManaged = profiles.some((profile) => profile.managed);
-  items.push({ id: 'deploy', label: hasManaged ? 'Redeploy local SearXNG' : 'Deploy SearXNG locally', detail: 'Use Docker to create and validate an NNA-managed service', section: 'Managed local service' });
-  if (hasManaged) items.push(
-    { id: 'start', label: 'Start local service', detail: 'Start the preserved NNA-managed deployment', section: 'Managed local service' },
-    { id: 'stop', label: 'Stop local service', detail: 'Stop without deleting its container or data', section: 'Managed local service' },
+  items.push(
+    { id: 'action:configure', label: enabled ? 'Change primary endpoint' : 'Connect primary SearXNG',
+      detail: 'Validate and preserve configured fallbacks', section: 'Local providers' },
+    { id: 'action:add', label: 'Add SearXNG fallback profile',
+      detail: 'Name and validate another SearXNG endpoint', section: 'Local providers' },
+    { id: 'deploy', label: hasManaged ? 'Redeploy local SearXNG' : 'Deploy SearXNG locally',
+      detail: 'Use Docker to create and validate an NNA-managed service', section: 'Local providers' },
   );
-  if (enabled) items.push({
-    id: 'disable', label: 'Disable WebSearch', detail: 'Turn the chain off and keep it off, including the online defaults', section: 'Configuration',
-  });
-  items.push({ id: 'remove', label: 'Remove local deployment', detail: 'Stop and delete NNA-managed containers and deployment data', section: 'Managed local service' });
+  if (hasManaged) items.push(
+    { id: 'start', label: 'Start local service', detail: 'Start the preserved NNA-managed deployment', section: 'Local providers' },
+    { id: 'stop', label: 'Stop local service', detail: 'Stop without deleting its container or data', section: 'Local providers' },
+    { id: 'remove', label: 'Remove local deployment', detail: 'Stop and delete NNA-managed containers and deployment data', section: 'Local providers' },
+  );
+  for (const provider of HOSTED_PROVIDER_IDS) {
+    const profile = profiles.find((item) => item.provider === provider);
+    // Why: the section stays a quiet roster — the provider name plus its state in
+    // the subdued detail line; the actions live in the provider's own sub-menu.
+    // A removed provider stays listed so it can be restored from its sub-menu.
+    items.push({
+      id: `provider:${profile?.id ?? provider}`, label: HOSTED_SEARCH_PROVIDERS[provider].name,
+      detail: profile ? credentialState(profile) : 'removed — not in the chain',
+      section: 'Online providers',
+    });
+  }
   return items;
+}
+
+function credentialState(profile) {
+  if (profile.disabled === true) return 'disabled';
+  if (!profile.key) return 'keyless';
+  return profile.key.source === 'environment' ? `key: ${profile.key.name}` : 'key: Secret vault';
 }
