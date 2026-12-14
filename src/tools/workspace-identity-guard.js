@@ -8,7 +8,9 @@ export function workspaceIdentityGuard(check) {
   }
   const assert = async () => {
     if (!check) return;
-    try { await check(); }
+    try {
+      await check();
+    }
     catch (error) {
       throw new ContractError('tool_revalidation_drift', 'integration workspace identity changed before tool execution', { cause: error });
     }

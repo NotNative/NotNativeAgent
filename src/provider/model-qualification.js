@@ -53,9 +53,16 @@ async function probe(provider, request, timeoutMs) {
   } catch (error) {
     if (controller.signal.aborted) throw new ContractError('qualification_timeout', 'model qualification timed out', true);
     throw error;
-  } finally { clearTimeout(timer); controller.abort(); }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
   let calls = [];
   let malformedCalls = false;
-  try { calls = assembler.complete(); } catch { malformedCalls = true; }
+  try {
+    calls = assembler.complete();
+  } catch {
+    malformedCalls = true;
+  }
   return { text, terminal, calls, malformedCalls };
 }

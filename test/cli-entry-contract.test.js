@@ -14,7 +14,7 @@ test('the operator configuration memo is a promise, not a racing value', () => {
 });
 
 test('fatal boundary disposal cannot mask the primary failure', () => {
-  assert.match(entry, /try \{ fatalBoundary\.dispose\(\); \}/u);
+  assert.match(entry, /try \{\s*fatalBoundary\.dispose\(\);\s*\}/u);
   assert.match(entry, /catch \(cleanup\)/u);
 });
 

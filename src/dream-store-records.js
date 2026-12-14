@@ -85,7 +85,9 @@ function storedArray(text, maximum) {
   try {
     const value = JSON.parse(text);
     return Array.isArray(value) && value.length <= maximum && value.every((item) => typeof item === 'string') ? value : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 function storedObject(text, maximumBytes) {
@@ -94,7 +96,9 @@ function storedObject(text, maximumBytes) {
   try {
     const value = JSON.parse(text);
     return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export function boundedPacket(value) {

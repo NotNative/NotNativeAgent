@@ -28,7 +28,9 @@ export function safeReviewRequest(request, outsideWorkspace) {
 export function safeDestination(value) {
   if (typeof value !== 'string' || value.length === 0) return null;
   let parsed;
-  try { parsed = new URL(value); } catch {
+  try {
+    parsed = new URL(value);
+  } catch {
     return value.length <= 2048 ? Object.freeze({ raw: value.slice(0, 2048) }) : null;
   }
   return Object.freeze({

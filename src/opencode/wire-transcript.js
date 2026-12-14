@@ -90,7 +90,9 @@ export function publishBare(state, type, properties) {
   state.bus.publishSession({ directory: state.directory, project: state.project, sessionID: state.sessionID, type, properties });
 }
 
-export function currentInfo(state) { return state.info(); }
+export function currentInfo(state) {
+  return state.info();
+}
 
 export function userInfo(state, entry) {
   return {

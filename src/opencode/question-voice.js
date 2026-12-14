@@ -35,7 +35,10 @@ function requireQuestionSession(workspace, token) {
 export function attachQuestionVoice(workspace, ids, options, observe) {
   const { bus, pendingQuestions } = workspace;
   return new QuestionBroker({
-    output: async (record) => { observe(record); options.logger?.record(record, { sessionId: ids.sessionId }); },
+    output: async (record) => {
+      observe(record);
+      options.logger?.record(record, { sessionId: ids.sessionId });
+    },
     emit: {
       asked: (pending) => {
         pendingQuestions.set(pending.token, ids.ocId);

@@ -18,7 +18,8 @@ export async function discoverSupportSessions(seeds) {
   const seen = new Set(sessions.map((session) => session.id));
   if (sessions.length > MAX_SESSIONS) throw new ContractError('zip_entries_invalid', 'support session count exceeds the archive bound');
   for (let index = 0; index < sessions.length; index += 1) {
-    const session = sessions[index]; const rootEngine = session.sourceEngine ?? session.engine;
+    const session = sessions[index];
+    const rootEngine = session.sourceEngine ?? session.engine;
     const journal = session.journal ?? await supportJournal(rootEngine.storeRoot, `${session.id}.journal.ndjson`, DISCOVERY_RECORD_TYPES);
     session.journal = journal;
     const relations = new Map([...rootEngine.childSessions?.values() ?? []].filter((value) => value.parent_session_id === session.id)
@@ -61,14 +62,19 @@ function archivedSessionEngine(rootEngine, lineage, state, header) {
 export async function supportJournal(root, name, retainedTypes = null) {
   if (!root) return { records: [], coverage: { complete: false, reason: 'journal_not_available' } };
   try {
-    const path = join(root, name); const details = await lstat(path);
+    const path = join(root, name);
+    const details = await lstat(path);
     if (!details.isFile() || details.isSymbolicLink()) throw new ContractError('session_history_invalid', 'support journal is not a regular file');
     const recovered = await recoverJournal(path, { maxBytes: 67108864 });
     return { records: recovered.records.filter((record) => !retainedTypes || retainedTypes.has(record.type))
       .map(({ sequence, type, payload }) => ({ sequence, type, payload })),
       coverage: { complete: !recovered.corruptTail, basis: 'retained_journal', records: recovered.records.length,
         reason: recovered.corruptTail ? 'corrupt_tail' : null } };
-  } catch (error) { return { records: [], coverage: { complete: false, reason: error.code ?? 'journal_read_failed' } }; }
+  } catch (error) {
+    return { records: [],
+    coverage: { complete: false,
+    reason: error.code ?? 'journal_read_failed' } };
+  }
 }
 
 export async function supportAuditJournals(session) {
@@ -76,7 +82,8 @@ export async function supportAuditJournals(session) {
   const engine = session.sourceEngine ?? session.engine;
   if (!engine.store) return { reviewer: { records: [], coverage: { complete: false, reason: 'not_durable' } },
     governance: { records: [], coverage: { complete: false, reason: 'not_durable' } } };
-  const roots = engine.subagentOptions ?? {}; const defaults = userDataPaths();
+  const roots = engine.subagentOptions ?? {};
+  const defaults = userDataPaths();
   const [reviewer, governance] = await Promise.all([
     supportJournal(engine.reviewerRoot ?? roots.reviewerRoot ?? defaults.reviewerLedger, `${session.id}.review.journal.ndjson`),
     supportJournal(engine.governanceRoot ?? roots.governanceRoot ?? defaults.governanceLedger, `${session.id}.governance.journal.ndjson`),

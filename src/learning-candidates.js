@@ -155,8 +155,12 @@ export class LearningCandidateRegistry {
   }
 }
 
-function candidateEvidenceId(id) { return `evidence:candidate:${id}`; }
-function domainFor(kind) { return kind.startsWith('guidance.') ? 'guidance_promotion' : 'learning_promotion'; }
+function candidateEvidenceId(id) {
+  return `evidence:candidate:${id}`;
+}
+function domainFor(kind) {
+  return kind.startsWith('guidance.') ? 'guidance_promotion' : 'learning_promotion';
+}
 
 async function settlePromotionApplied(governance, decisionId, candidateId) {
   await governance.settleDecision(decisionId, {

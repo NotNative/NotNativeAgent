@@ -149,8 +149,12 @@ function countTokens(counter, records) {
 }
 
 function fallbackTokens(records) {
-  try { return estimateContextTokens(records); }
-  catch (error) { throw new ContractError('context_compression_invalid', 'compression records cannot be measured', { cause: error }); }
+  try {
+    return estimateContextTokens(records);
+  }
+  catch (error) {
+    throw new ContractError('context_compression_invalid', 'compression records cannot be measured', { cause: error });
+  }
 }
 
 function normalizeReducers(reducers) {
@@ -172,14 +176,22 @@ function normalizeRediscovery(value) {
 }
 
 function serializedBytes(value) {
-  try { return Buffer.byteLength(JSON.stringify(value), 'utf8'); }
-  catch { return Buffer.byteLength(String(value ?? ''), 'utf8'); }
+  try {
+    return Buffer.byteLength(JSON.stringify(value), 'utf8');
+  }
+  catch {
+    return Buffer.byteLength(String(value ?? ''), 'utf8');
+  }
 }
 
 function fingerprint(value) {
   let serialized;
-  try { serialized = JSON.stringify(value); }
-  catch { serialized = String(value ?? ''); }
+  try {
+    serialized = JSON.stringify(value);
+  }
+  catch {
+    serialized = String(value ?? '');
+  }
   return createHash('sha256').update(serialized ?? '[undefined]').digest('hex');
 }
 
@@ -187,7 +199,15 @@ function reductionRatio(before, after) {
   return before > 0 ? Math.max(0, Math.min(1, (before - after) / before)) : 0;
 }
 
-function normalized(value) { return typeof value === 'string' ? value.trim().toLowerCase() : value ?? null; }
-function safeIdentity(value) { return boundedString(value, 128) ?? 'custom_tokenizer'; }
-function boundedString(value, length) { return typeof value === 'string' && value ? value.slice(0, length) : null; }
-function nonNegativeInteger(value) { return Number.isSafeInteger(value) && value >= 0 ? value : 0; }
+function normalized(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value ?? null;
+}
+function safeIdentity(value) {
+  return boundedString(value, 128) ?? 'custom_tokenizer';
+}
+function boundedString(value, length) {
+  return typeof value === 'string' && value ? value.slice(0, length) : null;
+}
+function nonNegativeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}

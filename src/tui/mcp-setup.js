@@ -30,7 +30,8 @@ export function beginMcpManagementSelection(selected, workspace, overlay) {
 }
 
 export async function handleMcpSetupAction(action, workspace) {
-  const overlay = workspace.projection.overlay; if (!isMcpSetupOverlay(overlay)) return false;
+  const overlay = workspace.projection.overlay;
+  if (!isMcpSetupOverlay(overlay)) return false;
   if (overlay.kind === 'mcp-form') return handleFormAction(action, workspace, overlay);
   if (['history_up', 'history_down'].includes(action.action)) {
     workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1);
@@ -405,7 +406,11 @@ function validateField(key, value) {
   }
   if (key === 'endpoint') {
     let endpoint;
-    try { endpoint = new URL(value); } catch { throw new ContractError('invalid_mcp_endpoint', 'Enter a complete HTTP or HTTPS MCP endpoint.'); }
+    try {
+      endpoint = new URL(value);
+    } catch {
+      throw new ContractError('invalid_mcp_endpoint', 'Enter a complete HTTP or HTTPS MCP endpoint.');
+    }
     if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) {
       throw new ContractError('invalid_mcp_endpoint', 'MCP endpoint must use HTTP(S) and cannot embed credentials.');
     }
@@ -445,8 +450,12 @@ function quoteArgument(value) {
   return /\s|["']/u.test(text) ? `"${text.replaceAll('"', '\\"')}"` : text;
 }
 
-function canManage(workspace) { return workspace.projection.active().role === 'primary'; }
-function field(key, label, description, secret = false) { return formField(key, label, description, { secret }); }
+function canManage(workspace) {
+  return workspace.projection.active().role === 'primary';
+}
+function field(key, label, description, secret = false) {
+  return formField(key, label, description, { secret });
+}
 function menu(kind, title, lines, items, extra = {}) {
   return createMenuOverlay(kind, title, lines, items, extra);
 }

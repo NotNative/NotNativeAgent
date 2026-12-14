@@ -45,7 +45,9 @@ export async function runIntegrationAssist(context, body) {
       throw new ContractError('desktop_assist_busy', 'integration session became busy during assist generation');
     }
     return result;
-  } finally { if (context.assistInFlight === pending) context.assistInFlight = null; }
+  } finally {
+    if (context.assistInFlight === pending) context.assistInFlight = null;
+  }
 }
 
 async function generate(engine, request) {
@@ -53,8 +55,12 @@ async function generate(engine, request) {
     throw new ContractError('desktop_assist_unavailable', 'integration model route is unavailable');
   }
   let route;
-  try { route = engine.router.resolve('primary'); }
-  catch { throw new ContractError('desktop_assist_unavailable', 'integration primary model route is unavailable'); }
+  try {
+    route = engine.router.resolve('primary');
+  }
+  catch {
+    throw new ContractError('desktop_assist_unavailable', 'integration primary model route is unavailable');
+  }
   if (!route?.profile?.id || !route.model) {
     throw new ContractError('desktop_assist_unavailable', 'integration primary model route is incomplete');
   }
@@ -89,7 +95,11 @@ async function generate(engine, request) {
   } catch (error) {
     if (controller.signal.aborted) throw new ContractError('desktop_assist_timeout', 'integration assist timed out');
     throw error;
-  } finally { clearTimeout(timer); controller.abort(); release?.(); }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    release?.();
+  }
 }
 
 function policy() {

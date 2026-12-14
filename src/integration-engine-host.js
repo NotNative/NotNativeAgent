@@ -43,8 +43,10 @@ const CATALOG_LIMIT_BYTES = 1_048_576, LIVE_PREVIEW_LIMIT_CHARS = 262_144;
 /** Owns integration-created engine contexts; HTTP routing supplies the authenticated principal. */
 export class IntegrationEngineHost {
   #contexts = new Map();
-  #creating = new Set(); #deleting = new Set();
-  #childStreams = new Map(); #childActivity = new Map();
+  #creating = new Set();
+  #deleting = new Set();
+  #childStreams = new Map();
+  #childActivity = new Map();
   #quarantined = [];
   #workspaceRevocations = new IntegrationWorkspaceRevocationGuard();
   #uploads = new IntegrationAttachmentUploads();
@@ -57,7 +59,8 @@ export class IntegrationEngineHost {
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new ContractError('desktop_context_capacity_invalid', 'integration engine context capacity must be a positive integer');
     }
-    this.createEngine = options.createEngine; this.primaryWorkspaceBinding = options.primaryWorkspaceBinding ?? null;
+    this.createEngine = options.createEngine;
+    this.primaryWorkspaceBinding = options.primaryWorkspaceBinding ?? null;
     this.limit = limit;
     this.eventBus = options.eventBus ?? createWireEventBus();
     this.childSessions = options.childSessions ?? new IntegrationSessionRegistry(options.childSessionLimit ?? 256,
@@ -81,7 +84,11 @@ export class IntegrationEngineHost {
       throw new ContractError('desktop_catalog_unavailable', 'integration session catalog is unavailable', { cause: error });
     }
     let records;
-    try { records = JSON.parse(source); } catch { throw new ContractError('desktop_catalog_invalid', 'integration session catalog is invalid'); }
+    try {
+      records = JSON.parse(source);
+    } catch {
+      throw new ContractError('desktop_catalog_invalid', 'integration session catalog is invalid');
+    }
     if (!Array.isArray(records) || records.length > this.limit) throw new ContractError('desktop_catalog_invalid', 'integration session catalog is invalid');
     try {
       const { restorable, quarantined } = await partitionIntegrationCatalog(records, this.primaryWorkspaceBinding, validCatalogRecord);
@@ -97,8 +104,14 @@ export class IntegrationEngineHost {
       throw error;
     }
   }
-  async create(sessionId, principal, options = {}) { this.#lifecycle.assertOpen(); return replayConversation(this.#contexts.get(sessionId), options, () => this.assertWorkspaceBound(sessionId, principal), () => this.#createContext(sessionId, principal, options, false)); }
-  #createContext(sessionId, principal, options, restoring) { this.#lifecycle.assertOpen(); return this.#lifecycle.track(this.#createContextWork(sessionId, principal, options, restoring)); }
+  async create(sessionId, principal, options = {}) {
+    this.#lifecycle.assertOpen();
+    return replayConversation(this.#contexts.get(sessionId), options, () => this.assertWorkspaceBound(sessionId, principal), () => this.#createContext(sessionId, principal, options, false));
+  }
+  #createContext(sessionId, principal, options, restoring) {
+    this.#lifecycle.assertOpen();
+    return this.#lifecycle.track(this.#createContextWork(sessionId, principal, options, restoring));
+  }
   async #createContextWork(sessionId, principal, options, restoring) {
     requireExternalId(sessionId, 'session_id');
     requirePrincipal(principal);
@@ -122,7 +135,9 @@ export class IntegrationEngineHost {
       engine = await this.createEngine({ ...options, sessionId, integrationSessionRegistry: this.childSessions,
         workspaceBinding: binding, workspaceBindingResolver: this.primaryWorkspaceBinding,
         attachmentUploadRead: (uploadId, mimeType) => this.#uploads.resolve(sessionId, uploadId, mimeType), output: (record) => this.observeOutput(sessionId, record) });
-      if (!engine || typeof engine.initialize !== 'function') { throw new ContractError('desktop_engine_invalid', 'integration engine factory returned an invalid engine'); }
+      if (!engine || typeof engine.initialize !== 'function') {
+        throw new ContractError('desktop_engine_invalid', 'integration engine factory returned an invalid engine');
+      }
       await initializeBoundEngine(engine, this.primaryWorkspaceBinding, binding, principal, options, restoring);
       if (restoring || options.reviewMode !== undefined) engine.reviewPosture = options.reviewMode === 'unattended' ? 'unattended' : 'auto-review';
       const createdAt = restoring ? options.createdAt : Date.now();
@@ -165,7 +180,9 @@ export class IntegrationEngineHost {
     await assertLiveIntegrationWorkspaceBinding(context, this.primaryWorkspaceBinding, principal,
       () => this.#owned(sessionId, principal));
   }
-  reviewMode(sessionId, principal) { return reviewModeSnapshot(this.#owned(sessionId, principal)); }
+  reviewMode(sessionId, principal) {
+    return reviewModeSnapshot(this.#owned(sessionId, principal));
+  }
   setReviewMode(sessionId, principal, body) {
     const context = this.#owned(sessionId, principal);
     return commitReviewMode(context, body, (change, commit) => this.#commitCatalogChange(change, commit),
@@ -190,7 +207,10 @@ export class IntegrationEngineHost {
         updatedAt = nextUpdatedAt(context);
         contexts.set(sessionId, { ...context, title, updatedAt });
       },
-      () => { context.title = title; context.updatedAt = updatedAt; },
+      () => {
+        context.title = title;
+        context.updatedAt = updatedAt;
+      },
     );
     this.#publish(context, 'session.updated', { sessionID: sessionId, info: describe(context) }, true);
     return describe(context);
@@ -209,23 +229,45 @@ export class IntegrationEngineHost {
         updatedAt = nextUpdatedAt(context);
         contexts.set(sessionId, { ...context, archivedAt: value, updatedAt });
       },
-      () => { context.archivedAt = value; context.updatedAt = updatedAt; },
+      () => {
+        context.archivedAt = value;
+        context.updatedAt = updatedAt;
+      },
     );
     this.#publish(context, 'session.updated', { sessionID: sessionId, info: describe(context) }, true);
     return describe(context);
   }
-  goal(sessionId, principal) { const context = this.#owned(sessionId, principal); return { goal: context.goal, revision: context.goalRevision }; }
-  auditGoal(sessionId, principal, body) { return runIntegrationGoalAudit(this.#owned(sessionId, principal), body); }
-  generateWalkthrough(sessionId, principal, body) { return runIntegrationWalkthrough(this.#owned(sessionId, principal), body); }
-  generateAssist(sessionId, principal, body) { return runIntegrationAssist(this.#owned(sessionId, principal), body); }
+  goal(sessionId, principal) {
+    const context = this.#owned(sessionId, principal);
+    return { goal: context.goal,
+    revision: context.goalRevision };
+  }
+  auditGoal(sessionId, principal, body) {
+    return runIntegrationGoalAudit(this.#owned(sessionId, principal), body);
+  }
+  generateWalkthrough(sessionId, principal, body) {
+    return runIntegrationWalkthrough(this.#owned(sessionId, principal), body);
+  }
+  generateAssist(sessionId, principal, body) {
+    return runIntegrationAssist(this.#owned(sessionId, principal), body);
+  }
   async fork(sessionId, principal, body) {
     this.#lifecycle.assertOpen('desktop_fork_busy', 'integration session host is shutting down');
     return runIntegrationSessionFork(this.#owned(sessionId, principal), { createContext: (childId, options) => this.#createContext(childId, principal, options, false),
       get: (childId) => this.get(childId, principal) }, body);
   }
-  generateNotification(sessionId, principal, body) { return runIntegrationNotification(this.#owned(sessionId, principal), body); }
-  revert(sessionId, principal, body) { return runIntegrationSessionRevert(this.#owned(sessionId, principal), body); } unrevert(sessionId, principal) { return runIntegrationSessionUnrevert(this.#owned(sessionId, principal)); }
-  goalEvidence(sessionId, principal) { return integrationGoalContextEvidence(this.#owned(sessionId, principal)); }
+  generateNotification(sessionId, principal, body) {
+    return runIntegrationNotification(this.#owned(sessionId, principal), body);
+  }
+  revert(sessionId, principal, body) {
+    return runIntegrationSessionRevert(this.#owned(sessionId, principal), body);
+  }
+  unrevert(sessionId, principal) {
+    return runIntegrationSessionUnrevert(this.#owned(sessionId, principal));
+  }
+  goalEvidence(sessionId, principal) {
+    return integrationGoalContextEvidence(this.#owned(sessionId, principal));
+  }
   async setGoal(sessionId, principal, value, expectedId, expectedRevision) {
     const goal = validatedIntegrationGoal(value);
     return this.#writeGoal(sessionId, principal, goal, expectedId, expectedRevision);
@@ -270,10 +312,19 @@ export class IntegrationEngineHost {
     const turn = { requestId: command.request_id, activityId: `${sessionId}:turn:${command.request_id}`,
       messageId: `${sessionId}:live:${command.request_id}`, streamedChars: 0, previewLimited: false,
       opened: false, turnId: null, outcome: null, activeTools: new IntegrationActiveTools() };
-    context.liveTurn = turn; let started;
-    try { started = context.ingress.start(command, scopedPrincipal(context, principal)); }
-    catch (error) { context.liveTurn = previousTurn; throw error; }
-    if (started.duplicate) { context.liveTurn = previousTurn; return started.result; }
+    context.liveTurn = turn;
+    let started;
+    try {
+      started = context.ingress.start(command, scopedPrincipal(context, principal));
+    }
+    catch (error) {
+      context.liveTurn = previousTurn;
+      throw error;
+    }
+    if (started.duplicate) {
+      context.liveTurn = previousTurn;
+      return started.result;
+    }
     void started.operation.then(
       (result) => this.#publishCompletion(context, turn, result?.accepted === false),
       () => this.#publishCompletion(context, turn, true),
@@ -285,7 +336,9 @@ export class IntegrationEngineHost {
       this.#publish(context, 'session.status', { sessionID: sessionId, status: { type: 'busy' } });
       this.#activity(context, `${sessionId}:start:${command.request_id}`, 'turn', 'started', 'Turn started', command.request_id);
       this.#publish(context, 'session.updated', { sessionID: sessionId, info: describe(context) }, true);
-    } catch (error) { reportIntegrationCompletionFailure(context, error, 'start_projection'); }
+    } catch (error) {
+      reportIntegrationCompletionFailure(context, error, 'start_projection');
+    }
     return { accepted: true, request_id: command.request_id };
   }
   async uploadAttachment(sessionId, principal, input) {
@@ -299,7 +352,10 @@ export class IntegrationEngineHost {
   uploadedAttachments(sessionId, principal, requestId, refs) {
     return this.#uploads.assertRefs(sessionId, this.#owned(sessionId, principal).subjectId, requestId, refs);
   }
-  hasPersistedSubmission(sessionId, principal, requestId) { requireExternalId(requestId, 'request_id'); return hasPersistedSubmission(this.#owned(sessionId, principal).engine.transcript, requestId); }
+  hasPersistedSubmission(sessionId, principal, requestId) {
+    requireExternalId(requestId, 'request_id');
+    return hasPersistedSubmission(this.#owned(sessionId, principal).engine.transcript, requestId);
+  }
   /** Observational engine-output boundary; a display subscriber cannot fail a governed turn. */
   observeOutput(sessionId, record) {
     try {
@@ -312,10 +368,12 @@ export class IntegrationEngineHost {
         turn.turnId ??= record.turn_id;
       }
       const observation = integrationContextObservation(record);
-      const toolsChanged = turn.activeTools.observe(record); const phaseChanged = observeIntegrationSessionState(context, record, turn.activeTools.projection());
+      const toolsChanged = turn.activeTools.observe(record);
+      const phaseChanged = observeIntegrationSessionState(context, record, turn.activeTools.projection());
       if (toolsChanged && !phaseChanged) context.updatedAt = nextUpdatedAt(context);
       if (toolsChanged || phaseChanged) this.#publish(context, 'session.updated', { sessionID: sessionId, info: describe(context) }, true);
-      const phaseActivity = observeIntegrationPhaseActivity(turn, record, sessionId, turn.requestId); if (phaseActivity) this.#publish(context, 'desktop.activity', phaseActivity);
+      const phaseActivity = observeIntegrationPhaseActivity(turn, record, sessionId, turn.requestId);
+      if (phaseActivity) this.#publish(context, 'desktop.activity', phaseActivity);
       if (observation) {
         context.contextUsage = observation;
         this.#publish(context, 'session.updated', { sessionID: sessionId, info: describe(context) }, true);
@@ -358,18 +416,25 @@ export class IntegrationEngineHost {
       }
     } catch { /* Display output is observational, never a reason to fail an engine turn. */ }
   }
-  async resolveChildSession(sessionId, principal) { requirePrincipal(principal); return this.childSessions.resolve(sessionId, principal); }
-  list(principal, options = {}) { return listIntegrationSessions(this.#contexts, this.childSessions, principal, options); }
+  async resolveChildSession(sessionId, principal) {
+    requirePrincipal(principal);
+    return this.childSessions.resolve(sessionId, principal);
+  }
+  list(principal, options = {}) {
+    return listIntegrationSessions(this.#contexts, this.childSessions, principal, options);
+  }
   async withWorkspaceRevocation(root, action) {
     return this.#workspaceRevocations.with(root, [...this.#contexts.values(), ...this.#quarantined], this.#creating.size, action);
   }
   listChildren(sessionId, principal) {
-    requireExternalId(sessionId, 'session_id'); requirePrincipal(principal);
+    requireExternalId(sessionId, 'session_id');
+    requirePrincipal(principal);
     this.get(sessionId, principal);
     return (this.childSessions.list?.(principal) ?? []).filter((child) => child.parentID === sessionId).sort(sessionIdOrder);
   }
   get(sessionId, principal) {
-    requireExternalId(sessionId, 'session_id'); requirePrincipal(principal);
+    requireExternalId(sessionId, 'session_id');
+    requirePrincipal(principal);
     if (this.#contexts.has(sessionId)) return describe(this.#owned(sessionId, principal));
     const child = this.childSessions.get?.(sessionId, principal);
     if (child) return child;
@@ -378,15 +443,23 @@ export class IntegrationEngineHost {
   statuses(principal) {
     return integrationSessionStatuses(this.#contexts, this.childSessions, principal);
   }
-  pendingRequests(principal) { requirePrincipal(principal); return ownedPendingRequests(this.#contexts, this.childSessions, principal, samePrincipal); }
-  questions(principal) { return listIntegrationQuestions(this.#contexts, principal); }
-  settleQuestion(token, principal, body, action) { return settleIntegrationQuestion(this.#contexts, token, principal, body, action); }
+  pendingRequests(principal) {
+    requirePrincipal(principal);
+    return ownedPendingRequests(this.#contexts, this.childSessions, principal, samePrincipal);
+  }
+  questions(principal) {
+    return listIntegrationQuestions(this.#contexts, principal);
+  }
+  settleQuestion(token, principal, body, action) {
+    return settleIntegrationQuestion(this.#contexts, token, principal, body, action);
+  }
   messages(sessionId, principal, { all = false } = {}) {
     const context = this.#contexts.has(sessionId) ? this.#owned(sessionId, principal) : null;
     return integrationMessages(sessionId, principal, context, this.childSessions, this.#childStreams, all);
   }
   activity(sessionId, principal) {
-    requireExternalId(sessionId, 'session_id'); requirePrincipal(principal);
+    requireExternalId(sessionId, 'session_id');
+    requirePrincipal(principal);
     if (this.#contexts.has(sessionId)) return [...this.#owned(sessionId, principal).activity];
     if (!this.childSessions.get?.(sessionId, principal)) {
       throw new ContractError('desktop_session_unavailable', 'integration session context is unavailable');
@@ -397,17 +470,29 @@ export class IntegrationEngineHost {
     const context = this.#owned(sessionId, principal);
     return readActivityPageWithBoundary(this.catalogPath, context, options, () => this.#owned(sessionId, principal), this.eventBus);
   }
-  async activityTombstonesPage(principal, options = {}) { return this.tombstones.page(principal, tombstoneCatalogContexts(this.#contexts, this.#quarantined), options); }
-  async close(sessionId, principal) { this.#lifecycle.assertOpen('desktop_revert_busy', 'integration session host is shutting down'); return this.#lifecycle.track(this.#closeContext(sessionId, principal)); }
+  async activityTombstonesPage(principal, options = {}) {
+    return this.tombstones.page(principal, tombstoneCatalogContexts(this.#contexts, this.#quarantined), options);
+  }
+  async close(sessionId, principal) {
+    this.#lifecycle.assertOpen('desktop_revert_busy', 'integration session host is shutting down');
+    return this.#lifecycle.track(this.#closeContext(sessionId, principal));
+  }
   async #closeContext(sessionId, principal) {
     const context = this.#owned(sessionId, principal, true);
     if (context.timelineMutation || context.timelineShutdown) throw new ContractError('desktop_revert_busy', 'integration session timeline is changing');
     if (this.#deleting.has(sessionId)) throw new ContractError('desktop_session_unavailable', 'integration session deletion is already pending');
-    context.closing = true; this.#deleting.add(sessionId);
+    context.closing = true;
+    this.#deleting.add(sessionId);
     try {
       let tombstone;
-      try { tombstone = await this.tombstones.prepare(context, tombstoneCatalogContexts(this.#contexts, this.#quarantined), principal); }
-      catch (error) { context.closing = false; throw error; } // No engine or catalog mutation began.
+      try {
+        tombstone = await this.tombstones.prepare(context, tombstoneCatalogContexts(this.#contexts, this.#quarantined), principal);
+      }
+      catch (error) {
+        context.closing = false;
+        throw error;
+      }
+      // No engine or catalog mutation began.
       // Security: closing a parent revokes its child steering grants before shutdown can fail.
       this.childSessions.unregisterParent?.(sessionId);
       await this.childSnapshotStore.drain();
@@ -420,7 +505,9 @@ export class IntegrationEngineHost {
       await removeActivity(this.catalogPath, sessionId).catch((error) => reportActivityFailure(context, error));
       this.#publish(context, 'session.deleted', { sessionID: sessionId }, true);
       return { closed: true };
-    } finally { this.#deleting.delete(sessionId); }
+    } finally {
+      this.#deleting.delete(sessionId);
+    }
   }
   shutdown() {
     return this.#lifecycle.shutdown(() => shutdownIntegrationHost({ lifecycle: this.#lifecycle,
@@ -428,7 +515,11 @@ export class IntegrationEngineHost {
       catalogWrites: () => this.catalogWrites, uploads: this.#uploads }));
   }
   async #commitCatalogChange(change, commit) {
-    if (!this.catalogPath) { change(new Map(this.#contexts)); commit(); return; }
+    if (!this.catalogPath) {
+      change(new Map(this.#contexts));
+      commit();
+      return;
+    }
     this.catalogWrites = enqueueIntegrationCatalogChange(this.catalogWrites, this.#contexts, change, commit,
       this.catalogPath, this.persistCatalog, CATALOG_LIMIT_BYTES, this.#quarantined);
     await this.catalogWrites;
@@ -445,7 +536,9 @@ export class IntegrationEngineHost {
   #publishCompletion(context, turn, rejected) {
     try {
       this.#uploads.release(context.sessionId, turn.requestId);
-    } catch (error) { reportIntegrationCompletionFailure(context, error, 'completion_upload_release'); }
+    } catch (error) {
+      reportIntegrationCompletionFailure(context, error, 'completion_upload_release');
+    }
     publishIntegrationTurnCompletion(context, turn, rejected, {
       messages: (...args) => this.messages(...args),
       publish: (...args) => this.#publish(context, ...args),
@@ -466,8 +559,11 @@ export class IntegrationEngineHost {
         publish: (eventType, properties, mirror) => publishIntegrationChildEvent(this.eventBus, this.#childActivity,
           parent, child, eventType, properties, mirror),
         messages: () => this.messages(child.id, { subjectId: parent.subjectId, workspaceIds: [...parent.workspaceIds] }) });
-      const activity = parentChildActivity(type, child, parent.sessionId, payload, parent.liveTurn?.requestId); if (activity) this.#publish(parent, 'desktop.activity', activity);
-    } finally { this.childSnapshotStore.observe(type, child, parent, this.childSessions, this.#childActivity.get(child.id) ?? []); }
+      const activity = parentChildActivity(type, child, parent.sessionId, payload, parent.liveTurn?.requestId);
+      if (activity) this.#publish(parent, 'desktop.activity', activity);
+    } finally {
+      this.childSnapshotStore.observe(type, child, parent, this.childSessions, this.#childActivity.get(child.id) ?? []);
+    }
   }
   #publish(context, type, properties, mirror = false) {
     // Why: a broken display subscriber cannot turn governed work into a false failure.
@@ -477,7 +573,10 @@ export class IntegrationEngineHost {
         const record = appendActivity(context.activity, properties);
         if (!record) return;
         properties = record;
-        if (this.catalogPath) { context.activityRevision += 1; scheduleActivityWrite(context, this.catalogPath, this.persistActivity); }
+        if (this.catalogPath) {
+          context.activityRevision += 1;
+          scheduleActivityWrite(context, this.catalogPath, this.persistActivity);
+        }
       }
       publishIntegrationProjection(this.eventBus, { directory: directoryFor(context), project: context.workspaceIds.values().next().value,
         subjectId: context.subjectId, workspaceIds: [...context.workspaceIds], sessionID: context.sessionId, type, properties, mirror });

@@ -52,7 +52,9 @@ export async function rollbackCreatedSession(workspace, sessionId, engine, previ
     workspace.projection.activate(previousActiveId);
   }
   if (persist) {
-    try { await workspace._savePoolRecoverable(); }
+    try {
+      await workspace._savePoolRecoverable();
+    }
     catch { /* The original create failure remains primary. */ }
   }
   // Why: the rollback rewrote visible state — notify like the success path, or the

@@ -57,7 +57,10 @@ export class ForensicTelemetry {
         this.#degrade('telemetry_startup_timeout', settle);
         void worker.terminate().catch(() => undefined);
       }, REQUEST_TIMEOUT_MS);
-      const settle = (value) => { clearTimeout(timer); resolve(value); };
+      const settle = (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      };
       worker.on('message', (message) => this.#message(message, settle));
       worker.on('error', (error) => this.#degrade('telemetry_worker_failed', settle, error?.code ?? error?.name));
       worker.on('exit', (code) => {
@@ -81,8 +84,14 @@ export class ForensicTelemetry {
   record(eventName, status, payload = {}, correlation = {}) {
     if (this.#closed || this.#closing || !this.#worker || this.#health.status === 'degraded') return false;
     const row = rowFrom(this, eventName, status, payload, correlation, ++this.#recordSequence);
-    try { this.#worker.postMessage({ type: 'record', row }); return true; }
-    catch { this.#degrade('telemetry_write_failed'); return false; }
+    try {
+      this.#worker.postMessage({ type: 'record', row });
+      return true;
+    }
+    catch {
+      this.#degrade('telemetry_write_failed');
+      return false;
+    }
   }
 
   eventObserver() {
@@ -148,7 +157,11 @@ export class ForensicTelemetry {
     await this.#ready;
     const sessionId = options.sessionId ?? this.sessionId;
     const maximum = Number.isSafeInteger(options.limit) ? Math.max(1, Math.min(100000, options.limit)) : 100000;
-    const rows = []; let page = null; let first = null; let exportedBytes = 0; let sizeLimited = false;
+    const rows = [];
+    let page = null;
+    let first = null;
+    let exportedBytes = 0;
+    let sizeLimited = false;
     for (let index = 0; index < 1000; index += 1) {
       page = await this.#request('support_page', { options: { sessionId, afterId: page?.next_after_id ?? 0,
         boundaryId: first?.boundary_id, limit: Math.min(100, maximum - rows.length) } }, null);
@@ -157,19 +170,28 @@ export class ForensicTelemetry {
       for (const row of page.rows) {
         const projected = supportTelemetryProjection(row);
         const bytes = Buffer.byteLength(JSON.stringify(projected)) + 1;
-        if (exportedBytes + bytes > SUPPORT_SNAPSHOT_MAX_BYTES) { sizeLimited = true; break; }
-        rows.push(projected); exportedBytes += bytes;
+        if (exportedBytes + bytes > SUPPORT_SNAPSHOT_MAX_BYTES) {
+          sizeLimited = true;
+          break;
+        }
+        rows.push(projected);
+        exportedBytes += bytes;
       }
       if (sizeLimited || !page.has_more || rows.length >= maximum) break;
     }
     const allOpen = await this.openSpans(2000);
-    const open = []; let openSizeLimited = false;
+    const open = [];
+    let openSizeLimited = false;
     for (const row of allOpen) {
       if (row.session_id !== sessionId) continue;
       const projected = supportTelemetryProjection(row);
       const bytes = Buffer.byteLength(JSON.stringify(projected)) + 1;
-      if (exportedBytes + bytes > SUPPORT_SNAPSHOT_MAX_BYTES) { openSizeLimited = true; break; }
-      open.push(projected); exportedBytes += bytes;
+      if (exportedBytes + bytes > SUPPORT_SNAPSHOT_MAX_BYTES) {
+        openSizeLimited = true;
+        break;
+      }
+      open.push(projected);
+      exportedBytes += bytes;
     }
     const complete = Boolean(page && !sizeLimited && !page.has_more && rows.length === first.available_rows);
     return Object.freeze({
@@ -208,15 +230,24 @@ export class ForensicTelemetry {
 
   async #closeOnce() {
     if (this.#closed) return;
-    if (!this.#worker) { this.#closed = true; this.#health = { ...this.#health, status: 'closed' }; return; }
+    if (!this.#worker) {
+      this.#closed = true;
+      this.#health = { ...this.#health,
+      status: 'closed' };
+      return;
+    }
     if (this.#health.status !== 'degraded') {
       this.record('telemetry.session', 'succeeded', { product_version: VERSION }, { spanId: `telemetry:${this.sessionId}` });
       await this.flush();
       await this.#request('close', {}, { closed: false });
     }
     this.#closed = true;
-    try { await this.#worker.terminate(); }
-    catch (error) { this.#degrade('telemetry_termination_failed', undefined, error?.code ?? error?.name); }
+    try {
+      await this.#worker.terminate();
+    }
+    catch (error) {
+      this.#degrade('telemetry_termination_failed', undefined, error?.code ?? error?.name);
+    }
     this.#worker = null;
     if (this.#health.status !== 'degraded') this.#health = { ...this.#health, status: 'closed' };
   }
@@ -231,7 +262,9 @@ export class ForensicTelemetry {
         resolve(fallback);
       }, REQUEST_TIMEOUT_MS);
       this.#requests.set(id, { resolve, timer, fallback });
-      try { this.#worker.postMessage({ type, id, ...payload }); }
+      try {
+        this.#worker.postMessage({ type, id, ...payload });
+      }
       catch {
         clearTimeout(timer);
         this.#requests.delete(id);
@@ -243,15 +276,29 @@ export class ForensicTelemetry {
 
   #message(message, readyResolve) {
     if (message.type === 'ready' && (this.#closed || this.#closing || this.#health.status === 'degraded')) {
-      readyResolve(this.#health); return;
+      readyResolve(this.#health);
+      return;
     }
-    if (message.type === 'ready') { this.#health = { ...this.#health, status: 'ready', dbPath: message.dbPath }; readyResolve(this.#health); return; }
-    if (message.type === 'fatal' || message.type === 'degraded') { this.#degrade(message.code, readyResolve, message.message); return; }
+    if (message.type === 'ready') {
+      this.#health = { ...this.#health,
+      status: 'ready',
+      dbPath: message.dbPath };
+      readyResolve(this.#health);
+      return;
+    }
+    if (message.type === 'fatal' || message.type === 'degraded') {
+      this.#degrade(message.code, readyResolve, message.message);
+      return;
+    }
     if (message.type !== 'response') return;
     const pending = this.#requests.get(message.id);
     if (!pending) return;
-    clearTimeout(pending.timer); this.#requests.delete(message.id);
-    if (message.error) { this.#degrade(message.error); pending.resolve(pending.fallback); }
+    clearTimeout(pending.timer);
+    this.#requests.delete(message.id);
+    if (message.error) {
+      this.#degrade(message.error);
+      pending.resolve(pending.fallback);
+    }
     else pending.resolve(message.value);
   }
 
@@ -283,16 +330,39 @@ function subscriberReason(result) {
 }
 
 export class NullTelemetry {
-  async initialize() { return this.health(); }
-  record() { return false; }
-  eventObserver() { return NULL_EVENT_OBSERVER; }
-  stateObserver() { return NULL_STATE_OBSERVER; }
-  lifecycleObserver() { return NULL_LIFECYCLE_OBSERVER; }
-  async query() { return []; }
-  async openSpans() { return []; }
-  async supportSnapshot() { return { format: 1, rows: [], open_spans: [], disabled: true }; }
-  async health() { return Object.freeze({ status: 'disabled', reason: 'telemetry_disabled' }); }
-  async flush() { return this.health(); }
+  async initialize() {
+    return this.health();
+  }
+  record() {
+    return false;
+  }
+  eventObserver() {
+    return NULL_EVENT_OBSERVER;
+  }
+  stateObserver() {
+    return NULL_STATE_OBSERVER;
+  }
+  lifecycleObserver() {
+    return NULL_LIFECYCLE_OBSERVER;
+  }
+  async query() {
+    return [];
+  }
+  async openSpans() {
+    return [];
+  }
+  async supportSnapshot() {
+    return { format: 1,
+    rows: [],
+    open_spans: [],
+    disabled: true };
+  }
+  async health() {
+    return Object.freeze({ status: 'disabled', reason: 'telemetry_disabled' });
+  }
+  async flush() {
+    return this.health();
+  }
   async close() {}
 }
 
@@ -380,8 +450,12 @@ export class SharedTelemetryHandle {
   // Why passthroughs, not full delegation: a borrower must never close or query
   // the resident as itself, but initialization is idempotent and health is
   // read-only, so both are safe to borrow.
-  async initialize() { return this.#resident.initialize(); }
-  async health() { return this.#resident.health(); }
+  async initialize() {
+    return this.#resident.initialize();
+  }
+  async health() {
+    return this.#resident.health();
+  }
 }
 
 function rowFrom(owner, eventName, status, payload, correlation, sequence) {

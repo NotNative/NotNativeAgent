@@ -29,8 +29,12 @@ export async function clipboardPasteAction(workspace) {
   }
   let text = '';
   let textReadError = null;
-  try { text = await read(); }
-  catch (error) { textReadError = error; }
+  try {
+    text = await read();
+  }
+  catch (error) {
+    textReadError = error;
+  }
   if (!text) {
     if (textReadError) throw textReadError;
     throw new ContractError('clipboard_empty', 'The clipboard does not contain text or a supported image.');

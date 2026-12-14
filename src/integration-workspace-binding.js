@@ -23,7 +23,9 @@ export async function primaryIntegrationWorkspaceBinding(configuredRoot) {
     if (!pathIdentity(root, configuredRoot) || !info.isDirectory() || info.isSymbolicLink() || info.ino === 0n) throw mismatch();
     const id = `ws_${createHash('sha256').update(configuredRoot).digest('hex').slice(0, 24)}`;
     return Object.freeze({ root, configured_root: configuredRoot, id, device: String(info.dev), inode: String(info.ino) });
-  } catch { throw mismatch(); }
+  } catch {
+    throw mismatch();
+  }
 }
 
 export function assertPrimaryIntegrationWorkspaceBinding(binding, principal, directory, expected, restoring) {
@@ -49,7 +51,11 @@ export function integrationToolWorkspaceIdentityCheck(engine, binding, resolver)
   return async () => {
     assertBoundEngineWorkspace(engine, captured);
     let current;
-    try { current = await resolver(captured.id); } catch { throw mismatch(); }
+    try {
+      current = await resolver(captured.id);
+    } catch {
+      throw mismatch();
+    }
     assertSameIntegrationWorkspaceBinding(captured, current);
     assertBoundEngineWorkspace(engine, captured);
   };

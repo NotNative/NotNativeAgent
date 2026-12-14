@@ -137,9 +137,17 @@ function formatHealthTime(value) {
   return Number.isFinite(parsed) ? new Date(parsed).toLocaleString() : 'unknown';
 }
 
-function formatDuration(ms) { return Number.isFinite(ms) ? (ms < 1000 ? `${Math.round(ms)}ms` : `${Math.round(ms / 100) / 10}s`) : 'unknown'; }
-function shortId(value) { const text = String(value ?? 'unknown'); return text.length > 12 ? `${text.slice(0, 12)}...` : text; }
-function boundedText(value, limit = DEFAULT_TEXT_LIMIT) { const text = String(value ?? '').replace(/\s+/gu, ' ').trim(); return text.length > limit ? `${text.slice(0, limit - 1)}...` : text; }
+function formatDuration(ms) {
+  return Number.isFinite(ms) ? (ms < 1000 ? `${Math.round(ms)}ms` : `${Math.round(ms / 100) / 10}s`) : 'unknown';
+}
+function shortId(value) {
+  const text = String(value ?? 'unknown');
+  return text.length > 12 ? `${text.slice(0, 12)}...` : text;
+}
+function boundedText(value, limit = DEFAULT_TEXT_LIMIT) {
+  const text = String(value ?? '').replace(/\s+/gu, ' ').trim();
+  return text.length > limit ? `${text.slice(0, limit - 1)}...` : text;
+}
 
 
 function detailOverlay(kind, title, lines) {

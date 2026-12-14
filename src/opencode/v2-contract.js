@@ -5,7 +5,9 @@ export function apiError(status, tag, message, fields = {}) {
   return Object.assign(new Error(message), { httpStatus: status, body: { _tag: tag, message, ...fields } });
 }
 
-export function invalid(message) { return apiError(400, 'InvalidRequestError', message); }
+export function invalid(message) {
+  return apiError(400, 'InvalidRequestError', message);
+}
 
 export function objectInput(value, allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid('Expected a JSON object');
@@ -52,14 +54,18 @@ export function validateSelection(input, model) {
 export function paginate(values, query, scope) {
   const limit = query.limit === undefined ? 50 : Number(query.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw invalid('limit must be an integer from 1 to 500');
-  let order = query.order ?? 'desc'; let cursorInput = null;
+  let order = query.order ?? 'desc';
+  let cursorInput = null;
   if (query.cursor !== undefined) {
     try {
       const cursor = JSON.parse(Buffer.from(query.cursor, 'base64url').toString('utf8'));
       if (query.order !== undefined || cursor.scope !== scope || typeof cursor.anchor !== 'string'
         || !['next', 'previous'].includes(cursor.direction)) throw new Error('cursor');
-      order = cursor.order; cursorInput = cursor;
-    } catch { throw apiError(400, 'InvalidCursorError', 'Invalid pagination cursor'); }
+      order = cursor.order;
+      cursorInput = cursor;
+    } catch {
+      throw apiError(400, 'InvalidCursorError', 'Invalid pagination cursor');
+    }
   }
   if (!['asc', 'desc'].includes(order)) throw invalid('order must be asc or desc');
   const sorted = order === 'asc' ? values : [...values].reverse();

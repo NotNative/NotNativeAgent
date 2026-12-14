@@ -140,8 +140,12 @@ async function waitForShutdown(runtime, diagnostics, finish = async () => undefi
     });
     return stopping;
   };
-  process.on('SIGINT', () => { void stopOnce('SIGINT').then(() => process.exit(0)); });
-  process.on('SIGTERM', () => { void stopOnce('SIGTERM').then(() => process.exit(0)); });
+  process.on('SIGINT', () => {
+    void stopOnce('SIGINT').then(() => process.exit(0));
+  });
+  process.on('SIGTERM', () => {
+    void stopOnce('SIGTERM').then(() => process.exit(0));
+  });
   if (holdStdinLease) {
     diagnostics.write('nna opencode: serving until stdin closes\n');
     await new Promise((resolve) => {

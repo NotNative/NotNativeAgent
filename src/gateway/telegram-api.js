@@ -27,7 +27,9 @@ export class TelegramApi {
     this.fetch = options.fetch ?? globalThis.fetch;
   }
 
-  getMe(signal) { return this.#call('getMe', {}, signal); }
+  getMe(signal) {
+    return this.#call('getMe', {}, signal);
+  }
 
   getUpdates(offset, timeout = DEFAULT_LONG_POLL_SECONDS, signal) {
     if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 50) {
@@ -66,7 +68,8 @@ export class TelegramApi {
   async #call(method, body, outerSignal, timeoutMs = 30_000) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = outerSignal ? AbortSignal.any([outerSignal, timeout]) : timeout;
-    let response; let bytes;
+    let response;
+    let bytes;
     try {
       response = await this.fetch(`${this.#baseUrl}/${method}`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
@@ -82,7 +85,9 @@ export class TelegramApi {
       throw new ContractError('telegram_unavailable', `Telegram ${method} request failed`);
     }
     let envelope;
-    try { envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch {
+    try {
+      envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
       if (!response.ok) throw new ContractError('telegram_api_error', `Telegram ${method}: HTTP ${response.status}`);
       throw new ContractError('telegram_response_invalid', 'Telegram returned invalid JSON');
     }
@@ -120,7 +125,8 @@ async function boundedResponseBody(response, signal) {
     throw new ContractError('telegram_response_invalid', 'Telegram returned no readable response body');
   }
   const reader = response.body.getReader();
-  const chunks = []; let length = 0;
+  const chunks = [];
+  let length = 0;
   try {
     while (true) {
       const { done, value } = await readWithSignal(reader, signal);
@@ -133,20 +139,35 @@ async function boundedResponseBody(response, signal) {
       }
       chunks.push(chunk);
     }
-  } finally { reader.releaseLock(); }
-  const result = new Uint8Array(length); let offset = 0;
-  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
   return result;
 }
 
 function readWithSignal(reader, signal) {
   if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
   return new Promise((resolve, reject) => {
-    const aborted = () => { reader.cancel().catch(() => undefined); reject(signal.reason ?? new DOMException('Aborted', 'AbortError')); };
+    const aborted = () => {
+      reader.cancel().catch(() => undefined);
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
     signal.addEventListener('abort', aborted, { once: true });
     reader.read().then(
-      (value) => { signal.removeEventListener('abort', aborted); resolve(value); },
-      (error) => { signal.removeEventListener('abort', aborted); reject(error); },
+      (value) => {
+        signal.removeEventListener('abort', aborted);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', aborted);
+        reject(error);
+      },
     );
   });
 }

@@ -20,7 +20,9 @@ export class ConsoleSessionBroker {
     this.id = options.id ?? randomUUID().replaceAll('-', '').slice(0, 16);
     this.token = options.token ?? randomBytes(32).toString('base64url');
     this.server = options.server ?? createServer((request, response) => this.#handle(request, response)
-      .catch(() => { response.destroy(); }));
+      .catch(() => {
+        response.destroy();
+      }));
     this.recordPath = join(this.root, `${this.id}.json`);
   }
   async start() {
@@ -84,10 +86,18 @@ export class ConsoleSessionBroker {
 }
 
 export class ConsoleSessionDirectory {
-  constructor(root, options = {}) { this.root = root; this.fetch = options.fetch ?? globalThis.fetch; }
+  constructor(root, options = {}) {
+    this.root = root;
+    this.fetch = options.fetch ?? globalThis.fetch;
+  }
   async list() {
     let names;
-    try { names = await readdir(this.root); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    try {
+      names = await readdir(this.root);
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
     const recordPaths = names.filter((name) => name.endsWith('.json')).slice(0, MAX_RECORD_FILES)
       .map((name) => join(this.root, name));
     const records = await mapBatches(recordPaths, RECORD_READ_CONCURRENCY,
@@ -103,7 +113,9 @@ export class ConsoleSessionDirectory {
           ...session, brokerId: item.broker_id, broker: item,
           targetId: createHash('sha256').update(`${item.broker_id}:${session.id}`).digest('hex').slice(0, 16),
         });
-      } catch { if (!processExists(item.pid)) await unlink(item.path).catch(() => undefined); }
+      } catch {
+        if (!processExists(item.pid)) await unlink(item.path).catch(() => undefined);
+      }
     }
     return uniqueAliases(discovered);
   }
@@ -126,9 +138,15 @@ export class ConsoleSessionDirectory {
     });
     return envelope.result;
   }
-  async compact(target) { return this.#control(target, 'compact'); }
-  async handoff(target) { return this.#control(target, 'handoff'); }
-  async clear(target) { return this.#control(target, 'clear'); }
+  async compact(target) {
+    return this.#control(target, 'compact');
+  }
+  async handoff(target) {
+    return this.#control(target, 'handoff');
+  }
+  async clear(target) {
+    return this.#control(target, 'clear');
+  }
   async #control(target, operation) {
     const envelope = await this.#call(target.broker, `/sessions/${encodeURIComponent(target.id)}/${operation}`, {
       method: 'POST', body: '{}',
@@ -140,23 +158,35 @@ export class ConsoleSessionDirectory {
       const value = JSON.parse(await readFile(path, 'utf8'));
       if (!Number.isSafeInteger(value.port) || value.port < 1 || value.port > 65535 || typeof value.token !== 'string') return null;
       return { ...value, path };
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   }
   async #call(record, path, init) {
     const response = await this.fetch(`http://127.0.0.1:${record.port}${path}`, {
       ...init, headers: { authorization: `Bearer ${record.token}`, 'content-type': 'application/json' },
       signal: AbortSignal.timeout(BROKER_TIMEOUT_MS),
     });
-    const chunks = []; let size = 0; let value;
+    const chunks = [];
+    let size = 0;
+    let value;
     try {
       if (response.body) for await (const chunk of response.body) {
         size += chunk.byteLength;
         if (size > MAX_RESPONSE_BYTES) throw new ContractError('broker_response_too_large', 'session broker response is too large');
         chunks.push(Buffer.from(chunk));
       }
-      try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-      catch { throw new ContractError(response.ok ? 'broker_json_invalid' : 'broker_unavailable', 'session broker returned an invalid response'); }
-    } finally { try { await response.body?.cancel(); } catch { /* Invariant: preserve the original response error. */ } }
+      try {
+        value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      }
+      catch {
+        throw new ContractError(response.ok ? 'broker_json_invalid' : 'broker_unavailable', 'session broker returned an invalid response');
+      }
+    } finally {
+      try {
+        await response.body?.cancel();
+      } catch { /* Invariant: preserve the original response error. */ }
+    }
     if (!response.ok) throw new ContractError(value?.code ?? 'broker_unavailable', value?.message ?? 'session broker rejected the request');
     return value;
   }
@@ -164,14 +194,20 @@ export class ConsoleSessionDirectory {
 
 function processExists(pid) {
   if (!Number.isSafeInteger(pid) || pid < 1) return false;
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== 'ESRCH';
+  }
 }
 
 function uniqueAliases(items) {
   const used = new Map();
   return items.map((item) => {
     const base = String(item.alias || 'Conversation').replace(/[^A-Za-z0-9_-]/gu, '').slice(0, 24) || 'Conversation';
-    const count = (used.get(base.toLowerCase()) ?? 0) + 1; used.set(base.toLowerCase(), count);
+    const count = (used.get(base.toLowerCase()) ?? 0) + 1;
+    used.set(base.toLowerCase(), count);
     return { ...item, alias: count === 1 ? base : `${base}${count}` };
   });
 }
@@ -183,9 +219,18 @@ async function mapBatches(items, batchSize, operation) {
   return results;
 }
 async function readJsonBody(request) {
-  const chunks = []; let size = 0;
-  for await (const chunk of request) { size += chunk.length; if (size > MAX_BODY) throw new ContractError('broker_request_too_large', 'session broker request is too large'); chunks.push(chunk); }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new ContractError('broker_json_invalid', 'session broker request is invalid JSON'); }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new ContractError('broker_request_too_large', 'session broker request is too large');
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    throw new ContractError('broker_json_invalid', 'session broker request is invalid JSON');
+  }
 }
 function validateCancelFenceIds(ids) {
   if (!Array.isArray(ids) || ids.length > MAX_CANCEL_FENCE_IDS

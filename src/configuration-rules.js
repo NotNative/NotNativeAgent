@@ -80,8 +80,12 @@ for (const descriptor of Object.values(CONFIGURATION_RULES)) {
   }
 }
 
-function integer(path, fallback, minimum, maximum, options) { return rule(path, 'integer', fallback, minimum, maximum, options); }
-function number(path, fallback, minimum, maximum, options) { return rule(path, 'number', fallback, minimum, maximum, options); }
+function integer(path, fallback, minimum, maximum, options) {
+  return rule(path, 'integer', fallback, minimum, maximum, options);
+}
+function number(path, fallback, minimum, maximum, options) {
+  return rule(path, 'number', fallback, minimum, maximum, options);
+}
 function rule(path, type, fallback, minimum, maximum, options = {}) {
   for (const key of Object.keys(options)) {
     if (!RULE_OPTIONS.has(key)) throw new ContractError('configuration_rule_invalid', `configuration rule ${path} declares unknown option ${key}`);

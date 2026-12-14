@@ -216,8 +216,13 @@ async function ensureServiceConfiguration(options, paths) {
 
 export async function opencodeRuntimeStatus(paths, scope = {}) {
   let record;
-  try { record = parsePidRecord(await readFile(pidPath(paths), 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return { running: false }; throw error; }
+  try {
+    record = parsePidRecord(await readFile(pidPath(paths), 'utf8'));
+  }
+  catch (error) {
+    if (error.code === 'ENOENT') return { running: false };
+    throw error;
+  }
   if (!record) return { running: false, stale: true };
   const identity = scope.processIdentity ?? new ProcessIdentity();
   const meta = recordMeta(record);
@@ -295,7 +300,10 @@ async function spawnDetachedOpencodeServe(config, paths, scope = {}) {
 
 function childStarted(child) {
   return new Promise((resolve, reject) => {
-    const cleanup = () => { child.removeListener('spawn', started); child.removeListener('error', failed); };
+    const cleanup = () => {
+      child.removeListener('spawn', started);
+      child.removeListener('error', failed);
+    };
     const started = () => {
       cleanup();
       if (Number.isSafeInteger(child.pid) && child.pid > 0) resolve();
@@ -392,8 +400,16 @@ function bindingOutcome(config) {
 async function clearRuntimeEnvironment(paths, scope = {}) {
   if ((scope.platform ?? process.platform) !== 'win32') return { environment: { supported: false } };
   let config;
-  try { config = await loadOpenCodeConfig(paths.opencodeConfig); }
-  catch { return { environment: { supported: true, written: [], removed: [], preserved: true, reason: 'ownership_unverified' } }; }
+  try {
+    config = await loadOpenCodeConfig(paths.opencodeConfig);
+  }
+  catch {
+    return { environment: { supported: true,
+    written: [],
+    removed: [],
+    preserved: true,
+    reason: 'ownership_unverified' } };
+  }
   return { environment: await clearUserEnvironment(config, scope, bindUrl, DEFAULT_BASIC_USERNAME) };
 }
 
@@ -405,7 +421,10 @@ async function loginWiringStatus(scope = {}) {
     const startupFolder = await resolveStartupFolder(scope);
     const scriptPath = join(startupFolder, STARTUP_SCRIPT_NAME);
     const read = scope.fileReader ?? (async (target) => {
-      try { await readFile(target); return true; } catch (error) {
+      try {
+        await readFile(target);
+        return true;
+      } catch (error) {
         if (error.code === 'ENOENT') return false;
         throw error;
       }

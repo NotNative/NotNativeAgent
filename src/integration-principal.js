@@ -16,8 +16,12 @@ const ALLOWED_KEYS = new Set([
 
 export function authenticateIntegrationRequest(request, token) {
   let validatedToken;
-  try { validatedToken = requireToken(token); }
-  catch { return false; }
+  try {
+    validatedToken = requireToken(token);
+  }
+  catch {
+    return false;
+  }
   const value = request?.headers?.authorization;
   if (typeof value !== 'string' || !value.startsWith('Bearer ')) return false;
   const presentedToken = value.slice(7).trim();
@@ -36,8 +40,12 @@ export function readIntegrationPrincipal(request, options = {}) {
     throw new ContractError('principal_invalid', 'X-NNA-Principal must contain strict unpadded base64url');
   }
   let value;
-  try { value = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')); }
-  catch { throw new ContractError('principal_invalid', 'X-NNA-Principal must contain base64url-encoded JSON'); }
+  try {
+    value = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+  }
+  catch {
+    throw new ContractError('principal_invalid', 'X-NNA-Principal must contain base64url-encoded JSON');
+  }
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).some((key) => !ALLOWED_KEYS.has(key))) {
     throw new ContractError('principal_invalid', 'NNO principal envelope has an invalid shape');

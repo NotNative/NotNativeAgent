@@ -76,7 +76,10 @@ function dequeue(map, key, paired, toolName) {
   const queue = map.get(key);
   while (queue?.length) {
     const request = queue[0];
-    if (paired.has(request)) { queue.shift(); continue; }
+    if (paired.has(request)) {
+      queue.shift();
+      continue;
+    }
     if (request.toolName !== toolName) return null;
     queue.shift();
     return request;
@@ -89,7 +92,9 @@ function callKey(record) {
   return id === null ? null : JSON.stringify([record.stepId ?? null, id, record.toolName]);
 }
 
-function nonempty(value) { return typeof value === 'string' && value.length > 0 ? value : null; }
+function nonempty(value) {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
 
 export function completionEvidenceHint(evidence) {
   // Why: this bounded ledger gives the final response exact mechanical counts without trying
@@ -97,7 +102,11 @@ export function completionEvidenceHint(evidence) {
   return `Machine-derived completion evidence (authoritative event counts; do not inflate or contradict them):\n${JSON.stringify(evidence)}\nCounts prove recorded activity, not task correctness. Use them when reporting scope. Explain which checks support the conclusion and identify unverified requirements.`;
 }
 
-function turnIdentity(item) { return item?.turnId ?? item?.turn_id ?? null; }
+function turnIdentity(item) {
+  return item?.turnId ?? item?.turn_id ?? null;
+}
 // Compatibility: toolLifecycleStatus also honors the snake_case fallback and the
 // legacy review outcomes of pre-normalization durable records.
-function lifecycle(item) { return toolLifecycleStatus(item); }
+function lifecycle(item) {
+  return toolLifecycleStatus(item);
+}

@@ -231,7 +231,11 @@ async function discoverModels(store, id, configuredTimeoutMs) {
 
 function providerEndpoint(value) {
   let url;
-  try { url = new URL(value); } catch { throw new ContractError('invalid_endpoint', 'provider endpoint must be an HTTP(S) URL'); }
+  try {
+    url = new URL(value);
+  } catch {
+    throw new ContractError('invalid_endpoint', 'provider endpoint must be an HTTP(S) URL');
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new ContractError('invalid_endpoint', 'provider endpoint must be a credential-free HTTP(S) URL');
   }
@@ -240,7 +244,11 @@ function providerEndpoint(value) {
 
 function providerId(encoded) {
   let id;
-  try { id = decodeURIComponent(encoded); } catch { throw new ContractError('provider_id_invalid', 'provider id is invalid'); }
+  try {
+    id = decodeURIComponent(encoded);
+  } catch {
+    throw new ContractError('provider_id_invalid', 'provider id is invalid');
+  }
   if (!PROVIDER_ID.test(id)) throw new ContractError('provider_id_invalid', 'provider id is invalid');
   return id;
 }
@@ -264,8 +272,14 @@ function boundedTimeout(value, fallback, label) {
 function listen(server, port, host) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, host, () => { server.off('error', reject); resolve(); });
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      resolve();
+    });
   });
 }
 
-function failure(code, message) { return { error: { code, message } }; }
+function failure(code, message) {
+  return { error: { code,
+  message } };
+}

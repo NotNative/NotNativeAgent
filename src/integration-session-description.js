@@ -57,8 +57,13 @@ function governanceProjection(engine) {
     return posture ? { reviewPosture: posture } : null;
   }
   let health;
-  try { health = engine.governance.health(); }
-  catch { return { ...(posture ? { reviewPosture: posture } : {}), recordHealth: 'unavailable' }; }
+  try {
+    health = engine.governance.health();
+  }
+  catch {
+    return { ...(posture ? { reviewPosture: posture } : {}),
+    recordHealth: 'unavailable' };
+  }
   const recordHealth = health?.status === 'ready' || health?.status === 'attention' ? health.status : 'unavailable';
   const nonnegative = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
   return {
@@ -70,8 +75,18 @@ function governanceProjection(engine) {
   };
 }
 
-export function nextUpdatedAt(context) { return Math.max(Date.now(), context.updatedAt + 1); }
-export function sessionIdOrder(left, right) { return left.id < right.id ? -1 : left.id > right.id ? 1 : 0; }
-export function titleOf(value) { return typeof value === 'string' && value.trim() && value.length <= 256 ? value.trim() : 'New session'; }
-export function directoryOf(value) { return typeof value === 'string' && value.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(value) ? value : ''; }
-export function directoryFor(context) { return directoryOf(context.engine.config?.workspaceRoot) || context.directory; }
+export function nextUpdatedAt(context) {
+  return Math.max(Date.now(), context.updatedAt + 1);
+}
+export function sessionIdOrder(left, right) {
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+export function titleOf(value) {
+  return typeof value === 'string' && value.trim() && value.length <= 256 ? value.trim() : 'New session';
+}
+export function directoryOf(value) {
+  return typeof value === 'string' && value.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(value) ? value : '';
+}
+export function directoryFor(context) {
+  return directoryOf(context.engine.config?.workspaceRoot) || context.directory;
+}

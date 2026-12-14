@@ -46,7 +46,9 @@ function applyTimeline(engine, projection) {
 }
 
 async function appendTimelineMarker(context, store, type, payload) {
-  try { await store.append(type, payload); }
+  try {
+    await store.append(type, payload);
+  }
   catch (error) {
     // Security: a failed flush can still have written the marker. Keep this
     // live context unavailable until journal recovery establishes its tip.
@@ -69,7 +71,9 @@ export async function runIntegrationSessionRevert(context, body) {
     await appendTimelineMarker(context, store, 'revert_point', payload);
     applyTimeline(context.engine, projection);
     return { reverted_turn_ids: revertedTurns, boundary_message_id: messageId };
-  } finally { endIntegrationTimelineMutation(context); }
+  } finally {
+    endIntegrationTimelineMutation(context);
+  }
 }
 
 export async function runIntegrationSessionUnrevert(context) {
@@ -88,5 +92,7 @@ export async function runIntegrationSessionUnrevert(context) {
     await appendTimelineMarker(context, store, 'revert_cleared', {});
     applyTimeline(context.engine, projection);
     return { restored_turn_ids: point.payload.reverted_turn_ids };
-  } finally { endIntegrationTimelineMutation(context); }
+  } finally {
+    endIntegrationTimelineMutation(context);
+  }
 }

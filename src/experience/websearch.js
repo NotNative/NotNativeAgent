@@ -17,7 +17,8 @@ export async function webSearchStatus(state, test = false, profileId = null) {
     const profile = selectedProfile(config, profileId);
     checked = await testProfile(state, profile).catch((error) => ({
       ok: false, profile_id: profile.id, endpoint: profile.endpoint, error: error.code ?? error.message,
-    }));    checked = { ...checked, profile_id: profile.id };
+    }));
+    checked = { ...checked, profile_id: profile.id };
   }
   return { config, test: checked };
 }
@@ -141,7 +142,10 @@ export async function resetWebSearch(state) {
 export async function deployWebSearch(state) {
   requireWebSearchState(state, { client: true, deployment: true });
   const deployment = await state.deployment.deploy();
-  try { return { ...await configureWebSearch(state, deployment.endpoint, true), deployment }; }
+  try {
+    return { ...await configureWebSearch(state, deployment.endpoint, true),
+    deployment };
+  }
   catch (error) {
     // The deployment may have existed before this command, so destructive rollback is unsafe.
     const failure = new ContractError(error?.code ?? 'web_search_configuration_failed',

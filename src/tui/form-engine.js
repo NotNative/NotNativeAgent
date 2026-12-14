@@ -40,8 +40,14 @@ export function createFormOverlay(form, options = {}, existingEditor) {
 }
 
 export function handleFormEditing(action, editor, options = {}) {
-  if (action.action === 'home') { editor.moveLine('start'); return true; }
-  if (action.action === 'end') { editor.moveLine('end'); return true; }
+  if (action.action === 'home') {
+    editor.moveLine('start');
+    return true;
+  }
+  if (action.action === 'end') {
+    editor.moveLine('end');
+    return true;
+  }
   if (options.singleLine !== false && action.action === 'newline') return false;
   return handleEditorAction(options.singleLine === false ? action : singleLineAction(action), editor);
 }
@@ -115,7 +121,9 @@ export async function handleSetupFormAction(action, workspace, overlay, options)
     return true;
   }
   if (action.action === 'submit') {
-    try { await options.submit(workspace, overlay); }
+    try {
+      await options.submit(workspace, overlay);
+    }
     catch (error) {
       workspace.projection.openOverlay(options.formOverlay({ ...overlay.form, formError: error.message }, overlay.editor));
     }

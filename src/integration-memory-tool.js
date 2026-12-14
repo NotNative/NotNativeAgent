@@ -13,7 +13,9 @@ export function integrationAgentToolCallbackFromEnvironment(environment) {
   const token = environment.NNA_INTEGRATION_AGENT_TOOL_TOKEN;
   if (rawUrl === undefined && token === undefined) return null;
   let url;
-  try { url = new URL(rawUrl); } catch {
+  try {
+    url = new URL(rawUrl);
+  } catch {
     throw new ContractError('desktop_agent_tool_callback_invalid', 'integration memory callback URL is invalid');
   }
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || Number(url.port) < 1 || Number(url.port) > 65535
@@ -26,7 +28,9 @@ export function integrationAgentToolCallbackFromEnvironment(environment) {
 
 /** The launch secret must not remain in the long-lived NNA process environment. */
 export function consumeIntegrationAgentToolCallbackFromEnvironment(environment) {
-  try { return integrationAgentToolCallbackFromEnvironment(environment); }
+  try {
+    return integrationAgentToolCallbackFromEnvironment(environment);
+  }
   finally {
     if (environment === process.env) {
       delete process.env.NNA_INTEGRATION_AGENT_TOOL_URL;
@@ -164,7 +168,8 @@ async function readIntegrationMemoryReply(response) {
   }
   const reader = response.body?.getReader();
   if (!reader) throw new ContractError('desktop_agent_tool_reply_invalid', 'integration memory reply was empty');
-  const chunks = []; let size = 0;
+  const chunks = [];
+  let size = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -173,9 +178,15 @@ async function readIntegrationMemoryReply(response) {
       if (size > MAX_REPLY_BYTES) throw new ContractError('desktop_agent_tool_reply_large', 'integration memory reply exceeded its bound');
       chunks.push(value);
     }
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
   let value;
-  try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new ContractError('desktop_agent_tool_reply_invalid', 'integration memory reply was invalid'); }
+  try {
+    value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+  catch {
+    throw new ContractError('desktop_agent_tool_reply_invalid', 'integration memory reply was invalid');
+  }
   return { status: response.status, value };
 }

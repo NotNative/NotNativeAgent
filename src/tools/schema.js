@@ -106,7 +106,9 @@ function boundedRange(minimum, maximum, noun) {
   return '';
 }
 
-function formattedNumber(value) { return Number(value).toLocaleString('en-US', { useGrouping: true }); }
+function formattedNumber(value) {
+  return Number(value).toLocaleString('en-US', { useGrouping: true });
+}
 
 export function schemaValidator(schema) {
   const prepared = prepareObjectSchema(schema);
@@ -333,7 +335,9 @@ function bounded(value, maximum) {
   return characters.length <= maximum ? value : `${characters.slice(0, maximum - 1).join('')}…`;
 }
 
-function characterLength(value) { return [...value].length; }
+function characterLength(value) {
+  return [...value].length;
+}
 
 function valueType(value) {
   return value === null ? 'null' : Array.isArray(value) ? 'an array' : typeof value;
@@ -346,7 +350,8 @@ function validateInputStructure(input) {
   while (stack.length > 0) {
     const { value, depth } = stack.pop();
     if (!value || typeof value !== 'object' || visited.has(value)) continue;
-    visited.add(value); nodes += 1;
+    visited.add(value);
+    nodes += 1;
     // Invariant: schema admission and invocation values share one visible depth ceiling. Byte,
     // field, and node limits independently bound model-controlled argument complexity.
     if (depth > MAX_STRUCTURE_DEPTH || nodes > MAX_STRUCTURE_NODES) {
@@ -363,7 +368,9 @@ function validateInputStructure(input) {
 function validateSchema(schema) {
   rejectSchemaCycles(schema);
   let encoded;
-  try { encoded = JSON.stringify(schema); } catch {
+  try {
+    encoded = JSON.stringify(schema);
+  } catch {
     throw new ContractError('invalid_external_schema', 'external tool schema is not serializable');
   }
   if (Buffer.byteLength(encoded) > 131_072) {
@@ -426,7 +433,9 @@ function preparePattern(rule) {
   if (typeof rule.pattern !== 'string' || rule.pattern.length > MAX_PATTERN_LENGTH || unsafePattern(rule.pattern)) {
     throw new ContractError('invalid_external_schema', 'external tool schema contains an unsafe pattern');
   }
-  try { PREPARED_PATTERNS.set(rule, new RegExp(rule.pattern, 'u')); } catch {
+  try {
+    PREPARED_PATTERNS.set(rule, new RegExp(rule.pattern, 'u'));
+  } catch {
     throw new ContractError('invalid_external_schema', 'external tool schema contains an invalid pattern');
   }
 }

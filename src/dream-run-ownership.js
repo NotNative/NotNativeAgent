@@ -13,7 +13,11 @@ const RESTART_RECOVERED_RESULT_CODE = 'restart_recovered';
 // describe a different set than the rows recovery refuses to touch.
 function ownerIdentityUsable(raw) {
   let identity;
-  try { identity = JSON.parse(raw); } catch { return false; }
+  try {
+    identity = JSON.parse(raw);
+  } catch {
+    return false;
+  }
   return validIdentity(identity) && Boolean(identity.start_id);
 }
 
@@ -28,7 +32,9 @@ export function migrateDreamRunOwner(db) {
     // Why: guarded — a failed COMMIT or an implicitly aborted transaction makes the
     // ROLLBACK itself throw, which would replace the original migration error and
     // leave store startup undiagnosable.
-    try { db.exec('ROLLBACK'); } catch { /* no active transaction to undo */ }
+    try {
+      db.exec('ROLLBACK');
+    } catch { /* no active transaction to undo */ }
     throw error;
   }
 }

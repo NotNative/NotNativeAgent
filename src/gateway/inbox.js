@@ -16,8 +16,14 @@ export async function acceptGatewayUpdates(gateway, updates, stateBytes, saveSta
   for (const update of received) {
     const updateId = Number(update?.update_id);
     if (!Number.isSafeInteger(updateId) || updateId < batchOffset) continue;
-    if (batch.length >= MAX_DURABLE_UPDATES) { batchWithinCount = false; break; }
-    if (!known.has(updateId)) { batch.push(update); known.add(updateId); }
+    if (batch.length >= MAX_DURABLE_UPDATES) {
+      batchWithinCount = false;
+      break;
+    }
+    if (!known.has(updateId)) {
+      batch.push(update);
+      known.add(updateId);
+    }
     batchOffset = updateId + 1;
   }
   if (batchWithinCount && (batch.length === gateway.inbox.length
@@ -33,7 +39,10 @@ export async function acceptGatewayUpdates(gateway, updates, stateBytes, saveSta
   for (const update of received) {
     const updateId = Number(update?.update_id);
     if (!Number.isSafeInteger(updateId) || updateId < gateway.offset) continue;
-    if (gateway.inbox.length >= MAX_DURABLE_UPDATES) { blocked = true; break; }
+    if (gateway.inbox.length >= MAX_DURABLE_UPDATES) {
+      blocked = true;
+      break;
+    }
     if (!known.has(updateId)) {
       const candidate = [...gateway.inbox, update];
       if (stateBytes({ offset: updateId + 1, inbox: candidate }) > MAX_GATEWAY_STATE_BYTES) {
@@ -41,9 +50,11 @@ export async function acceptGatewayUpdates(gateway, updates, stateBytes, saveSta
         if (gateway.inbox.length === 0 && gateway.replay.replies.length === 0) {
           throw new ContractError('gateway_state_full', 'Telegram update cannot fit in durable gateway state');
         }
-        blocked = true; break;
+        blocked = true;
+        break;
       }
-      gateway.inbox = candidate; known.add(updateId);
+      gateway.inbox = candidate;
+      known.add(updateId);
     }
     gateway.offset = updateId + 1;
   }

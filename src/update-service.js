@@ -57,7 +57,9 @@ export async function readUpdateState(path) {
       if (value[key] != null && (typeof value[key] !== 'string' || value[key].length > 256)) return null;
     }
     return Object.freeze(value);
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export async function installAvailableUpdate(options) {
@@ -86,7 +88,8 @@ export async function installAvailableUpdate(options) {
       error.repair_source = sourceRoot;
       error.message += `; platform rollback was not attempted. Repair with ${join(sourceRoot, process.platform === 'win32' ? 'install.ps1' : 'install.sh')}`;
       if (backupRoot) error.message += `; previous NNA files: ${backupRoot}`;
-      backupRoot = null; stageRoot = null;
+      backupRoot = null;
+      stageRoot = null;
       throw error;
     }
     if (backupRoot) await rm(backupRoot, { recursive: true, force: true });
@@ -135,7 +138,8 @@ async function applyPlatformUpdate(sourceRoot, marker, version, runProcess) {
 }
 
 export function compareVersions(left, right) {
-  const a = parseVersion(left); const b = parseVersion(right);
+  const a = parseVersion(left);
+  const b = parseVersion(right);
   if (a.date !== b.date) return a.date - b.date;
   return a.sequence - b.sequence;
 }
@@ -186,7 +190,9 @@ async function fetchRepositoryVersion(fetchImpl, timeoutMs) {
     if (!versionResponse.ok) throw new ContractError('update_check_failed', `VERSION query returned HTTP ${versionResponse.status}`);
     const parsed = parseVersion((await versionResponse.text()).trim());
     return Object.freeze({ ...parsed, ref: UPDATE_BRANCH, sha });
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function updateAvailability(state, currentVersion, cached) {
@@ -207,7 +213,9 @@ async function writeUpdateState(path, state) {
 }
 
 async function acquireUpdateLock(path) {
-  try { return await open(path, 'wx', 0o600); }
+  try {
+    return await open(path, 'wx', 0o600);
+  }
   catch (error) {
     if (error?.code === 'EEXIST') throw new ContractError('update_in_progress', 'NNA update lock is present; another update may be running or interrupted. Inspect installer processes and logs before repairing or clearing the lock');
     throw error;
@@ -216,8 +224,12 @@ async function acquireUpdateLock(path) {
 
 async function readInstallMarker(path) {
   let marker;
-  try { marker = JSON.parse(await readFile(path, 'utf8')); }
-  catch { throw new ContractError('update_installation_missing', 'NNA installation marker was not found'); }
+  try {
+    marker = JSON.parse(await readFile(path, 'utf8'));
+  }
+  catch {
+    throw new ContractError('update_installation_missing', 'NNA installation marker was not found');
+  }
   if (marker?.product !== PRODUCT_NAME
     || !['install_root', 'data_root', 'node'].every(key => typeof marker[key] === 'string' && isAbsolute(marker[key]))
     || !sameInstallPath(marker.install_root, dirname(path))) {
@@ -227,7 +239,8 @@ async function readInstallMarker(path) {
 }
 
 async function downloadArchive(sha, destination, fetchImpl, timeoutMs) {
-  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(`https://codeload.github.com/${UPDATE_REPOSITORY.owner}/${UPDATE_REPOSITORY.repo}/tar.gz/${sha}`, {
       signal: controller.signal, headers: { 'User-Agent': `NotNativeAgent/${VERSION}` },
@@ -235,15 +248,20 @@ async function downloadArchive(sha, destination, fetchImpl, timeoutMs) {
     if (!response.ok || !response.body) throw new ContractError('update_download_failed', `source download returned HTTP ${response.status}`);
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > MAX_ARCHIVE_BYTES) throw new ContractError('update_archive_too_large', 'update archive exceeds its size limit');
-    const file = await open(destination, 'wx', 0o600); let total = 0;
+    const file = await open(destination, 'wx', 0o600);
+    let total = 0;
     try {
       for await (const chunk of response.body) {
         total += chunk.length;
         if (total > MAX_ARCHIVE_BYTES) throw new ContractError('update_archive_too_large', 'update archive exceeds its size limit');
         await file.write(chunk);
       }
-    } finally { await file.close(); }
-  } finally { clearTimeout(timer); }
+    } finally {
+      await file.close();
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function validateArchive(path, runProcess) {
@@ -292,8 +310,12 @@ async function verifyInstalledVersion(marker, expectedVersion, runProcess) {
   const result = await runChecked(marker.node, ['--disable-warning=ExperimentalWarning', cli, '--version'], runProcess, 'update_verification_failed');
   if (result.stdout.trim() !== expectedVersion) throw new ContractError('update_verification_failed', 'installed NNA version does not match the selected update');
   let descriptor;
-  try { descriptor = JSON.parse(await readFile(join(marker.install_root, 'install.json'), 'utf8')); }
-  catch { throw new ContractError('update_verification_failed', 'Installed NNA descriptor is unavailable after update'); }
+  try {
+    descriptor = JSON.parse(await readFile(join(marker.install_root, 'install.json'), 'utf8'));
+  }
+  catch {
+    throw new ContractError('update_verification_failed', 'Installed NNA descriptor is unavailable after update');
+  }
   if (descriptor.version !== expectedVersion || descriptor.product !== PRODUCT_NAME
     || typeof descriptor.install_root !== 'string' || typeof descriptor.data_root !== 'string'
     || !sameInstallPath(descriptor.install_root, marker.install_root)
@@ -317,22 +339,35 @@ async function runChecked(command, args, runProcess, code, options = {}) {
 function spawnResult(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { windowsHide: true, env: options.env ?? process.env, stdio: options.inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
-    let stdout = ''; let stderr = '';
-    child.stdout?.on('data', (chunk) => { if (stdout.length < 2_000_000) stdout += chunk; });
-    child.stderr?.on('data', (chunk) => { if (stderr.length < 200_000) stderr += chunk; });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => {
+      if (stdout.length < 2_000_000) stdout += chunk;
+    });
+    child.stderr?.on('data', (chunk) => {
+      if (stderr.length < 200_000) stderr += chunk;
+    });
     child.once('error', reject);
     child.once('exit', (code) => resolve({ code: code ?? 1, stdout, stderr }));
   });
 }
 
 function assertChild(path, parent) {
-  const resolvedPath = resolve(path); const resolvedParent = resolve(parent);
+  const resolvedPath = resolve(path);
+  const resolvedParent = resolve(parent);
   if (resolvedPath === resolvedParent || !resolvedPath.startsWith(`${resolvedParent}${sep}`)) {
     throw new ContractError('update_path_unsafe', 'update target is outside the installation root');
   }
 }
 
-async function exists(path) { try { await stat(path); return true; } catch { return false; } }
+async function exists(path) {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function stableUpdateError(error) {
   if (typeof error?.code === 'string' && error.code.startsWith('update_')) return error.code;
   if (error?.name === 'AbortError') return 'update_check_timeout';

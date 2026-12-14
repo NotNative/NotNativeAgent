@@ -94,7 +94,10 @@ export class FairScheduler {
     let released = false;
     return () => {
       if (released) return;
-      released = true; state.running -= 1; state.active.delete(grant); this.#pump(state);
+      released = true;
+      state.running -= 1;
+      state.active.delete(grant);
+      this.#pump(state);
     };
   }
 
@@ -138,7 +141,9 @@ function boundedRequestLimit(value) {
 }
 
 function notifyQueued(observer, position) {
-  try { observer(position); }
+  try {
+    observer(position);
+  }
   catch { /* Queue observation cannot reject admitted work or retain a phantom slot. */ }
 }
 

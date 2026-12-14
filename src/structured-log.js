@@ -60,7 +60,8 @@ export class StructuredLog {
       ...safe, session_id: context.sessionId ?? event.session_id ?? null,
     });
     if (this.#records.length >= this.limit) {
-      this.#records.shift(); this.#dropped += 1;
+      this.#records.shift();
+      this.#dropped += 1;
     }
     this.#records.push(record);
     if (this.path) this.#queueWrite(record);
@@ -83,8 +84,12 @@ export class StructuredLog {
     const size = await stat(this.path).then((item) => item.size, (error) => error.code === 'ENOENT' ? 0 : Promise.reject(error));
     const line = `${JSON.stringify(record)}\n`;
     if (size + Buffer.byteLength(line) > this.maxBytes) {
-      await unlink(`${this.path}.1`).catch((error) => { if (error.code !== 'ENOENT') throw error; });
-      await rename(this.path, `${this.path}.1`).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+      await unlink(`${this.path}.1`).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      await rename(this.path, `${this.path}.1`).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
     }
     await appendFile(this.path, line, { encoding: 'utf8', mode: 0o600 });
   }
@@ -97,18 +102,24 @@ export class StructuredLog {
     this.#pendingWrites += 1;
     this.#writes = this.#writes.then(() => this.#append(record))
       .catch((error) => this.#writeFailure(error, error.code ?? 'log_write_failed'))
-      .finally(() => { this.#pendingWrites -= 1; });
+      .finally(() => {
+        this.#pendingWrites -= 1;
+      });
   }
 
   #writeFailure(error, code) {
     this.#writeFailures += 1;
-    try { this.onWriteError?.({ code, error }); } catch { /* diagnostics cannot break logging */ }
+    try {
+      this.onWriteError?.({ code, error });
+    } catch { /* diagnostics cannot break logging */ }
   }
 }
 
 async function readRecords(path, maximum) {
   let bytes;
-  try { bytes = await readFile(path); } catch (error) {
+  try {
+    bytes = await readFile(path);
+  } catch (error) {
     if (error.code === 'ENOENT') return { records: [], corruptedLines: 0 };
     throw error;
   }

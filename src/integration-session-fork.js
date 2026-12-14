@@ -28,5 +28,7 @@ export async function runIntegrationSessionFork(context, callbacks, body) {
       reviewMode: context.reviewMode };
     await callbacks.createContext(childId, options);
     return callbacks.get(childId);
-  } finally { endIntegrationTimelineMutation(context); }
+  } finally {
+    endIntegrationTimelineMutation(context);
+  }
 }

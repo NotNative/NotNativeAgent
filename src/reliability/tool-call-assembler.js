@@ -75,11 +75,18 @@ export class ToolCallAssembler {
       let args;
       // Why: only executable calls participate in duplicate-stop detection. A malformed sibling
       // must not cause streaming to stop before the provider can finish one valid repair call.
-      try { args = parseArguments(call.arguments); } catch { continue; }
+      try {
+        args = parseArguments(call.arguments);
+      } catch {
+        continue;
+      }
       if (!isRecord(args)) continue;
       const identity = toolCallIdentity({ name: call.name, args });
       if (identity === null) continue;
-      if (seen.has(identity)) { this.#equivalentCache = true; return true; }
+      if (seen.has(identity)) {
+        this.#equivalentCache = true;
+        return true;
+      }
       seen.add(identity);
     }
     this.#equivalentCache = false;
@@ -123,7 +130,9 @@ function argumentFragment(current, value, name) {
   }
   if (typeof value === 'object' && !Array.isArray(value)) {
     let encoded;
-    try { encoded = JSON.stringify(value); } catch {
+    try {
+      encoded = JSON.stringify(value);
+    } catch {
       throw new ContractError('tool_arguments_transport_invalid', 'provider tool arguments are not JSON-compatible');
     }
     if (typeof encoded !== 'string') {
@@ -193,4 +202,6 @@ function appendName(current, fragment) {
   return next;
 }
 
-function parseArguments(value) { return value.trim().length === 0 ? {} : JSON.parse(value); }
+function parseArguments(value) {
+  return value.trim().length === 0 ? {} : JSON.parse(value);
+}

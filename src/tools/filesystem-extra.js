@@ -74,9 +74,11 @@ function fileTransferDefinition(paths, name, purpose, operation, changes, receip
       resolved: { source, destination, readReceiptId: receipt.id },
     };
   }, async (request, signal) => {
-    abort(signal); await assertHash(request.resolved.source.path, request.args.expected_sha256, signal);
     abort(signal);
-    await assertAbsent(request.resolved.destination.path); abort(signal);
+    await assertHash(request.resolved.source.path, request.args.expected_sha256, signal);
+    abort(signal);
+    await assertAbsent(request.resolved.destination.path);
+    abort(signal);
     const before = changes ? await readFile(request.resolved.source.path) : null;
     abort(signal);
     let completed = false;
@@ -142,11 +144,18 @@ async function rollbackTransfer(name, source, destination, originalError) {
 }
 
 async function assertAbsent(path) {
-  try { await stat(path); throw new ContractError('tool_revalidation_drift', 'destination was created after review'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  try {
+    await stat(path);
+    throw new ContractError('tool_revalidation_drift', 'destination was created after review');
+  }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 }
 
-function abort(signal) { if (signal?.aborted) throw new ContractError('tool_cancelled', 'tool was cancelled'); }
+function abort(signal) {
+  if (signal?.aborted) throw new ContractError('tool_cancelled', 'tool was cancelled');
+}
 function invalid(message = 'filesystem operation arguments do not match the schema') {
   return new ContractError('tool_schema_invalid', message);
 }

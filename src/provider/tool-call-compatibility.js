@@ -17,9 +17,13 @@ export function chatCompletionBody(profile, request, responseFormat, reasoningCo
 
 function normalizeSystemMessages(messages) {
   if (!Array.isArray(messages)) throw new ContractError('provider_messages_invalid', 'provider messages must be an array');
-  const system = [], conversation = []; let firstSystem = null;
+  const system = [], conversation = [];
+  let firstSystem = null;
   for (const message of messages) {
-    if (message?.role !== 'system') { conversation.push(message); continue; }
+    if (message?.role !== 'system') {
+      conversation.push(message);
+      continue;
+    }
     if (typeof message.content !== 'string') {
       throw new ContractError('provider_system_message_invalid', 'provider system message content must be text');
     }

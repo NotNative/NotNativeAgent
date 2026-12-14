@@ -18,8 +18,12 @@ export function recoveryToolFingerprint(toolName, args = {}) {
 
 export function stableRecoveryJson(value) {
   const budget = { nodes: 0 };
-  try { return serialize(value, new Set(), budget, 0, false) ?? '{}'; }
-  catch { return '"[invalid_tool_arguments]"'; }
+  try {
+    return serialize(value, new Set(), budget, 0, false) ?? '{}';
+  }
+  catch {
+    return '"[invalid_tool_arguments]"';
+  }
 }
 
 function serialize(value, ancestors, budget, depth, arrayElement) {

@@ -28,13 +28,17 @@ export function localProviderFetch(input, init = {}, options = {}) {
         const response = new Response(responseBody, {
           status, statusText: incoming.statusMessage ?? '', headers: responseHeaders(incoming.headers),
         });
-        settled = true; resolve(response);
+        settled = true;
+        resolve(response);
       } catch {
-        settled = true; incoming.destroy();
+        settled = true;
+        incoming.destroy();
         reject(new ContractError('provider_response_invalid', 'local provider returned an invalid HTTP response'));
       }
     });
-    outgoing.once('error', (error) => { if (!settled) reject(error); });
+    outgoing.once('error', (error) => {
+      if (!settled) reject(error);
+    });
     outgoing.end(body);
   });
 }

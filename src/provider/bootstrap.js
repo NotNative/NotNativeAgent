@@ -31,7 +31,9 @@ export async function runProviderBootstrapCommand(args, paths, options = {}) {
 export async function providerBootstrapStatus(paths) {
   const manifestPath = join(paths.config, 'manifest.json');
   let manifest;
-  try { manifest = await readJson(manifestPath, 'provider manifest'); } catch (error) {
+  try {
+    manifest = await readJson(manifestPath, 'provider manifest');
+  } catch (error) {
     if (error.code === 'ENOENT') return { configured: false };
     throw error;
   }
@@ -91,8 +93,12 @@ async function configureMissingProvider(paths, input, lease, revision) {
   } catch (error) {
     // Invariant: an uncertain or completed publication may already reference this secret.
     if (secret && error.persistence === 'unpublished') {
-      try { await broker.remove(secret.id); }
-      catch (cleanup) { throw new AggregateError([error, cleanup], 'Provider configuration failed; secret cleanup failed'); }
+      try {
+        await broker.remove(secret.id);
+      }
+      catch (cleanup) {
+        throw new AggregateError([error, cleanup], 'Provider configuration failed; secret cleanup failed');
+      }
     }
     throw error;
   }
@@ -115,7 +121,9 @@ function initialProviderManifest(endpoint, model, secret) {
 export async function loadManagedProviderCredentials(paths, environment = process.env,
   { quarantineMalformed = true } = {}) {
   let document;
-  try { document = await readJson(paths.providerCredentials, 'provider credential store'); } catch (error) {
+  try {
+    document = await readJson(paths.providerCredentials, 'provider credential store');
+  } catch (error) {
     if (error.code === 'ENOENT') return 0;
     if (error.code === 'provider_bootstrap_file_invalid') {
       if (quarantineMalformed) {
@@ -180,8 +188,12 @@ async function readJson(path, label) {
     }
     if (size > MAX_RESPONSE_BYTES) throw new ContractError('provider_bootstrap_file_too_large', `${label} exceeds its bound`);
     bytes = buffer.subarray(0, size);
-  } finally { await handle.close(); }
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch {
+  } finally {
+    await handle.close();
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
     throw new ContractError('provider_bootstrap_file_invalid', `${label} is not valid UTF-8 JSON`);
   }
 }
@@ -191,7 +203,8 @@ async function boundedResponseText(response) {
     throw new ContractError('provider_discovery_failed', 'provider model catalog returned no readable body');
   }
   const reader = response.body.getReader();
-  const chunks = []; let length = 0;
+  const chunks = [];
+  let length = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -202,14 +215,22 @@ async function boundedResponseText(response) {
     }
     chunks.push(value);
   }
-  const bytes = new Uint8Array(length); let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
 function normalizeEndpoint(value) {
   let url;
-  try { url = new URL(value); } catch { throw new ContractError('invalid_endpoint', 'provider endpoint must be an HTTP(S) URL'); }
+  try {
+    url = new URL(value);
+  } catch {
+    throw new ContractError('invalid_endpoint', 'provider endpoint must be an HTTP(S) URL');
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new ContractError('invalid_endpoint', 'provider endpoint must be a credential-free HTTP(S) URL');
   }

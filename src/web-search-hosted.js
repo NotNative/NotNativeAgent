@@ -128,7 +128,9 @@ async function initializeTinyfish(client, endpoint, headers, signal) {
   await postJson(client, endpoint, JSON.stringify({
     jsonrpc: '2.0', method: 'notifications/initialized',
   }), { ...headers, accept: 'application/json, text/event-stream', 'mcp-session-id': session }, signal)
-    .then((notice) => { void notice.body?.cancel?.().catch(() => undefined); });
+    .then((notice) => {
+      void notice.body?.cancel?.().catch(() => undefined);
+    });
   return session;
 }
 
@@ -239,10 +241,19 @@ async function boundedText(response) {
       if (length > MAX_RESPONSE_BYTES) throw tooLarge();
       bytes.set(value, length - value.length);
     }
-  } catch (error) { void stream.cancel().catch(() => undefined); throw error; }
-  finally { stream.releaseLock(); }
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)); }
-  catch { throw new ContractError('web_search_response_invalid', 'Hosted search provider response was not valid UTF-8'); }
+  } catch (error) {
+    void stream.cancel().catch(() => undefined);
+    throw error;
+  }
+  finally {
+    stream.releaseLock();
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length));
+  }
+  catch {
+    throw new ContractError('web_search_response_invalid', 'Hosted search provider response was not valid UTF-8');
+  }
 }
 
 function tooLarge() {
@@ -253,5 +264,9 @@ function tooLarge() {
 function parseBoundedJson(text) {
   const trimmed = typeof text === 'string' ? text.trim() : '';
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
-  try { return JSON.parse(trimmed); } catch { return null; }
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
 }

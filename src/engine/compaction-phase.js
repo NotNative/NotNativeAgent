@@ -133,7 +133,8 @@ async function completeCompaction(engine, active, operations, settleTerminal, fa
 }
 
 async function fitCompactedContext(engine, records, active, operations, plan) {
-  let budget = plan.budget; let lastError = null;
+  let budget = plan.budget;
+  let lastError = null;
   let bestCandidateTokens = Number.POSITIVE_INFINITY;
   let bestProjection = null;
   for (let attempt = 0; attempt < MAX_COMPACTION_ATTEMPTS; attempt += 1) {

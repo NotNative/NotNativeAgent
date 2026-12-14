@@ -40,8 +40,12 @@ export class ReviewerLedger {
         await this.#enforceRetention();
       } catch (error) {
         // Why: failed replay must release the journal handle before another recovery attempt.
-        try { await this.#store.close(); }
-        catch (closeError) { error.cause ??= closeError; }
+        try {
+          await this.#store.close();
+        }
+        catch (closeError) {
+          error.cause ??= closeError;
+        }
         throw error;
       }
     });

@@ -8,7 +8,9 @@ export function integrationQuestionBroker(engine) {
     output: (record) => engine.output({ ...record, session_id: engine.sessionId }),
     emit: { settled: (pending, kind) => {
       void engine.output({ type: 'question_settled', session_id: engine.sessionId, question_token: pending.token, kind }).catch((error) => {
-        try { engine.telemetry?.record('desktop.question.output_failed', 'failed', { code: error?.code ?? 'output_failed' }); }
+        try {
+          engine.telemetry?.record('desktop.question.output_failed', 'failed', { code: error?.code ?? 'output_failed' });
+        }
         catch { /* Why: observational diagnostics cannot change a settled answer. */ }
       });
     } },

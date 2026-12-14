@@ -56,7 +56,9 @@ export async function runIntegrationGoalAudit(context, body) {
     }
     return result;
   }
-  finally { if (context.goalAuditInFlight === pending) context.goalAuditInFlight = null; }
+  finally {
+    if (context.goalAuditInFlight === pending) context.goalAuditInFlight = null;
+  }
 }
 
 async function executeAudit(engine, receipt, expectedFingerprint, objective, assistantText) {
@@ -95,10 +97,16 @@ async function executeAudit(engine, receipt, expectedFingerprint, objective, ass
     if (controller.signal.aborted) throw new ContractError('desktop_goal_audit_timeout', 'integration goal audit timed out');
     if (!terminal) throw new ContractError('desktop_goal_audit_output_invalid', 'integration goal audit stream did not terminate');
     return { text, providerID: receipt.provider_profile, modelID: receipt.model };
-  } finally { clearTimeout(timer); controller.abort(); release?.(); }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    release?.();
+  }
 }
 
-function escapeXml(value) { return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); }
+function escapeXml(value) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
 
 function auditPrompt(objective, assistantText) {
   const sample = objective.replace(/\s+/gu, ' ').slice(0, 200);

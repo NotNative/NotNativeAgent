@@ -65,7 +65,9 @@ export async function runContextCommand(argument, workspace) {
   }));
 }
 
-export function contextPercentText(value) { return `${Math.round(Number(value) * 100)}%`; }
+export function contextPercentText(value) {
+  return `${Math.round(Number(value) * 100)}%`;
+}
 
 function openContext(workspace) {
   workspace.projection.openOverlay(contextOverlay(workspace.projection.active(), workspace.activeConfig()));
@@ -99,7 +101,9 @@ function menu(kind, title, lines, items, activeId) {
   return createMenuOverlay(kind, title, lines, items, { activeId, actionLabel: 'Up/Down choose · Enter edit' });
 }
 
-function count(value) { return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '--'; }
+function count(value) {
+  return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '--';
+}
 function thresholdCount(session, ratio, recorded) {
   if (Number.isFinite(recorded)) return count(recorded);
   if (Number.isFinite(session.contextLimitTokens)) return count(session.contextLimitTokens * ratio);

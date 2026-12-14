@@ -192,7 +192,9 @@ export class IntegrationSessionRegistry {
 
   #notify(type, record, payload = null) {
     if (typeof this.observer !== 'function') return;
-    try { this.observer(type, describeChild(record), payload); }
+    try {
+      this.observer(type, describeChild(record), payload);
+    }
     catch { /* integration display observation cannot fail delegated engine work. */ }
   }
 }

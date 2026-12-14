@@ -207,8 +207,12 @@ export const TEXT_TYPE = 'text/plain';
 export const MAX_TEXT_BYTES = 64 * 1024;
 export function decodeText(bytes) {
   let value;
-  try { value = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-  catch { throw new ContractError('attachment_integrity_invalid', 'text attachment must be valid UTF-8'); }
+  try {
+    value = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+  catch {
+    throw new ContractError('attachment_integrity_invalid', 'text attachment must be valid UTF-8');
+  }
   if (value.length === 0 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)) {
     throw new ContractError('attachment_integrity_invalid', 'text attachment contains unsupported control bytes');
   }

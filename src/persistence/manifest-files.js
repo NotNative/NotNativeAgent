@@ -92,7 +92,9 @@ export async function manifestTarget(path, { signal, prepareStorage = true } = {
   const key = process.platform === 'win32' ? canonical.toLowerCase() : canonical;
   const storage = join(parent, `.nna-manifest-${digest(key)}`);
   if (process.platform === 'win32') {
-    try { await runPrivateWindowsProgram(WINDOWS_DIRECTORY, { parent, storage, target: canonical, prepareStorage }, signal); }
+    try {
+      await runPrivateWindowsProgram(WINDOWS_DIRECTORY, { parent, storage, target: canonical, prepareStorage }, signal);
+    }
     catch (error) {
       // Invariant: helper unavailability cannot prove the path is unsafe or admit it.
       const unsafe = ['desktop_private_path_invalid', 'desktop_private_namespace_unsafe', 'desktop_private_acl_unsafe'];
@@ -108,14 +110,17 @@ export async function manifestTarget(path, { signal, prepareStorage = true } = {
       throw manifestFailure('manifest_filesystem_unsupported');
     }
     if (!prepareStorage) return Object.freeze({path:canonical,key,storage});
-    await mkdir(storage, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+    await mkdir(storage, { mode: 0o700 }).catch((error) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
     const secure = await lstat(storage);
     if (!secure.isDirectory() || secure.isSymbolicLink() || secure.uid !== process.getuid() || secure.mode & 0o077) {
       throw manifestFailure('manifest_target_unsafe');
     }
   }
   if (!prepareStorage) return Object.freeze({path:canonical,key,storage});
-  const listing = await opendir(storage); let count = 0;
+  const listing = await opendir(storage);
+  let count = 0;
   for await (const entry of listing) {
     if (++count > 260) throw manifestFailure('manifest_storage_capacity');
     const file = await regularOrMissing(join(storage, entry.name), true);
@@ -135,7 +140,9 @@ async function rejectLinks(path) {
         throw manifestFailure('manifest_target_unsafe');
       }
     }
-    const next = dirname(path); if (next === path) return; path = next;
+    const next = dirname(path);
+    if (next === path) return;
+    path = next;
   }
   throw manifestFailure('manifest_target_invalid');
 }
@@ -147,7 +154,10 @@ export async function regularOrMissing(path, allowPreparedLink = false) {
       throw manifestFailure('manifest_target_unsafe');
     }
     return info;
-  } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 export async function readTargetSnapshot(target, allowPreparedLink = false) {
   const before = await regularOrMissing(target.path, allowPreparedLink);
@@ -157,31 +167,53 @@ export async function readTargetSnapshot(target, allowPreparedLink = false) {
     const info = await handle.stat();
     if (!info.isFile() || (info.nlink !== 1 && !(allowPreparedLink && info.nlink === 2)) || info.size > MANIFEST_LIMIT
       || info.dev !== before.dev || info.ino !== before.ino) throw manifestFailure('manifest_target_unsafe');
-    const bytes = Buffer.alloc(MANIFEST_LIMIT + 1); let size = 0;
+    const bytes = Buffer.alloc(MANIFEST_LIMIT + 1);
+    let size = 0;
     while (size < bytes.length) {
-      const read = await handle.read(bytes, size, bytes.length - size, null); if (!read.bytesRead) break; size += read.bytesRead;
+      const read = await handle.read(bytes, size, bytes.length - size, null);
+      if (!read.bytesRead) break;
+      size += read.bytesRead;
     }
     if (size > MANIFEST_LIMIT) throw manifestFailure('manifest_size_invalid');
-    const rawBytes = bytes.subarray(0, size); let rawManifest = null;
-    try { rawManifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBytes)); } catch { /* Invariant: malformed bytes remain available for explicit repair. */ }
+    const rawBytes = bytes.subarray(0, size);
+    let rawManifest = null;
+    try {
+      rawManifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBytes));
+    } catch { /* Invariant: malformed bytes remain available for explicit repair. */ }
     return Object.freeze({ path: target.path, state: 'present', rawManifest, rawBytes, revision: digest(rawBytes) });
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 export async function writePrivateFile(path, bytes) {
   const handle = await open(path, 'wx', 0o600);
-  try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+  try {
+    await handle.writeFile(bytes);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }
 export async function stageManifest(target, bytes) {
   const staged = join(target.storage, `stage-${randomUUID()}.json`);
-  await writePrivateFile(staged, bytes); return staged;
+  await writePrivateFile(staged, bytes);
+  return staged;
 }
 export async function publishManifest(target, staged, absent) {
   let published = false;
   try {
-  if (absent) { await link(staged, target.path); published = true; await unlink(staged); }
+  if (absent) {
+    await link(staged, target.path);
+    published = true;
+    await unlink(staged);
+  }
   else {
     for (let attempt = 0; ; attempt++) {
-      try { await rename(staged, target.path); published = true; break; }
+      try {
+        await rename(staged, target.path);
+        published = true;
+        break;
+      }
       catch (error) {
         if (process.platform !== 'win32' || !['EPERM','EBUSY','EACCES'].includes(error.code) || attempt >= 40) throw error;
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -190,15 +222,26 @@ export async function publishManifest(target, staged, absent) {
   }
   if (process.platform !== 'win32') {
     const directory = await open(dirname(target.path), 'r');
-    try { await directory.sync(); } finally { await directory.close(); }
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
   }
-  } catch (error) { error.manifestPublished = published; throw error; }
+  } catch (error) {
+    error.manifestPublished = published;
+    throw error;
+  }
 }
 export async function removeManifest(target) {
   let published = false;
   try {
     for (let attempt = 0; ; attempt++) {
-      try { await unlink(target.path); published = true; break; }
+      try {
+        await unlink(target.path);
+        published = true;
+        break;
+      }
       catch (error) {
         if (process.platform !== 'win32' || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 40) throw error;
         await new Promise(resolve => setTimeout(resolve, 25));
@@ -206,7 +249,14 @@ export async function removeManifest(target) {
     }
     if (process.platform !== 'win32') {
       const directory = await open(dirname(target.path), 'r');
-      try { await directory.sync(); } finally { await directory.close(); }
+      try {
+        await directory.sync();
+      } finally {
+        await directory.close();
+      }
     }
-  } catch (error) { error.manifestPublished = published; throw error; }
+  } catch (error) {
+    error.manifestPublished = published;
+    throw error;
+  }
 }

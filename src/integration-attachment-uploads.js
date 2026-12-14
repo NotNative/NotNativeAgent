@@ -17,7 +17,9 @@ const invalid = () => new ContractError('desktop_attachment_upload_invalid', 'Na
 export class IntegrationAttachmentUploads {
   #items = new Map();
   #bytes = 0;
-  constructor(now = () => Date.now()) { this.now = now; }
+  constructor(now = () => Date.now()) {
+    this.now = now;
+  }
 
   upload(sessionId, subjectId, input, configuredMaxBytes) {
     this.#prune();
@@ -47,7 +49,8 @@ export class IntegrationAttachmentUploads {
     }
     const item = { sessionId, subjectId, id: input.upload_id, filename: input.filename,
       mimeType: input.mime_type, bytes, sha256, expiresAt: this.now() + TTL_MS, usedBy: null };
-    this.#items.set(key, item); this.#bytes += bytes.length;
+    this.#items.set(key, item);
+    this.#bytes += bytes.length;
     return receipt(item);
   }
 
@@ -94,16 +97,24 @@ export class IntegrationAttachmentUploads {
     for (const [key, item] of this.#items) if (item.sessionId === sessionId) this.#drop(key, item);
   }
 
-  clear() { this.#items.clear(); this.#bytes = 0; }
+  clear() {
+    this.#items.clear();
+    this.#bytes = 0;
+  }
 
   #prune() {
     for (const [key, item] of this.#items) if (!item.usedBy && item.expiresAt <= this.now()) this.#drop(key, item);
   }
 
-  #drop(key, item) { this.#items.delete(key); this.#bytes -= item.bytes.length; }
+  #drop(key, item) {
+    this.#items.delete(key);
+    this.#bytes -= item.bytes.length;
+  }
 }
 
-function exact(value, keys) { return Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)); }
+function exact(value, keys) {
+  return Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
 function validName(value) {
   return typeof value === 'string' && value.length > 0 && value.length <= 255
     && value !== '.' && value !== '..' && !/[\\/:*?"<>|\u0000-\u001f\u007f]/u.test(value)

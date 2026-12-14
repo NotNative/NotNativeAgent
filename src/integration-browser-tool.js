@@ -26,7 +26,11 @@ export function integrationBrowserCallbackFromEnvironment(environment) {
   const token = environment.NNA_INTEGRATION_BROWSER_TOKEN;
   if (rawUrl === undefined && token === undefined) return null;
   let url;
-  try { url = new URL(rawUrl); } catch { throw invalid('integration browser callback URL is invalid'); }
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw invalid('integration browser callback URL is invalid');
+  }
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || Number(url.port) > 65535
     || url.pathname !== CALLBACK_PATH || url.search || url.hash || url.username || url.password
     || typeof token !== 'string' || !TOKEN.test(token)) throw invalid('integration browser callback is invalid');
@@ -37,7 +41,9 @@ export function integrationBrowserCallbackFromEnvironment(environment) {
  * In particular, later optional subprocesses may inherit process.env. Test or
  * embedded callers supplying their own environment retain ownership of it. */
 export function consumeIntegrationBrowserCallbackFromEnvironment(environment) {
-  try { return integrationBrowserCallbackFromEnvironment(environment); }
+  try {
+    return integrationBrowserCallbackFromEnvironment(environment);
+  }
   finally {
     if (environment === process.env) {
       delete process.env.NNA_INTEGRATION_BROWSER_URL;
@@ -78,7 +84,9 @@ export function integrationBrowserDefinition(callback, options = {}) {
       if (action === 'inspect' && typeof result.content === 'string') return keepCoveredElements(result, state, request.args.selector);
       if (action === 'snapshot') {
         let data;
-        try { data = JSON.parse(result.content); } catch { /* validated below */ }
+        try {
+          data = JSON.parse(result.content);
+        } catch { /* validated below */ }
         if (!data || typeof data.url !== 'string' || data.url.length > 2048 || !safeObservedUrl(data.url)
           || !Number.isSafeInteger(data.observationRevision) || data.observationRevision < 0
           || typeof data.observationId !== 'string' || !/^[0-9a-f-]{36}$/u.test(data.observationId))
@@ -179,7 +187,8 @@ async function executeIntegrationBrowser(callback, fetcher, request, signal, obs
   if (Number.isFinite(length) && length > MAX_REPLY_BYTES) throw new ContractError('desktop_browser_reply_large', 'integration browser reply exceeded its bound');
   const reader = response.body?.getReader();
   if (!reader) throw new ContractError('desktop_browser_reply_invalid', 'integration browser reply was empty');
-  const chunks = []; let size = 0;
+  const chunks = [];
+  let size = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -188,10 +197,16 @@ async function executeIntegrationBrowser(callback, fetcher, request, signal, obs
       if (size > MAX_REPLY_BYTES) throw new ContractError('desktop_browser_reply_large', 'integration browser reply exceeded its bound');
       chunks.push(value);
     }
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
   let result;
-  try { result = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new ContractError('desktop_browser_reply_invalid', 'integration browser reply was invalid'); }
+  try {
+    result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+  catch {
+    throw new ContractError('desktop_browser_reply_invalid', 'integration browser reply was invalid');
+  }
   if (!result || typeof result !== 'object' || typeof result.ok !== 'boolean')
     throw new ContractError('desktop_browser_reply_invalid', 'integration browser reply was invalid');
   if (!result.ok) throw new ContractError('desktop_browser_failed',
@@ -202,8 +217,12 @@ async function executeIntegrationBrowser(callback, fetcher, request, signal, obs
 async function persistIntegrationCapture(result, expectedUrl, captureRoot, signal) {
   if (typeof captureRoot !== 'string' || !captureRoot) throw new ContractError('desktop_browser_unavailable', 'integration capture storage is unavailable');
   let capture;
-  try { capture = JSON.parse(result.content); }
-  catch { throw new ContractError('desktop_browser_reply_invalid', 'integration capture reply was invalid'); }
+  try {
+    capture = JSON.parse(result.content);
+  }
+  catch {
+    throw new ContractError('desktop_browser_reply_invalid', 'integration capture reply was invalid');
+  }
   if (!capture || capture.url !== expectedUrl || capture.mime !== 'image/jpeg'
     || !Number.isSafeInteger(capture.width) || capture.width < 1 || capture.width > 1600
     || !Number.isSafeInteger(capture.height) || capture.height < 1 || capture.height > 1200
@@ -249,7 +268,11 @@ async function persistIntegrationCapture(result, expectedUrl, captureRoot, signa
  * inspect reports is dropped, so a reading cannot widen its own authority. */
 function keepCoveredElements(result, observation, selector) {
   let data;
-  try { data = JSON.parse(result.content); } catch { return result; }
+  try {
+    data = JSON.parse(result.content);
+  } catch {
+    return result;
+  }
   if (!data || data.ok !== true || data.selector !== selector || !observation.elements.includes(selector)) return result;
   const { ok: _ok, url, tag, label, bounds, inViewport, styles } = data;
   return { ...result, content: JSON.stringify({ ok: true, url, selector, tag, label, bounds, inViewport, styles,
@@ -264,15 +287,25 @@ function keepCoveredElements(result, observation, selector) {
  * that is not a web page. */
 function safePageUrl(value) {
   let url;
-  try { url = new URL(value); } catch { return false; }
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
   return !url.username && !url.password && !url.hash && (url.protocol === 'https:' || url.protocol === 'http:');
 }
 
 /** An observed URL is read back from the surface, so it may also be loopback. */
 function safeObservedUrl(value) {
   let url;
-  try { url = new URL(value); } catch { return false; }
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
   return !url.username && !url.password && (url.protocol === 'https:' || url.protocol === 'http:');
 }
 
-function invalid(message) { return new ContractError('tool_schema_invalid', message); }
+function invalid(message) {
+  return new ContractError('tool_schema_invalid', message);
+}

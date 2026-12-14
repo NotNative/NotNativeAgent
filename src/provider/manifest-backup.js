@@ -16,6 +16,8 @@ export async function backupManifestSnapshot(lease, snapshot) {
     await writePrivateFile(staged, snapshot.rawBytes);
     await rename(staged, backup);
   } finally {
-    await unlink(staged).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await unlink(staged).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
   }
 }

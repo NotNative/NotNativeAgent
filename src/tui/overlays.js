@@ -261,7 +261,8 @@ export function skillsOverlay(skills, options = {}) {
 }
 
 export function dreamOverlay(status, candidates = [], options = {}) {
-  status = status ?? {}; candidates = Array.isArray(candidates) ? candidates : [];
+  status = status ?? {};
+  candidates = Array.isArray(candidates) ? candidates : [];
   const pending = status.pending;
   const lines = [
     'Idle maintenance learns only from governed evidence. Foreground activity always cancels maintenance.',
@@ -352,7 +353,10 @@ export function planClearConfirmationOverlay(work) {
   ], { safeId: 'cancel', parent: 'plan' });
 }
 
-function selectedTaskId(tasks) { const active = tasks.find((task) => task.status === 'in_progress'); return active ? `task:${active.id}` : 'action:add-task'; }
+function selectedTaskId(tasks) {
+  const active = tasks.find((task) => task.status === 'in_progress');
+  return active ? `task:${active.id}` : 'action:add-task';
+}
 
 export function taskOverlay(work, id) {
   const task = work.tasks.find((item) => item.id === id);
@@ -423,9 +427,16 @@ function menuOverlay(kind, title, lines, items, activeId) {
   return createMenuOverlay(kind, title, lines, items, { activeId });
 }
 
-function actionItem(id, label, detail) { return { id: `action:${id}`, label: `+ ${label}`, detail }; }
+function actionItem(id, label, detail) {
+  return { id: `action:${id}`,
+  label: `+ ${label}`,
+  detail };
+}
 
-function providerAction(id, label, detail) { return { ...actionItem(id, label, detail), section: 'Manage profiles' }; }
+function providerAction(id, label, detail) {
+  return { ...actionItem(id, label, detail),
+  section: 'Manage profiles' };
+}
 
 function secretKindDisplayName(kind) {
   return ({ api_key: 'API key', token: 'Access token', text: 'Other secret', username_password: 'Username and password' })[kind]
@@ -435,7 +446,8 @@ function secretKindDisplayName(kind) {
 function flatten(value, prefix = '', depth = 0, seen = new WeakSet()) {
   if (depth > 5) return [`${prefix}: [bounded]`];
   if (value === null || typeof value !== 'object') return [`${prefix || 'value'}: ${String(value)}`];
-  if (seen.has(value)) return [`${prefix || 'value'}: [circular]`]; seen.add(value);
+  if (seen.has(value)) return [`${prefix || 'value'}: [circular]`];
+  seen.add(value);
   const lines = [];
   for (const [key, item] of Object.entries(value).slice(0, 64)) {
     const label = prefix ? `${prefix}.${key}` : key;
@@ -445,7 +457,8 @@ function flatten(value, prefix = '', depth = 0, seen = new WeakSet()) {
   return lines.length > 0 ? lines : ['No data.'];
 }
 function formatBytes(value) {
-  if (!Number.isFinite(value)) return '--'; if (value < 1024) return `${value} B`;
+  if (!Number.isFinite(value)) return '--';
+  if (value < 1024) return `${value} B`;
   if (value < 1_048_576) return `${(value / 1024).toFixed(1)} KiB`;
   return `${(value / 1_048_576).toFixed(1)} MiB`;
 }

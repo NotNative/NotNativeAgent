@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { credentialReference } from './credential-bindings.js';
-import { loadWebSearchConfig } from './web-search-config.js';import { DEFAULT_WEB_FETCH_CONFIG, loadWebFetchConfig } from './web-fetch-config.js';
+import { loadWebSearchConfig } from './web-search-config.js';
+import { DEFAULT_WEB_FETCH_CONFIG, loadWebFetchConfig } from './web-fetch-config.js';
 
 export async function inspectNetworkDestinations(engine) {
   const destinations = [];
@@ -9,14 +10,20 @@ export async function inspectNetworkDestinations(engine) {
   captureInspection(synchronousErrors, 'mcp_configuration_invalid', () => addMcp(destinations, engine?.config?.mcpServers));
   captureInspection(synchronousErrors, 'telemetry_configuration_invalid', () => addTelemetry(destinations, engine?.config?.telemetry));
   let webSearchError = null;
-  try { addWebSearch(destinations, await loadWebSearchConfig(engine?.tools?.webSearchConfigPath)); }
-  catch (error) { webSearchError = safeCode(error?.code); }
+  try {
+    addWebSearch(destinations, await loadWebSearchConfig(engine?.tools?.webSearchConfigPath));
+  }
+  catch (error) {
+    webSearchError = safeCode(error?.code);
+  }
   let webFetchError = null;
   try {
     addTrustedWebFetch(destinations, engine?.tools?.webFetchConfigPath
       ? await loadWebFetchConfig(engine.tools.webFetchConfigPath) : DEFAULT_WEB_FETCH_CONFIG);
   }
-  catch (error) { webFetchError = safeCode(error?.code, 'web_fetch_config_invalid'); }
+  catch (error) {
+    webFetchError = safeCode(error?.code, 'web_fetch_config_invalid');
+  }
   captureInspection(synchronousErrors, 'governed_tools_invalid', () => addGovernedTools(destinations, engine?.tools?.enabled !== false));
   captureInspection(synchronousErrors, 'hook_health_invalid', () => addHooks(destinations, engine?.hooks?.health?.()));
   captureInspection(synchronousErrors, 'extension_status_invalid', () => addExtensions(destinations, engine?.extensions?.list?.() ?? []));
@@ -32,7 +39,9 @@ function addProviders(result, config) {
   const roles = new Map();
   for (const [role, route] of Object.entries(config?.routes ?? {})) {
     if (!route || typeof route.providerId !== 'string') continue;
-    const list = roles.get(route.providerId) ?? []; list.push(role); roles.set(route.providerId, list);
+    const list = roles.get(route.providerId) ?? [];
+    list.push(role);
+    roles.set(route.providerId, list);
   }
   for (const profile of Object.values(config?.connectionRecords ?? {})) {
     if (!profile || typeof profile.id !== 'string' || typeof profile.endpoint !== 'string') continue;
@@ -117,8 +126,12 @@ function addExtensions(result, extensions) {
 }
 
 function captureInspection(errors, code, operation) {
-  try { operation(); }
-  catch { errors.push(code); }
+  try {
+    operation();
+  }
+  catch {
+    errors.push(code);
+  }
 }
 
 function zone(value) {
@@ -127,7 +140,9 @@ function zone(value) {
     if (['localhost', '127.0.0.1', '::1'].includes(host)) return 'loopback';
     if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/u.test(host)) return 'private_network';
     return 'public_network';
-  } catch { return 'unknown'; }
+  } catch {
+    return 'unknown';
+  }
 }
 
 function safeCode(value, fallback = 'web_search_config_invalid') {

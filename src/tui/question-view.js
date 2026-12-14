@@ -56,8 +56,14 @@ export async function handleQuestionAction(action, session, workspace) {
     return true;
   }
   if (state.customMode) {
-    if (action.action === 'back') { state.customMode = false; return true; }
-    if (action.action === 'cancel') { await workspace.declineActiveQuestion(); return true; }
+    if (action.action === 'back') {
+      state.customMode = false;
+      return true;
+    }
+    if (action.action === 'cancel') {
+      await workspace.declineActiveQuestion();
+      return true;
+    }
     if (action.action === 'submit') {
       const answer = state.customEditor.text.trim();
       if (!answer || answer.length > 256) {
@@ -75,7 +81,10 @@ export async function handleQuestionAction(action, session, workspace) {
       } else await advanceQuestion(state, [answer], workspace);
       return true;
     }
-    if (handleEditorAction(action, state.customEditor)) { state.scrollOffset = null; return true; }
+    if (handleEditorAction(action, state.customEditor)) {
+      state.scrollOffset = null;
+      return true;
+    }
     return true;
   }
   const count = question.options.length + Number(question.custom) + Number(question.multiple);
@@ -86,10 +95,14 @@ export async function handleQuestionAction(action, session, workspace) {
   }
   if (action.action === 'insert' && /^[1-9]$/u.test(action.text)) {
     const index = Number(action.text) - 1;
-    if (index < count) { state.selected = index; state.scrollOffset = null; }
+    if (index < count) {
+      state.selected = index;
+      state.scrollOffset = null;
+    }
     else return true;
   } else if (action.action === 'back' || action.action === 'cancel') {
-    await workspace.declineActiveQuestion(); return true;
+    await workspace.declineActiveQuestion();
+    return true;
   } else if (action.action !== 'submit' && action.action !== 'insert') return true;
   if (action.action === 'insert' && !/^[1-9]$/u.test(action.text)) return true;
   if (state.selected < question.options.length) {

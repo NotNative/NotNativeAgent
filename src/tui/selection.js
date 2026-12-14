@@ -7,7 +7,8 @@ const CONTROL_SEQUENCE = /\u001b\[[0-?]*[ -\/]*[@-~]|\u001b\][^\u0007\u001b]*(?:
 const TERMINAL_TOKEN = /\u001b\[[0-?]*[ -\/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|./gu;
 
 export function beginSelection(projection, action) {
-  const screen = point(action); const document = documentPoint(projection, action);
+  const screen = point(action);
+  const document = documentPoint(projection, action);
   projection.terminalSelection = { anchor: screen, focus: screen, documentAnchor: document, documentFocus: document, complete: false };
 }
 
@@ -93,7 +94,9 @@ function invertVisibleRange(value, start, end) {
     const next = column + Math.max(1, displayWidth(token));
     const shouldSelect = next > start && column < end;
     if (shouldSelect !== selected) result += shouldSelect ? INVERSE : RESET;
-    result += token; selected = shouldSelect; column = next;
+    result += token;
+    selected = shouldSelect;
+    column = next;
   }
   return selected ? `${result}${RESET}` : result;
 }

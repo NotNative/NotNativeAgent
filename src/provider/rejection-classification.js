@@ -67,11 +67,17 @@ export function isContextLimitError(value) {
 }
 
 function boundedErrorStrings(value) {
-  const result = []; const pending = [value]; let visited = 0; let bytes = 0;
+  const result = [];
+  const pending = [value];
+  let visited = 0;
+  let bytes = 0;
   while (pending.length > 0 && visited < 128 && bytes < 32_768) {
-    const item = pending.pop(); visited += 1;
+    const item = pending.pop();
+    visited += 1;
     if (typeof item === 'string' || typeof item === 'number') {
-      const text = String(item).slice(0, 4096); bytes += Buffer.byteLength(text, 'utf8'); result.push(text);
+      const text = String(item).slice(0, 4096);
+      bytes += Buffer.byteLength(text, 'utf8');
+      result.push(text);
     } else if (item && typeof item === 'object') {
       pending.push(...Object.values(item).slice(0, 32));
     }

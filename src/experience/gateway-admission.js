@@ -4,13 +4,19 @@
 export async function withGatewayAdmission(session, operation) {
   const prior = session.gatewayAdmissionTail ?? Promise.resolve();
   let release;
-  const gate = new Promise((resolve) => { release = resolve; });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
   session.gatewayAdmissionTail = prior.then(() => gate, () => gate);
   // Why: a poisoned tail (a previous caller's rejection) must not reject this caller
   // before its own operation runs, nor skip the release that unblocks the chain.
   await prior.catch(() => undefined);
-  try { return await operation(); }
-  finally { release(); }
+  try {
+    return await operation();
+  }
+  finally {
+    release();
+  }
 }
 
 const FENCE_RECORD_TYPE = 'gateway_submission_fence';
@@ -25,7 +31,9 @@ export async function gatewayFences(session) {
       session.gatewayFencesLoading ??= session.engine.store.readRecords().then(({ records }) => new Set(
         records.filter((record) => record.type === FENCE_RECORD_TYPE)
           .flatMap((record) => Array.isArray(record.payload?.request_ids) ? record.payload.request_ids : []),
-      )).finally(() => { session.gatewayFencesLoading = null; });
+      )).finally(() => {
+        session.gatewayFencesLoading = null;
+      });
       session.gatewayFences = await session.gatewayFencesLoading;
     }
   }

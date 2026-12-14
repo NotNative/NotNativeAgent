@@ -26,7 +26,9 @@ export class PathPolicy {
       throw new ContractError('workspace_path_invalid', 'working directory path is invalid or exceeds bounds');
     }
     let root;
-    try { root = await realpath(resolve(input)); }
+    try {
+      root = await realpath(resolve(input));
+    }
     catch (error) {
       const message = error?.code === 'ENOENT'
         ? 'working directory does not exist' : 'working directory could not be resolved';
@@ -142,7 +144,9 @@ export class PathPolicy {
 
   async #existingParent(candidate, input) {
     const requestedParent = dirname(candidate);
-    try { return await realpath(requestedParent); }
+    try {
+      return await realpath(requestedParent);
+    }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
       const canonical = await this.#prospectiveTarget(requestedParent);
@@ -165,7 +169,9 @@ export class PathPolicy {
   }
 
   async resolveOptionalMetadata(input) {
-    try { return await this.resolveMetadata(input); }
+    try {
+      return await this.resolveMetadata(input);
+    }
     catch (error) {
       if (!['ENOENT', 'ENOTDIR', 'tool_target_not_found'].includes(error?.code)) throw error;
       const candidate = this.#candidate(input);
@@ -234,7 +240,9 @@ export class PathPolicy {
 }
 
 async function requiredRealpath(candidate, supplied) {
-  try { return await realpath(candidate); }
+  try {
+    return await realpath(candidate);
+  }
   catch (error) {
     if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) throw error;
     // Why: a stable reason code is insufficient recovery guidance when provider output
@@ -254,14 +262,18 @@ async function discoverGitRoot(root) {
   try {
     const { stdout } = await execFileAsync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { windowsHide: true, timeout: 2_000 });
     return await realpath(stdout.trim());
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 async function gitTracks(root, target) {
   try {
     await execFileAsync('git', ['-C', root, 'ls-files', '--error-unmatch', '--', target], { windowsHide: true, timeout: 2_000 });
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 function assertPortablePath(input) {

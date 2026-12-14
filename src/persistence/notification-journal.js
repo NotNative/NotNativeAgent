@@ -13,14 +13,24 @@ export async function readVerifiedTurnOutcomes(path, options = {}) {
     throw new ContractError('notification_journal_scan_invalid', 'notification journal scan parameters are invalid');
   }
   let expected;
-  try { expected = await lstat(path); }
-  catch (error) { if (error?.code === 'ENOENT') return new Map(); throw error; }
+  try {
+    expected = await lstat(path);
+  }
+  catch (error) {
+    if (error?.code === 'ENOENT') return new Map();
+    throw error;
+  }
   if (!expected.isFile() || expected.isSymbolicLink()) {
     throw new ContractError('notification_journal_path_unsafe', 'notification source journal is not a regular file');
   }
   let handle;
-  try { handle = await open(path, 'r'); }
-  catch (error) { if (error?.code === 'ENOENT') return new Map(); throw error; }
+  try {
+    handle = await open(path, 'r');
+  }
+  catch (error) {
+    if (error?.code === 'ENOENT') return new Map();
+    throw error;
+  }
   try {
     const { size, dev, ino } = await handle.stat();
     if (dev !== expected.dev || ino !== expected.ino) {
@@ -50,12 +60,17 @@ export async function readVerifiedTurnOutcomes(path, options = {}) {
       }
       const remainder = chunk.subarray(start);
       checkRecordLength(pendingBytes + remainder.length, maxRecordBytes);
-      if (remainder.length > 0) { parts.push(remainder); pendingBytes += remainder.length; }
+      if (remainder.length > 0) {
+        parts.push(remainder);
+        pendingBytes += remainder.length;
+      }
     }
     if (readBytes !== size) throw new ContractError('notification_journal_changed', 'notification source journal changed during verification');
     if (pendingBytes > 0) acceptLine(Buffer.concat(parts, pendingBytes), state, turnIds);
     return state.outcomes;
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 function checkRecordLength(length, maximum) {
@@ -67,7 +82,9 @@ function checkRecordLength(length, maximum) {
 function acceptLine(line, state, turnIds) {
   if (line.length === 0) return;
   let record;
-  try { record = JSON.parse(line.toString('utf8')); } catch { /* Invalid journal line. */ }
+  try {
+    record = JSON.parse(line.toString('utf8'));
+  } catch { /* Invalid journal line. */ }
   if (!record || journalFormat(record) === null || record.sequence !== state.sequence + 1
     || record.previous !== state.previous || record.hash !== digestWithoutHash(record)) {
     throw new ContractError('notification_journal_invalid', 'notification source journal is invalid');

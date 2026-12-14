@@ -54,7 +54,12 @@ export function runtimeSkillRoots(paths, project) {
 }
 
 async function readOptionalManifest(path) {
-  try { return await readManifest(path); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  try {
+    return await readManifest(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
 async function readManifest(path) {
@@ -87,6 +92,8 @@ async function readBoundedManifest(path) {
     }
     if (size > MAX_MANIFEST_BYTES) throw new ContractError('manifest_too_large', 'configuration file exceeds bound');
     return bytes.subarray(0, size);
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 

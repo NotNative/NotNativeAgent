@@ -483,7 +483,11 @@ function credentialMapManifest(value = {}) {
 
 function endpointTrustZone(endpoint) {
   let url;
-  try { url = new URL(endpoint); } catch { throw new ContractError('invalid_endpoint', 'provider endpoint must be a URL'); }
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new ContractError('invalid_endpoint', 'provider endpoint must be a URL');
+  }
   const host = url.hostname.toLowerCase();
   if (['localhost', '127.0.0.1', '::1'].includes(host)) return 'loopback';
   if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/u.test(host)) return 'private_network';

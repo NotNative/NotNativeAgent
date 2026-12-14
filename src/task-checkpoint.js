@@ -19,10 +19,16 @@ export async function writeTaskCheckpoint(engine, fact) {
   try {
     const handle = await open(temporary, 'wx', 0o600);
     owned = true;
-    try { await handle.writeFile(content, 'utf8'); } finally { await handle.close(); }
+    try {
+      await handle.writeFile(content, 'utf8');
+    } finally {
+      await handle.close();
+    }
     await rename(temporary, path);
   } catch (error) {
-    try { if (owned) await unlink(temporary); } catch (cleanupError) {
+    try {
+      if (owned) await unlink(temporary);
+    } catch (cleanupError) {
       if (cleanupError.code !== 'ENOENT' && Object.isExtensible(error)) {
         error.secondaryFailures = [...(error.secondaryFailures ?? []), cleanupError];
       }
@@ -98,5 +104,7 @@ function safe(value) {
 function serializeCheckpointValue(value) {
   try {
     return JSON.stringify(redactExtensionData(value), (_key, child) => typeof child === 'bigint' ? String(child) : child);
-  } catch { return '[unserializable]'; }
+  } catch {
+    return '[unserializable]';
+  }
 }

@@ -50,7 +50,9 @@ function visit(value, depth, limits, state) {
     }
     if (entries.length > limits.maxKeys) result._nna_omitted_keys = entries.length - limits.maxKeys;
     return result;
-  } finally { state.active.delete(value); }
+  } finally {
+    state.active.delete(value);
+  }
 }
 
 function boundedText(value, maximum) {

@@ -101,7 +101,9 @@ export class PreauthorizationRegistry {
     });
   }
 
-  #purge(now) { this.#grants = this.#grants.filter((grant) => grant.expiresAt >= now); }
+  #purge(now) {
+    this.#grants = this.#grants.filter((grant) => grant.expiresAt >= now);
+  }
 }
 
 function fingerprint(value) {

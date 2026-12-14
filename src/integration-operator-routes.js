@@ -24,8 +24,13 @@ export async function dispatchIntegrationOperatorRequest(request, response, cont
   context = await admittedWorkspaceContext(context);
   const encoded = (capability ?? steer ?? goal ?? goalEvidence ?? goalAudit ?? walkthrough ?? review)[1];
   let sessionId;
-  try { sessionId = decodeURIComponent(encoded); requireExternalId(sessionId, 'session_id'); }
-  catch { throw new ContractError('session_id_invalid', 'session id is invalid'); }
+  try {
+    sessionId = decodeURIComponent(encoded);
+    requireExternalId(sessionId, 'session_id');
+  }
+  catch {
+    throw new ContractError('session_id_invalid', 'session id is invalid');
+  }
   if (review) return dispatchReviewRequest(request, response, context, sessionId);
   if (goal) return dispatchGoalRequest(request, response, context, sessionId);
   if (goalEvidence) {

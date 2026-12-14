@@ -136,7 +136,9 @@ function compareItems(left, right) {
     || left.id.localeCompare(right.id);
 }
 
-function scopeSpecificity(scope) { return scope.startsWith('project:') ? 2 : scope === 'user' ? 1 : 0; }
+function scopeSpecificity(scope) {
+  return scope.startsWith('project:') ? 2 : scope === 'user' ? 1 : 0;
+}
 
 function boundedQuery(text) {
   return redactSecrets(String(text)).slice(0, MAX_MEMORY_QUERY_CHARS);
@@ -169,7 +171,10 @@ async function boundedCall(operation, timeoutMs, parentSignal = null) {
   parentSignal?.addEventListener('abort', abort, { once: true });
   if (parentSignal?.aborted) controller.abort();
   let deadlineExpired = false;
-  const timer = setTimeout(() => { deadlineExpired = true; abort(); }, timeoutMs);
+  const timer = setTimeout(() => {
+    deadlineExpired = true;
+    abort();
+  }, timeoutMs);
   const cancelled = new Promise((_, reject) => {
     const rejectAbort = () => reject(deadlineExpired
       ? new ContractError('memory_timeout', 'memory operation exceeded its deadline', true)

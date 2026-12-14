@@ -54,18 +54,28 @@ export class ReliabilityEngine {
     this.contextEstimateScaleByRoute = new Map();
   }
 
-  async initialize() { await this.modelDialects.initialize(); }
-  async close() { await this.modelDialects.close(); }
+  async initialize() {
+    await this.modelDialects.initialize();
+  }
+  async close() {
+    await this.modelDialects.close();
+  }
 
-  createTurnSupervisor(options = {}) { return new RecoverySupervisor(options); }
-  localRetryLimit(active) { return active.recovery.localLimit; }
+  createTurnSupervisor(options = {}) {
+    return new RecoverySupervisor(options);
+  }
+  localRetryLimit(active) {
+    return active.recovery.localLimit;
+  }
   providerRetry(active, category, attempt, partial, suggestedDelayMs = null) {
     return active.recovery.providerRetry(category, attempt, partial, suggestedDelayMs);
   }
   providerUnusableCompletion(active, detail = {}, options = {}) {
     return active.recovery.providerUnusableCompletion(detail, options);
   }
-  providerOutputObserved(active) { return active.recovery.providerOutputObserved(); }
+  providerOutputObserved(active) {
+    return active.recovery.providerOutputObserved();
+  }
   noProgress(active, category, evidence = null, detail = {}, options = {}) {
     return active.recovery.noProgress(category, evidence, detail, options);
   }
@@ -75,30 +85,52 @@ export class ReliabilityEngine {
   behavioralCheckpoint(active, category, action, count, detail = {}) {
     return active.recovery.behavioralCheckpoint(category, action, count, detail);
   }
-  externalEvidence(active, value) { return active.recovery.externalEvidence(value); }
-  createToolCallAssembler() { return new ToolCallAssembler(); }
-  evaluateCompletion(active, text, work = null) { return evaluateCompletion(active, text, work); }
-  completionAdvisories(text) { return completionAdvisories(text); }
-  partialOutputProgress(text) { return partialOutputProgress(text); }
+  externalEvidence(active, value) {
+    return active.recovery.externalEvidence(value);
+  }
+  createToolCallAssembler() {
+    return new ToolCallAssembler();
+  }
+  evaluateCompletion(active, text, work = null) {
+    return evaluateCompletion(active, text, work);
+  }
+  completionAdvisories(text) {
+    return completionAdvisories(text);
+  }
+  partialOutputProgress(text) {
+    return partialOutputProgress(text);
+  }
   exhaustionDetail(supervisor, transcript, reasonCodes, result) {
     return recoveryExhaustionDetail(supervisor, transcript, reasonCodes, result);
   }
-  exhaustionText(detail, options = {}) { return recoveryExhaustionText(detail, options); }
-  hint(action) { return recoveryHint(action); }
+  exhaustionText(detail, options = {}) {
+    return recoveryExhaustionText(detail, options);
+  }
+  hint(action) {
+    return recoveryHint(action);
+  }
 
-  contextPolicy(...thresholds) { return contextPressurePolicy(...thresholds); }
+  contextPolicy(...thresholds) {
+    return contextPressurePolicy(...thresholds);
+  }
   pressureTier(estimatedTokens, effectiveInputTokens, policy) {
     return pressureTier(estimatedTokens, effectiveInputTokens, policy);
   }
-  projectActiveTurn(records, options) { return projectActiveTurn(records, options); }
+  projectActiveTurn(records, options) {
+    return projectActiveTurn(records, options);
+  }
   planContextBudget(config, routes, runtime, retryScale = 1) {
     const estimateScale = routes.reduce(
       (maximum, route) => Math.max(maximum, this.contextEstimateScale(route)), 1,
     );
     return contextBudget(config, routes, runtime, retryScale, estimateScale);
   }
-  estimateContextTokens(context) { return estimateContextTokens(context); }
-  contextCompressionPolicy(record, options = {}) { return contextCompressionPolicy(record, options); }
+  estimateContextTokens(context) {
+    return estimateContextTokens(context);
+  }
+  contextCompressionPolicy(record, options = {}) {
+    return contextCompressionPolicy(record, options);
+  }
   measureContextCompression(before, after, options = {}) {
     return measureContextCompression(before, after, {
       tokenCounter: this.contextTokenCounter,
@@ -107,13 +139,17 @@ export class ReliabilityEngine {
       ...options,
     });
   }
-  compareCompressionOutcomes(baseline, compressed) { return compareCompressionOutcomes(baseline, compressed); }
+  compareCompressionOutcomes(baseline, compressed) {
+    return compareCompressionOutcomes(baseline, compressed);
+  }
   interruptedToolRepairs(records, interruptedTurnIds = []) {
     return interruptedToolRepairs(records, interruptedTurnIds);
   }
   providerEnvelope(request, context, options = {}) { return measureProviderEnvelope(request, context, { requestTokenCounter: this.contextRequestTokenCounter,
     tokenizerIdentity: this.contextTokenizerIdentity, tokenizerExact: this.contextTokenizerExact, ...options }); }
-  assertProviderEnvelopeFits(envelope, budget) { return assertProviderEnvelopeFits(envelope, budget); }
+  assertProviderEnvelopeFits(envelope, budget) {
+    return assertProviderEnvelopeFits(envelope, budget);
+  }
   providerRequestManifest(request, context, route, active, options = {}) {
     const envelope = this.providerEnvelope(request, context, {
       outputReserveTokens: options.outputReserveTokens ?? active?.contextBudget?.outputReserveTokens,
@@ -126,12 +162,24 @@ export class ReliabilityEngine {
   providerTokenReceipt(manifest, active, detail = {}) {
     return createProviderTokenReceipt(manifest, active, detail);
   }
-  aggregateTokenReceipts(receipts) { return aggregateTokenReceipts(receipts); }
-  combineTokenAccounting(summaries) { return combineTokenAccounting(summaries); }
-  cacheHitRate(value) { return cacheHitRate(value); }
-  normalizedCacheUsage(usage) { return normalizedCacheUsage(usage); }
-  appendReasoningChunk(current, chunk, maxTokens) { return appendReasoningChunk(current, chunk, maxTokens); }
-  captureReasoningContinuation(active, calls) { return captureReasoningContinuation(active, calls); }
+  aggregateTokenReceipts(receipts) {
+    return aggregateTokenReceipts(receipts);
+  }
+  combineTokenAccounting(summaries) {
+    return combineTokenAccounting(summaries);
+  }
+  cacheHitRate(value) {
+    return cacheHitRate(value);
+  }
+  normalizedCacheUsage(usage) {
+    return normalizedCacheUsage(usage);
+  }
+  appendReasoningChunk(current, chunk, maxTokens) {
+    return appendReasoningChunk(current, chunk, maxTokens);
+  }
+  captureReasoningContinuation(active, calls) {
+    return captureReasoningContinuation(active, calls);
+  }
   boundedReasoningContinuations(entries, maxContextBytes) {
     return boundedReasoningContinuations(entries, maxContextBytes);
   }
@@ -157,35 +205,89 @@ export class ReliabilityEngine {
     }
     return observed;
   }
-  cacheUsage(route) { return this.cacheUsageByRoute.get(routeKey(route)) ?? null; }
-  contextEstimateScale(route) { return this.contextEstimateScaleByRoute.get(routeKey(route)) ?? 1; }
-  longHorizonTrigger(records, options = {}) { return longHorizonCompressionTrigger(records, options); }
-  compactTranscript(records, maxBytes, options = {}) { return compactTranscript(records, maxBytes, options); }
-  createHandoffFact(records) { return createHandoffFact(records); }
-  attachTaskCheckpoint(fact, path) { return attachTaskCheckpoint(fact, path); }
-  buildColdEvidence(records, activeRecords, query) { return buildColdEvidence(records, activeRecords, query); }
-  providerContextLimit(active) { return providerContextLimitDecision(active); }
-  reasoningOnly(active) { return reasoningOnlyDecision(active); }
-  toolProgressEvidence(items, steeringApplied = [], options = {}) { return toolProgressEvidence(items, steeringApplied, options); }
-  toolFailureFingerprint(items) { return toolFailureFingerprint(items); }
-  toolRequestFingerprint(toolName, args) { return toolRequestFingerprint(toolName, args); }
-  toolRequestFingerprints(items) { return toolRequestFingerprints(items); }
-  trustedToolHandoff(items) { return trustedToolHandoff(items); }
-  hostEnvironment(platform) { return hostEnvironment(platform); }
-  hostEnvironmentInstruction(platform) { return hostEnvironmentInstruction(platform); }
-  shellToolGuidance(platform) { return shellToolGuidance(platform); }
-  unavailableShellMessage(shell, platform) { return unavailableShellMessage(shell, platform); }
-  normalizeShellExecutionError(error, shell, platform) { return normalizeShellExecutionError(error, shell, platform); }
-  shellReliabilitySignals(script) { return shellReliabilitySignals(script); }
-  createProcessIdentity(options = {}) { return new ProcessIdentity(options); }
-  inlineInterpreterGuidance() { return inlineInterpreterGuidance(); }
-  inlineInterpreterInvocation(executable, args) { return inlineInterpreterInvocation(executable, args); }
+  cacheUsage(route) {
+    return this.cacheUsageByRoute.get(routeKey(route)) ?? null;
+  }
+  contextEstimateScale(route) {
+    return this.contextEstimateScaleByRoute.get(routeKey(route)) ?? 1;
+  }
+  longHorizonTrigger(records, options = {}) {
+    return longHorizonCompressionTrigger(records, options);
+  }
+  compactTranscript(records, maxBytes, options = {}) {
+    return compactTranscript(records, maxBytes, options);
+  }
+  createHandoffFact(records) {
+    return createHandoffFact(records);
+  }
+  attachTaskCheckpoint(fact, path) {
+    return attachTaskCheckpoint(fact, path);
+  }
+  buildColdEvidence(records, activeRecords, query) {
+    return buildColdEvidence(records, activeRecords, query);
+  }
+  providerContextLimit(active) {
+    return providerContextLimitDecision(active);
+  }
+  reasoningOnly(active) {
+    return reasoningOnlyDecision(active);
+  }
+  toolProgressEvidence(items, steeringApplied = [], options = {}) {
+    return toolProgressEvidence(items, steeringApplied, options);
+  }
+  toolFailureFingerprint(items) {
+    return toolFailureFingerprint(items);
+  }
+  toolRequestFingerprint(toolName, args) {
+    return toolRequestFingerprint(toolName, args);
+  }
+  toolRequestFingerprints(items) {
+    return toolRequestFingerprints(items);
+  }
+  trustedToolHandoff(items) {
+    return trustedToolHandoff(items);
+  }
+  hostEnvironment(platform) {
+    return hostEnvironment(platform);
+  }
+  hostEnvironmentInstruction(platform) {
+    return hostEnvironmentInstruction(platform);
+  }
+  shellToolGuidance(platform) {
+    return shellToolGuidance(platform);
+  }
+  unavailableShellMessage(shell, platform) {
+    return unavailableShellMessage(shell, platform);
+  }
+  normalizeShellExecutionError(error, shell, platform) {
+    return normalizeShellExecutionError(error, shell, platform);
+  }
+  shellReliabilitySignals(script) {
+    return shellReliabilitySignals(script);
+  }
+  createProcessIdentity(options = {}) {
+    return new ProcessIdentity(options);
+  }
+  inlineInterpreterGuidance() {
+    return inlineInterpreterGuidance();
+  }
+  inlineInterpreterInvocation(executable, args) {
+    return inlineInterpreterInvocation(executable, args);
+  }
 
-  refineContinuation(...args) { return this.continuationCompactor.refine(...args); }
-  createHandoff(...args) { return this.continuationCompactor.handoff(...args); }
+  refineContinuation(...args) {
+    return this.continuationCompactor.refine(...args);
+  }
+  createHandoff(...args) {
+    return this.continuationCompactor.handoff(...args);
+  }
 
-  instructions(route) { return this.modelDialects.instructions(route); }
-  observe(route, outcome) { return this.modelDialects.observe(route, outcome); }
+  instructions(route) {
+    return this.modelDialects.instructions(route);
+  }
+  observe(route, outcome) {
+    return this.modelDialects.observe(route, outcome);
+  }
   observeToolContracts(route, items = [], priorConstraints = [], versionFor = () => null) {
     const schemaFailures = new Set(['tool_schema_invalid', 'tool_arguments_malformed', 'tool_arguments_truncated']);
     for (const item of items) {
@@ -207,7 +309,9 @@ export class ReliabilityEngine {
       }
     }
   }
-  modelSnapshot(route) { return this.modelDialects.snapshot(route); }
+  modelSnapshot(route) {
+    return this.modelDialects.snapshot(route);
+  }
 
   health() {
     return Object.freeze({

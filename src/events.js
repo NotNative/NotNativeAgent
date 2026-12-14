@@ -109,9 +109,13 @@ export class EventHub {
     try {
       await Promise.race([
         Promise.allSettled(operations),
-        new Promise((resolve) => { timer = setTimeout(resolve, bound); }),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, bound);
+        }),
       ]);
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+    }
     return this.health();
   }
 
@@ -218,16 +222,20 @@ export class EventHub {
 
 function immutableSnapshot(event) {
   let value;
-  try { value = structuredClone(event); } catch {
+  try {
+    value = structuredClone(event);
+  } catch {
     throw new ContractError('invalid_event_payload', 'event payload must be structured-cloneable');
   }
   const pending = [value];
   let nodes = 0;
   while (pending.length > 0) {
-    const item = pending.pop(); nodes += 1;
+    const item = pending.pop();
+    nodes += 1;
     if (nodes > 20_000) throw new ContractError('invalid_event_payload', 'event payload exceeds its structure bound');
     if (!item || typeof item !== 'object' || Object.isFrozen(item)) continue;
-    pending.push(...Object.values(item)); Object.freeze(item);
+    pending.push(...Object.values(item));
+    Object.freeze(item);
   }
   return value;
 }
@@ -278,7 +286,8 @@ async function invokeBounded(item, event, parentSignal, observer, accounting = {
   const spanId = newId('subscriber');
   const started = process.hrtime.bigint();
   observe(observer, 'subscriberStarted', event, item.record, spanId);
-  let timer; let removeParent = () => undefined;
+  let timer;
+  let removeParent = () => undefined;
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
@@ -289,11 +298,20 @@ async function invokeBounded(item, event, parentSignal, observer, accounting = {
     .then(() => item.handler(event, controller.signal))
     // Why: the settle callback fires exactly once, when the handler promise itself
     // settles — including after a timeout or cancellation already returned.
-    .then((value) => { onHandlerSettled?.(); return { value }; },
-      (error) => { onHandlerSettled?.(); return { error }; });
+    .then((value) => {
+      onHandlerSettled?.();
+      return { value };
+    },
+      (error) => {
+        onHandlerSettled?.();
+        return { error };
+      });
   const cancellation = new Promise((resolve) => {
     if (item.record.cancellation !== 'propagate' || !parentSignal) return;
-    const abort = () => { controller.abort(parentSignal.reason); resolve({ cancelled: true }); };
+    const abort = () => {
+      controller.abort(parentSignal.reason);
+      resolve({ cancelled: true });
+    };
     if (parentSignal.aborted) abort();
     else {
       parentSignal.addEventListener('abort', abort, { once: true });
@@ -325,12 +343,15 @@ async function invokeBounded(item, event, parentSignal, observer, accounting = {
       status: timedOut ? 'timeout' : cancelled ? 'cancelled' : 'failed',
     };
   } finally {
-    clearTimeout(timer); removeParent();
+    clearTimeout(timer);
+    removeParent();
   }
 }
 
 function observe(observer, method, ...args) {
-  try { observer?.[method]?.(...args); } catch { /* diagnostics never affect runtime behavior */ }
+  try {
+    observer?.[method]?.(...args);
+  } catch { /* diagnostics never affect runtime behavior */ }
 }
 
 function boundedInteger(value, fallback, minimum, maximum) {
@@ -354,8 +375,12 @@ function boundedText(value) {
 
 function assertOutputBound(value, maximum) {
   let encoded;
-  try { encoded = value === undefined ? '' : JSON.stringify(value); }
-  catch { throw new ContractError('subscriber_output_invalid', 'subscriber output must be bounded JSON'); }
+  try {
+    encoded = value === undefined ? '' : JSON.stringify(value);
+  }
+  catch {
+    throw new ContractError('subscriber_output_invalid', 'subscriber output must be bounded JSON');
+  }
   if (Buffer.byteLength(encoded) > maximum) {
     throw new ContractError('subscriber_output_too_large', 'subscriber output exceeded its declared bound');
   }

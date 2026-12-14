@@ -60,4 +60,6 @@ function browserPathVariables(source) {
   return names;
 }
 
-function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'); }
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}

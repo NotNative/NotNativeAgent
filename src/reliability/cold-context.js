@@ -21,7 +21,10 @@ export function buildColdEvidence(fullRecords, providerRecords, currentContent) 
     if (!isEvidence(record)) continue;
     const key = recordFingerprint(record);
     const count = hot.get(key) ?? 0;
-    if (count > 0) { hot.set(key, count - 1); continue; }
+    if (count > 0) {
+      hot.set(key, count - 1);
+      continue;
+    }
     cold.push({ index, record });
   }
   if (cold.length === 0) return null;
@@ -75,8 +78,12 @@ function hasContinuityCue(value) {
 function relevance(text, terms) {
   let score = 0;
   for (const term of terms) {
-    let offset = 0; let count = 0;
-    while (count < 4 && (offset = text.indexOf(term, offset)) >= 0) { count += 1; offset += term.length; }
+    let offset = 0;
+    let count = 0;
+    while (count < 4 && (offset = text.indexOf(term, offset)) >= 0) {
+      count += 1;
+      offset += term.length;
+    }
     score += count * (term.length >= 8 ? 8 : term.length >= 5 ? 5 : 3);
   }
   return score;
@@ -108,6 +115,16 @@ function recordFingerprint(record) {
   return createHash('sha256').update(safeJson(record)).digest('hex');
 }
 
-function isEvidence(record) { return record && typeof record === 'object' && EVIDENCE_TYPES.has(record.type); }
-function turnId(record) { return record.turn_id ?? record.turnId ?? null; }
-function safeJson(value) { try { return JSON.stringify(value); } catch { return '[unserializable]'; } }
+function isEvidence(record) {
+  return record && typeof record === 'object' && EVIDENCE_TYPES.has(record.type);
+}
+function turnId(record) {
+  return record.turn_id ?? record.turnId ?? null;
+}
+function safeJson(value) {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return '[unserializable]';
+  }
+}

@@ -232,7 +232,8 @@ function resultDetail(record) {
   if (record.observation_outcome) values.push(observationLabel(record.observation_outcome));
   if (record.diagnostic_outcome === 'stderr_present') values.push('stderr present');
   if (record.diagnostic_visibility === 'reduced_by_script') values.push('diagnostic visibility reduced');
-  const failure = toolFailureText(record); if (failure) values.push(failure);
+  const failure = toolFailureText(record);
+  if (failure) values.push(failure);
   return values.join(' | ');
 }
 

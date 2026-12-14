@@ -9,7 +9,9 @@ export function beginIntegrationTimelineMutation(context, kind) {
     || context.engine.state?.state && context.engine.state.state !== 'idle') {
     throw new ContractError(`desktop_${kind}_busy`, 'integration session is busy');
   }
-  context.timelineMutation = new Promise((resolve) => { context.releaseTimelineMutation = resolve; });
+  context.timelineMutation = new Promise((resolve) => {
+    context.releaseTimelineMutation = resolve;
+  });
   return context.engine.store;
 }
 
@@ -33,5 +35,7 @@ export async function settleIntegrationTimelinesForShutdown(contexts, waitMs = 3
   } catch (error) {
     for (const context of contexts) context.closing = true;
     throw error;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+  }
 }

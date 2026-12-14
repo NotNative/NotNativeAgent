@@ -66,7 +66,9 @@ async function previouslyAcceptedRequest(session, requestId) {
     session.durableRequestIdLoading ??= session.engine.store.readRecords().then(({ records }) => new Set(
       records.filter((record) => record.type === 'turn_accepted' && typeof record.payload?.requestId === 'string')
         .map((record) => record.payload.requestId),
-    )).finally(() => { session.durableRequestIdLoading = null; });
+    )).finally(() => {
+      session.durableRequestIdLoading = null;
+    });
     session.durableAcceptedRequestIds = await session.durableRequestIdLoading;
   }
   // Invariant: a gateway retry of a committed turn cannot start a second turn after restart.
@@ -122,7 +124,9 @@ function requireWorkspaceProjection(workspace) {
     throw new ContractError('session_broker_unavailable', 'attached conversation projection is unavailable');
   }
 }
-function alias(name) { return String(name ?? 'Conversation').replace(/[^A-Za-z0-9_-]/gu, '').slice(0, 24) || 'Conversation'; }
+function alias(name) {
+  return String(name ?? 'Conversation').replace(/[^A-Za-z0-9_-]/gu, '').slice(0, 24) || 'Conversation';
+}
 function summary(transcript) {
   const messages = (transcript ?? []).filter((item) => item.type === 'message' && typeof item.content === 'string');
   const last = messages.at(-1)?.content?.replace(/\s+/gu, ' ').trim();

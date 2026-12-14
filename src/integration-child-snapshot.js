@@ -36,7 +36,9 @@ export async function loadChildSnapshots(catalogPath, parents, limit) {
   if (!catalogPath) return [];
   const directory = `${catalogPath}.children`;
   let names;
-  try { names = await readdir(directory); }
+  try {
+    names = await readdir(directory);
+  }
   catch (error) {
     if (error.code === 'ENOENT') return [];
     throw new ContractError('desktop_child_snapshot_unavailable', 'integration child snapshots are unavailable', { cause: error });
@@ -47,7 +49,11 @@ export async function loadChildSnapshots(catalogPath, parents, limit) {
   for (const name of names.sort()) {
     if (!/^(?:[0-9a-f]{2})+\.json$/u.test(name)) continue;
     const sessionId = Buffer.from(name.slice(0, -5), 'hex').toString('utf8');
-    try { requireExternalId(sessionId, 'session_id'); } catch { continue; }
+    try {
+      requireExternalId(sessionId, 'session_id');
+    } catch {
+      continue;
+    }
     if (childSnapshotPath(catalogPath, sessionId) !== join(directory, name)) continue;
     const path = join(directory, name);
     let source;
@@ -59,8 +65,12 @@ export async function loadChildSnapshots(catalogPath, parents, limit) {
       throw new ContractError('desktop_child_snapshot_unavailable', 'integration child snapshot is unavailable', { cause: error });
     }
     let snapshot;
-    try { snapshot = JSON.parse(source); }
-    catch { throw new ContractError('desktop_child_snapshot_invalid', 'integration child snapshot is invalid'); }
+    try {
+      snapshot = JSON.parse(source);
+    }
+    catch {
+      throw new ContractError('desktop_child_snapshot_invalid', 'integration child snapshot is invalid');
+    }
     if (!validSnapshot(snapshot) || snapshot.sessionId !== sessionId) {
       throw new ContractError('desktop_child_snapshot_invalid', 'integration child snapshot is invalid');
     }
@@ -79,7 +89,9 @@ export async function loadChildSnapshots(catalogPath, parents, limit) {
     }
   }
   for (const path of displaced) {
-    try { await unlink(path); }
+    try {
+      await unlink(path);
+    }
     catch (error) {
       if (error.code !== 'ENOENT') {
         throw new ContractError('desktop_child_snapshot_unavailable', 'integration child snapshot cleanup failed', { cause: error });
@@ -103,8 +115,13 @@ function snapshotOrder(left, right) {
 
 export function validSnapshot(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1) return false;
-  try { requireExternalId(value.sessionId, 'session_id'); requireExternalId(value.parentId, 'session_id'); }
-  catch { return false; }
+  try {
+    requireExternalId(value.sessionId, 'session_id');
+    requireExternalId(value.parentId, 'session_id');
+  }
+  catch {
+    return false;
+  }
   return typeof value.subjectId === 'string' && value.subjectId.trim().length > 0
     && Array.isArray(value.workspaceIds) && value.workspaceIds.length > 0
     && value.workspaceIds.every((id) => typeof id === 'string' && id.trim().length > 0)
@@ -192,5 +209,7 @@ export class IntegrationChildSnapshotStore {
       }); } catch { /* Display persistence cannot change delegated work. */ }
     });
   }
-  async drain() { await this.#writes; }
+  async drain() {
+    await this.#writes;
+  }
 }

@@ -20,7 +20,8 @@ import { runGatewayContextAction } from './context-actions.js';
 import { telegramRetryDelayMs } from './telegram-api.js';
 export { gatewayCompactionMessage } from './compaction-notice.js';
 
-const MAX_PENDING_CHAT_UPDATES = 16; const MAX_PENDING_COMPACTION_NOTICES = 4;
+const MAX_PENDING_CHAT_UPDATES = 16;
+const MAX_PENDING_COMPACTION_NOTICES = 4;
 const GATEWAY_HELP = 'NNA gateway ready. Send a request, use /sessions to attach to a Console conversation, /compact to reduce older context, /handoff for a terse continuation, /clear to start fresh, or /cancel to stop active work.';
 
 export class TelegramGateway {
@@ -59,7 +60,10 @@ export class TelegramGateway {
     this.replay = new AttachedReplayState({
       api: this.api, controller: this.controller, config: this.config, logger: this.logger,
       inbox: () => this.inbox, save: () => this.#saveState(), bytes: () => this.#stateBytes(),
-      stop: () => { this.running = false; this.controller.abort(); },
+      stop: () => {
+        this.running = false;
+        this.controller.abort();
+      },
       controls: (alias) => alias ? attachedControls(alias) : {},
     });
   }
@@ -112,8 +116,12 @@ export class TelegramGateway {
     } catch (error) {
       runFailure = error;
     }
-    try { await this.shutdown(); }
-    catch (error) { if (!runFailure) runFailure = error; }
+    try {
+      await this.shutdown();
+    }
+    catch (error) {
+      if (!runFailure) runFailure = error;
+    }
     if (runFailure) throw runFailure;
     if (this.stateWriteFailure) throw this.stateWriteFailure;
     return bot;
@@ -175,7 +183,9 @@ export class TelegramGateway {
     return true;
   }
 
-  #dispatchPending() { for (const update of this.inbox) this.#dispatch(update); }
+  #dispatchPending() {
+    for (const update of this.inbox) this.#dispatch(update);
+  }
 
   async #acceptUpdates(updates) {
     return acceptGatewayUpdates(this, updates, (overrides) => this.#stateBytes(overrides), () => this.#saveState());
@@ -190,20 +200,28 @@ export class TelegramGateway {
     delete this.replay.routes[updateId];
     delete this.replay.operations[updateId];
     delete this.replay.suppressed[updateId];
-    try { await this.#saveState(); }
-    catch (error) { this.inbox = prior; if (route) this.replay.routes[updateId] = route;
+    try {
+      await this.#saveState();
+    }
+    catch (error) { this.inbox = prior;
+    if (route) this.replay.routes[updateId] = route;
       if (operation) this.replay.operations[updateId] = operation;
-      if (suppressedBy) this.replay.suppressed[updateId] = suppressedBy; throw error; }
+      if (suppressedBy) this.replay.suppressed[updateId] = suppressedBy;
+      throw error;
+      }
     this.activeUpdates.delete(updateId);
     if (this.running) this.#dispatchPending();
     await this.replay.drain();
   }
 
   async #settleUpdate(updateId) {
-    try { await this.#ackUpdate(updateId); }
+    try {
+      await this.#ackUpdate(updateId);
+    }
     catch (error) {
       this.logger.record({ type: 'gateway_state_failed', code: error.code ?? 'gateway_state_write_failed', outcome: 'failed' });
-      this.running = false; this.controller.abort();
+      this.running = false;
+      this.controller.abort();
     }
   }
 
@@ -219,7 +237,8 @@ export class TelegramGateway {
     if (error.retainUpdate || this.replay.operations[updateId]
       && !this.replay.replies.some((item) => item.updateId === updateId)) {
       this.activeUpdates.delete(updateId);
-      this.running = false; this.controller.abort();
+      this.running = false;
+      this.controller.abort();
       return;
     }
     await this.#settleUpdate(updateId);
@@ -343,12 +362,14 @@ export class TelegramGateway {
     // Invariant: the local selection and its replay marker share one durable revision.
     try {
       this.replay.operations[updateId] = { action, targetId };
-      if (attachment) this.attachments.set(chatId, attachment); else this.attachments.delete(chatId);
+      if (attachment) this.attachments.set(chatId, attachment);
+      else this.attachments.delete(chatId);
       if (this.#stateBytes() > MAX_GATEWAY_STATE_BYTES) throw retainedUpdateError('gateway_state_full');
       measured = true;
       await this.#saveState();
     } catch (error) {
-      if (prior) this.attachments.set(chatId, prior); else this.attachments.delete(chatId);
+      if (prior) this.attachments.set(chatId, prior);
+      else this.attachments.delete(chatId);
       if (priorOperation) this.replay.operations[updateId] = priorOperation;
       else delete this.replay.operations[updateId];
       throw error?.retainUpdate ? error : retainedUpdateError(measured ? 'gateway_state_write_failed' : 'gateway_state_invalid');
@@ -371,7 +392,9 @@ export class TelegramGateway {
         else await this.#attach(chatId, target, receipt);
       }
     } finally {
-      try { await this.api.answerCallbackQuery?.(callback.id, null, this.controller.signal); }
+      try {
+        await this.api.answerCallbackQuery?.(callback.id, null, this.controller.signal);
+      }
       catch (error) { this.logger.record({ type: 'gateway_callback_ack_failed',
         code: error?.code ?? 'telegram_unavailable', outcome: 'failed' }); }
     }
@@ -397,8 +420,12 @@ export class TelegramGateway {
   #suppressUpdate(updateId, chatId, userId) {
     return this.replay.queueReply(updateId, chatId, userId, 'Message cancelled before starting.', '');
   }
-  async #compact(chatId, receipt) { return this.#contextAction('compact', chatId, receipt); }
-  async #handoff(chatId, receipt) { return this.#contextAction('handoff', chatId, receipt); }
+  async #compact(chatId, receipt) {
+    return this.#contextAction('compact', chatId, receipt);
+  }
+  async #handoff(chatId, receipt) {
+    return this.#contextAction('handoff', chatId, receipt);
+  }
 
   async #requestClear(chatId) {
     const attached = await this.#attachedTarget(chatId);
@@ -491,10 +518,21 @@ export function gatewaySessionId(chatId) {
   return `telegram_${createHash('sha256').update(`telegram-chat:${chatId}`).digest('hex').slice(0, 32)}`;
 }
 
-function gatewayPrincipal(userId) { return `authenticated-telegram-user:${userId}`; }
+function gatewayPrincipal(userId) {
+  return `authenticated-telegram-user:${userId}`;
+}
 function delay(ms, signal) { return new Promise((resolve, reject) => {
-  if (signal?.aborted) { reject(signal.reason); return; }
-  const aborted = () => { clearTimeout(timer); reject(signal.reason); };
-  const timer = setTimeout(() => { signal?.removeEventListener('abort', aborted); resolve(); }, ms);
+  if (signal?.aborted) {
+    reject(signal.reason);
+    return;
+  }
+  const aborted = () => {
+    clearTimeout(timer);
+    reject(signal.reason);
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', aborted);
+    resolve();
+  }, ms);
   signal?.addEventListener('abort', aborted, { once: true });
 }); }

@@ -129,7 +129,9 @@ export async function addHookContexts(engine, active, dispatch) {
   }
 }
 
-function hookContextKey(item) { return `${item?.source ?? ''}\u0000${item?.content ?? ''}`; }
+function hookContextKey(item) {
+  return `${item?.source ?? ''}\u0000${item?.content ?? ''}`;
+}
 
 function assertHookTurn(active) {
   if (!active || typeof active !== 'object' || !active.authority?.id || !active.controller?.signal) {

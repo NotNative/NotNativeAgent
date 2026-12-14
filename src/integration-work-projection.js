@@ -7,7 +7,11 @@ const TASK_STATES = new Set(['pending', 'in_progress', 'completed', 'blocked']);
 export function integrationWorkProjection(engine) {
   if (typeof engine?.workStatus !== 'function') return null;
   let work;
-  try { work = engine.workStatus(); } catch { return null; }
+  try {
+    work = engine.workStatus();
+  } catch {
+    return null;
+  }
   if (!work || work.schema !== 'nna.conversation_work.v1'
     || !Number.isSafeInteger(work.revision) || work.revision < 0
     || !Array.isArray(work.tasks) || work.tasks.length > 64) return null;
@@ -30,5 +34,9 @@ function projectTask(value) {
   return { id: value.id, title: value.title, status: value.status };
 }
 
-function boundedId(value) { return typeof value === 'string' && value.length > 0 && value.length <= 128; }
-function boundedText(value, max) { return typeof value === 'string' && value.length > 0 && value.length <= max; }
+function boundedId(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 128;
+}
+function boundedText(value, max) {
+  return typeof value === 'string' && value.length > 0 && value.length <= max;
+}

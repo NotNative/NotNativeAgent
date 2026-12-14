@@ -14,12 +14,20 @@ export function createSubagentProgressRelay(engine, identity) {
       await emitProgress(engine, identity, 'started', taskSummary);
     },
     returned: async () => {
-      try { await emitProgress(engine, identity, 'returned', taskSummary); }
-      finally { taskSummary = 'delegated work'; }
+      try {
+        await emitProgress(engine, identity, 'returned', taskSummary);
+      }
+      finally {
+        taskSummary = 'delegated work';
+      }
     },
     failed: async (error) => {
-      try { await emitProgress(engine, identity, 'failed', bounded(`${taskSummary} · ${error?.message ?? error?.code ?? 'failed'}`)); }
-      finally { taskSummary = 'delegated work'; }
+      try {
+        await emitProgress(engine, identity, 'failed', bounded(`${taskSummary} · ${error?.message ?? error?.code ?? 'failed'}`));
+      }
+      finally {
+        taskSummary = 'delegated work';
+      }
     },
   });
 }

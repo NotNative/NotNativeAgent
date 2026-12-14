@@ -51,13 +51,19 @@ export async function readActivitySnapshot(catalogPath, sessionId, createdAt) {
       }
       if (size === bytes.length) throw new Error('activity changed during read');
       content = bytes.subarray(0, size).toString('utf8');
-    } finally { await handle.close(); }
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
     if (error.code === 'ENOENT') return { present: false, records: [] };
     throw new ContractError('desktop_activity_unavailable', 'integration activity snapshot is unavailable', { cause: error });
   }
   let snapshot;
-  try { snapshot = JSON.parse(content); } catch { throw new ContractError('desktop_activity_invalid', 'integration activity snapshot is invalid'); }
+  try {
+    snapshot = JSON.parse(content);
+  } catch {
+    throw new ContractError('desktop_activity_invalid', 'integration activity snapshot is invalid');
+  }
   if (!snapshot || snapshot.version !== 1 || snapshot.sessionId !== sessionId
     || !Number.isSafeInteger(snapshot.createdAt) || !Array.isArray(snapshot.records)
     || snapshot.records.length > ACTIVITY_LIMIT || snapshot.records.some((record) => !validActivityRecord(record, sessionId))) {

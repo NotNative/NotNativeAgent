@@ -486,7 +486,9 @@ function assertCredentialTransport(url, credential, label) {
   }
 }
 
-function optionalString(value) { return typeof value === 'string' && value.length > 0 ? value : null; }
+function optionalString(value) {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
 // Why: one normalization for the authority boundary and the runtime root; duplicated
 // inline expressions could let the execution manifest and the runtime disagree about
 // which directory is the workspace.

@@ -25,8 +25,10 @@ export async function dispatchIntegrationHarnessRequest(request, response, conte
   if (await dispatchIntegrationNotificationRequest(request, response, context)) return true;
   if (await dispatchIntegrationAssistRequest(request, response, context)) return true;
   if (await dispatchBootstrapRequest(request, response, context) || await readCommandCatalog(request, response, context)) return true;
-  const match = ROUTE.exec(context.url.pathname); if (!match) return false;
-  const host = context.integrationEngineHost; if (!host) throw new ContractError('desktop_engine_unavailable', 'integration engine host is unavailable');
+  const match = ROUTE.exec(context.url.pathname);
+  if (!match) return false;
+  const host = context.integrationEngineHost;
+  if (!host) throw new ContractError('desktop_engine_unavailable', 'integration engine host is unavailable');
   const id = sessionIdOf(match);
   if (request.method === 'GET' && (!match[2] || match[2] === 'message' || match[2] === 'children' || match[2] === 'activity')) {
     return readSession(response, context, host, id, match[2]);
@@ -48,12 +50,18 @@ export async function dispatchIntegrationHarnessRequest(request, response, conte
     const requestId = body?.messageID ?? newId('desktop_prompt');
     await host.assertWorkspaceBound(id, context.principal);
     // Why: a lost acknowledgement can be retried after a completed turn has released its upload bytes.
-    if (host.hasPersistedSubmission?.(id, context.principal, requestId)) { response.writeHead(204); response.end(); return true; }
+    if (host.hasPersistedSubmission?.(id, context.principal, requestId)) {
+      response.writeHead(204);
+      response.end();
+      return true;
+    }
     const attachments = refs.length > 0 ? host.uploadedAttachments?.(id, context.principal, requestId, refs) : [];
     if (refs.length > 0 && !attachments) throw new ContractError('desktop_attachment_upload_unavailable', 'Native attachment uploads are unavailable');
     const accepted = host.submitAsync(id, { version: '1.0', type: 'submit', request_id: requestId, content, attachments }, context.principal);
     if (accepted.reason === 'busy') return send(response, 409, { error: { code: 'session_busy', message: 'integration session already has an active turn' } });
-    response.writeHead(204); response.end(); return true;
+    response.writeHead(204);
+    response.end();
+    return true;
   }
   if (request.method === 'PATCH' && id && !match[2]) {
     return updateSession(request, response, context, host, id);
@@ -70,10 +78,14 @@ export async function dispatchIntegrationHarnessRequest(request, response, conte
     return send(response, 200, made);
   }
   if (request.method === 'POST' && id && match[2] === 'abort') {
-    requireIntegrationPermission(context.principal, 'desktop.session.abort'); await host.abort(id, context.principal); return send(response, 200, true);
+    requireIntegrationPermission(context.principal, 'desktop.session.abort');
+    await host.abort(id, context.principal);
+    return send(response, 200, true);
   }
   if (request.method === 'DELETE' && id && !match[2]) {
-    requireIntegrationPermission(context.principal, 'desktop.session.delete'); await host.close(id, context.principal); return send(response, 200, true);
+    requireIntegrationPermission(context.principal, 'desktop.session.delete');
+    await host.close(id, context.principal);
+    return send(response, 200, true);
   }
   return send(response, 405, { error: { code: 'method_not_allowed', message: 'method is not supported for this endpoint' } });
 }
@@ -102,8 +114,14 @@ async function sendDiscoveryPaths(response, context, workspace) {
 
 function sessionIdOf(match) {
   if (!match[1]) return null;
-  try { const id = decodeURIComponent(match[1]); requireExternalId(id, 'session_id'); return id; }
-  catch { throw new ContractError('session_id_invalid', 'session id is invalid'); }
+  try {
+    const id = decodeURIComponent(match[1]);
+    requireExternalId(id, 'session_id');
+    return id;
+  }
+  catch {
+    throw new ContractError('session_id_invalid', 'session id is invalid');
+  }
 }
 
 async function updateSession(request, response, context, host, id) {
@@ -133,7 +151,8 @@ async function readActivityTombstones(request, response, context) {
     || params.getAll('after').length > 1 || params.getAll('limit').length > 1) {
     throw new ContractError('desktop_activity_tombstones_request_invalid', 'integration Activity tombstone page request is invalid');
   }
-  const after = params.get('after'); const limit = params.get('limit');
+  const after = params.get('after');
+  const limit = params.get('limit');
   if (after !== null && (!/^(?:0|[1-9]\d{0,15})$/u.test(after) || !Number.isSafeInteger(Number(after)))
     || limit !== null && (!/^[1-9]\d{0,2}$/u.test(limit) || Number(limit) > 100)) {
     throw new ContractError('desktop_activity_tombstones_request_invalid', 'integration Activity tombstone page request is invalid');
@@ -153,14 +172,20 @@ async function readActivityHistory(request, response, context) {
   const host = context.integrationEngineHost;
   if (!host?.activityHistoryPage) throw new ContractError('desktop_engine_unavailable', 'integration engine host is unavailable');
   let id;
-  try { id = decodeURIComponent(match[1]); requireExternalId(id, 'session_id'); }
-  catch { throw new ContractError('session_id_invalid', 'session id is invalid'); }
+  try {
+    id = decodeURIComponent(match[1]);
+    requireExternalId(id, 'session_id');
+  }
+  catch {
+    throw new ContractError('session_id_invalid', 'session id is invalid');
+  }
   const params = context.url.searchParams;
   if ([...params.keys()].some((key) => !['limit', 'cursor'].includes(key))
     || params.getAll('limit').length > 1 || params.getAll('cursor').length > 1) {
     throw new ContractError('desktop_activity_page_invalid', 'integration activity history page request is invalid');
   }
-  const limit = params.get('limit'); const cursor = params.get('cursor');
+  const limit = params.get('limit');
+  const cursor = params.get('cursor');
   if (limit !== null && !/^[1-9]\d{0,2}$/u.test(limit)) {
     throw new ContractError('desktop_activity_page_invalid', 'integration activity history page request is invalid');
   }

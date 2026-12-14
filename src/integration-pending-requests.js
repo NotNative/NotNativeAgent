@@ -39,4 +39,6 @@ function brokerSnapshot(broker) {
   if (!Array.isArray(items) || items.length > 128 || items.some((item) => !item || typeof item !== 'object')) unavailable();
   return items;
 }
-function unavailable() { throw new ContractError('desktop_pending_unavailable', 'integration pending request observation is unavailable'); }
+function unavailable() {
+  throw new ContractError('desktop_pending_unavailable', 'integration pending request observation is unavailable');
+}

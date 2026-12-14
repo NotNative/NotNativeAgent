@@ -76,7 +76,9 @@ export class AttachmentManager {
   async remove(id) {
     const item = this.#items.get(id);
     if (!item || ['removed', 'rejected'].includes(item.state)) return false;
-    try { await this.#removeManaged(item); }
+    try {
+      await this.#removeManaged(item);
+    }
     catch (error) {
       const fact = freezeFact({
         ...item, state: 'cleanup_failed', reason: 'attachment_cleanup_failed',
@@ -107,18 +109,21 @@ export class AttachmentManager {
 
   async #stage(input) {
     validateInput(input);
-    let bytes; let sourceName;
+    let bytes;
+    let sourceName;
     if (input.upload_id) {
       if (!this.resolveUpload) throw new ContractError('attachment_invalid', 'native upload resolver is unavailable');
       const uploaded = this.resolveUpload(input.upload_id, input.mime_type);
-      bytes = uploaded.bytes; sourceName = uploaded.filename;
+      bytes = uploaded.bytes;
+      sourceName = uploaded.filename;
     } else {
       const source = await stat(input.path);
       if (!source.isFile() || source.size > this.config.maxBytes
         || input.mime_type === TEXT_TYPE && source.size > MAX_TEXT_BYTES) {
         throw new ContractError('attachment_size_invalid', 'attachment is not a bounded regular file');
       }
-      bytes = await readFile(input.path); sourceName = basename(input.path);
+      bytes = await readFile(input.path);
+      sourceName = basename(input.path);
       if (bytes.length !== source.size) throw new ContractError('attachment_source_changed', 'attachment changed during staging');
     }
     if (bytes.length > this.config.maxBytes || input.mime_type === TEXT_TYPE && bytes.length > MAX_TEXT_BYTES) {
@@ -172,8 +177,12 @@ export class AttachmentManager {
       this.#items.set(item.id, fact);
       await this.status(fact);
       if (!this.config.retain) {
-        try { await this.#removeManaged(item); }
-        catch (error) { return this.#recordCleanupFailure(fact, error); }
+        try {
+          await this.#removeManaged(item);
+        }
+        catch (error) {
+          return this.#recordCleanupFailure(fact, error);
+        }
       }
       return fact;
     } catch (error) {
@@ -181,8 +190,12 @@ export class AttachmentManager {
       const state = temporary ? 'pending_failed' : 'rejected';
       let cleanupError = null;
       if (!temporary) {
-        try { await this.#removeManaged(item); }
-        catch (failure) { cleanupError = failure; }
+        try {
+          await this.#removeManaged(item);
+        }
+        catch (failure) {
+          cleanupError = failure;
+        }
       }
       const unresolvedCleanup = cleanupError !== null;
       const fact = freezeFact({
@@ -217,8 +230,12 @@ export class AttachmentManager {
 
   async #removeManaged(item) {
     if (!await this.#managedPathAvailable(item)) return;
-    try { await this.removeFile(item.managedPath); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try {
+      await this.removeFile(item.managedPath);
+    }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
     // Why: only the verified-owned directory is removed, and only when it is empty, so a
     // rejected or opted-out attachment cannot leave a directory behind in the session store.
     await rmdir(dirname(item.managedPath)).catch((error) => {
@@ -230,7 +247,8 @@ export class AttachmentManager {
     if (!ownedManagedPath(this.root, item)) {
       throw new ContractError('attachment_source_changed', 'managed attachment path is not owned by this session');
     }
-    let root; let parent;
+    let root;
+    let parent;
     try {
       [root, parent] = await Promise.all([realpath(this.root), realpath(dirname(item.managedPath))]);
     } catch (error) {
@@ -246,7 +264,9 @@ export class AttachmentManager {
 
   async #managedFileAvailable(item) {
     let file;
-    try { file = await lstat(item.managedPath); }
+    try {
+      file = await lstat(item.managedPath);
+    }
     catch (error) {
       if (error.code === 'ENOENT') return false;
       throw error;
@@ -324,7 +344,10 @@ const MAGIC_CHECKS = new Map([
 ]);
 
 function verifyMagic(bytes, mime) {
-  if (mime === TEXT_TYPE) { decodeText(bytes); return; }
+  if (mime === TEXT_TYPE) {
+    decodeText(bytes);
+    return;
+  }
   if (!MAGIC_CHECKS.get(mime)?.(bytes)) {
     throw new ContractError('attachment_integrity_invalid', 'attachment bytes do not match declared MIME type');
   }

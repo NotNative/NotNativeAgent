@@ -42,7 +42,8 @@ export async function drainGatewayNotifications(gateway, options = {}) {
     return;
   }
   const catalog = await gateway.sessionDirectory.list();
-  let operations = 0; let visited = 0;
+  let operations = 0;
+  let visited = 0;
   for (const item of items) {
     if (operations >= MAX_DELIVERY_ATTEMPTS) break;
     visited += 1;
@@ -132,15 +133,25 @@ async function deliveryDirectory(root) {
 async function deliveryState(root, id, recipients) {
   await deliveryDirectory(root);
   const path = deliveryPath(root, id);
-  try { await lstat(path); return readDeliveryState(path, id); }
-  catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  try {
+    await lstat(path);
+    return readDeliveryState(path, id);
+  }
+  catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
   if (recipients.length > MAX_DELIVERY_RECIPIENTS) {
     throw new ContractError('notification_delivery_recipients_full', 'Telegram notification recipient list exceeds its bound');
   }
   const snapshot = { version: 1, notification_id: id, next_recipient: 0,
     recipients: Object.fromEntries(recipients.map((recipient) => [recipient, 'pending'])) };
-  try { await persistAtomicJsonIfAbsent(path, snapshot); return snapshot; }
-  catch (error) { if (error?.code !== 'EEXIST') throw error; }
+  try {
+    await persistAtomicJsonIfAbsent(path, snapshot);
+    return snapshot;
+  }
+  catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+  }
   return readDeliveryState(path, id);
 }
 
@@ -173,7 +184,9 @@ async function readDeliveryState(path, id) {
       throw new ContractError('notification_delivery_state_invalid', 'Telegram delivery state is malformed');
     }
     throw error;
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
   const validRecipients = state?.recipients !== null && typeof state?.recipients === 'object'
     && !Array.isArray(state.recipients);
   const ids = validRecipients ? Object.keys(state.recipients) : [];
@@ -185,7 +198,9 @@ async function readDeliveryState(path, id) {
     || ids.some((recipient) => {
       try { return normalizeUserId(recipient) !== recipient
         || !['pending', 'delivered', 'revoked'].includes(state.recipients[recipient]); }
-      catch { return true; }
+      catch {
+        return true;
+      }
     })) {
     throw new ContractError('notification_delivery_state_invalid', 'Telegram delivery state is invalid');
   }
@@ -210,10 +225,14 @@ async function cleanupDeliveryStates(gateway, report) {
   gateway.notificationCleanupCursor = ((gateway.notificationCleanupCursor ?? 0) + MAX_ORPHAN_CHECKS) % Number.MAX_SAFE_INTEGER;
   for (const name of selected) {
     const ready = join(root, name);
-    try { await lstat(ready); }
+    try {
+      await lstat(ready);
+    }
     catch (error) {
       if (error?.code !== 'ENOENT') throw error;
-      try { await unlink(join(directory, name)); }
+      try {
+        await unlink(join(directory, name));
+      }
       catch (unlinkError) {
         if (unlinkError?.code !== 'ENOENT') report(`orphan:${name}:${unlinkError?.code}`,
           'gateway_notification_delivery_cleanup_failed', unlinkError?.code ?? 'notification_delivery_cleanup_failed');

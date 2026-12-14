@@ -17,7 +17,9 @@ export class FinalizationFaults {
     this.committed = false;
   }
 
-  latchCommit() { this.committed = true; }
+  latchCommit() {
+    this.committed = true;
+  }
 
   async capture(boundary, operation) {
     try {

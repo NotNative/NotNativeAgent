@@ -5,8 +5,10 @@ import { HOSTED_SEARCH_PROVIDERS } from '../web-search-providers.js';
 const HOSTED_PROVIDER_IDS = Object.freeze(Object.keys(HOSTED_SEARCH_PROVIDERS));
 
 export function webSearchOverlay(status, options = {}) {
-  status = status ?? {}; const config = status.config ?? {};
-  const profiles = config.profiles ?? []; const primary = profiles[0];
+  status = status ?? {};
+  const config = status.config ?? {};
+  const profiles = config.profiles ?? [];
+  const primary = profiles[0];
   const describe = (profile) => profile.managed
     ? `${profile.display_name} · managed SearXNG`
     : profile.provider === 'searxng'

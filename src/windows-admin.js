@@ -24,8 +24,12 @@ export class WindowsAdministrator {
     const systemRoot = trustedWindowsSystemRoot(this.systemRoot);
     validateAdminTimeout(request?.args);
     let bytes;
-    try { bytes = JSON.stringify(request.args); }
-    catch { throw new ContractError('elevation_request_invalid', 'Administrator arguments must be JSON data'); }
+    try {
+      bytes = JSON.stringify(request.args);
+    }
+    catch {
+      throw new ContractError('elevation_request_invalid', 'Administrator arguments must be JSON data');
+    }
     const digest = createHash('sha256').update(bytes).digest('hex');
     const powershell = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const directory = await mkdtemp(join(this.root, 'nna-admin-'));
@@ -61,7 +65,9 @@ export class WindowsAdministrator {
           await this.#reportProgress({ request, phase: 'executing_administrator' });
         } catch (error) {
           if (error.code !== 'ENOENT' && !finished) abort();
-        } finally { checking = false; }
+        } finally {
+          checking = false;
+        }
       }, 250);
       const abort = () => {
         if (finished || aborting) return;
@@ -70,13 +76,19 @@ export class WindowsAdministrator {
         writeFile(join(envelope.directory, 'cancel'), 'cancel', { flag: 'wx' }).catch((error) => {
           if (error.code !== 'EEXIST') child.kill();
         });
-        cancellationTimer = setTimeout(() => { child.kill(); finish(() => resolve(null)); }, 4500);
+        cancellationTimer = setTimeout(() => {
+          child.kill();
+          finish(() => resolve(null));
+        }, 4500);
       };
       const finish = (operation) => {
         if (finished) return;
         finished = true;
-        signal.removeEventListener('abort', abort); clearTimeout(cancellationTimer);
-        clearTimeout(commandTimer); clearInterval(progress); operation();
+        signal.removeEventListener('abort', abort);
+        clearTimeout(cancellationTimer);
+        clearTimeout(commandTimer);
+        clearInterval(progress);
+        operation();
       };
       child.once('error', () => finish(() => reject(new ContractError('elevation_launcher_unavailable', 'Windows administrator launcher is unavailable'))));
       child.once('close', (code) => finish(() => resolve(code)));
@@ -86,8 +98,12 @@ export class WindowsAdministrator {
   }
 
   async #reportProgress(event) {
-    try { await this.output(event); }
-    catch { this.progressFailures += 1; }
+    try {
+      await this.output(event);
+    }
+    catch {
+      this.progressFailures += 1;
+    }
   }
 
   async result(envelope, code, args) {
@@ -165,9 +181,16 @@ function validResult(result, digest, args) {
 }
 
 async function hasStarted(envelope) {
-  try { await stat(join(envelope.directory, 'started')); return true; }
-  catch (error) { return error.code !== 'ENOENT'; }
+  try {
+    await stat(join(envelope.directory, 'started'));
+    return true;
+  }
+  catch (error) {
+    return error.code !== 'ENOENT';
+  }
 }
 
-function literal(text) { return `'${text.replaceAll("'", "''")}'`; }
+function literal(text) {
+  return `'${text.replaceAll("'", "''")}'`;
+}
 function windowsArgument(text) { return `"${text.replace(/(\\*)"/gu, '$1$1\\"').replace(/(\\+)$/u, '$1$1')}"`; }

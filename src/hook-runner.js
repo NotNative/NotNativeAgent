@@ -12,14 +12,20 @@ const FORBIDDEN_SHELL = /[|&;<>()`\r\n]|\$\(/u;
 export async function runHook(subscription, bundle, payload, signal) {
   if (signal?.aborted) return result('continue', 'hook_cancelled');
   let input;
-  try { input = JSON.stringify(payload); }
-  catch (error) { return result('continue', 'hook_input_failed', null, stableErrorCode(error)); }
+  try {
+    input = JSON.stringify(payload);
+  }
+  catch (error) {
+    return result('continue', 'hook_input_failed', null, stableErrorCode(error));
+  }
   if (typeof input !== 'string') return result('continue', 'hook_input_failed');
   if (Buffer.byteLength(input, 'utf8') > MAX_INPUT_BYTES) {
     return result('continue', 'hook_input_too_large');
   }
   let invocation;
-  try { invocation = parseCommand(subscription.command); } catch (error) {
+  try {
+    invocation = parseCommand(subscription.command);
+  } catch (error) {
     return result('continue', error.code ?? 'invalid_hook_command');
   }
   return execute(invocation, subscription, bundle, input, signal);
@@ -32,14 +38,26 @@ function execute(invocation, subscription, bundle, input, parentSignal) {
     let settled = false;
     let stopping = false;
     let environment;
-    try { environment = hookEnvironment(payloadEnvironment(bundle, input)); }
-    catch (error) { resolve(result('continue', 'hook_failed', null, stableErrorCode(error))); return; }
+    try {
+      environment = hookEnvironment(payloadEnvironment(bundle, input));
+    }
+    catch (error) {
+      resolve(result('continue', 'hook_failed', null, stableErrorCode(error)));
+      return;
+    }
     let child;
-    try { child = spawnHook(invocation, bundle, environment); }
-    catch (error) { resolve(result('continue', 'hook_spawn_failed', null, stableErrorCode(error))); return; }
+    try {
+      child = spawnHook(invocation, bundle, environment);
+    }
+    catch (error) {
+      resolve(result('continue', 'hook_spawn_failed', null, stableErrorCode(error)));
+      return;
+    }
     const finish = (value) => {
       if (settled) return;
-      settled = true; clearTimeout(timeoutId); parentSignal?.removeEventListener('abort', abort);
+      settled = true;
+      clearTimeout(timeoutId);
+      parentSignal?.removeEventListener('abort', abort);
       resolve(value);
     };
     const stop = (value) => {
@@ -64,14 +82,18 @@ function execute(invocation, subscription, bundle, input, parentSignal) {
       stop(result('continue', 'hook_failed', null, stableErrorCode(error)));
     });
     child.stdout.on('data', (chunk) => {
-      const appended = appendBounded(stdout, chunk); stdout = appended.value;
+      const appended = appendBounded(stdout, chunk);
+      stdout = appended.value;
       if (appended.truncated) stop(result('continue', 'hook_output_too_large'));
     });
     child.stderr.on('data', (chunk) => {
-      const appended = appendBounded(stderr, chunk); stderr = appended.value;
+      const appended = appendBounded(stderr, chunk);
+      stderr = appended.value;
       if (appended.truncated) stop(result('continue', 'hook_output_too_large'));
     });
-    child.on('error', (error) => { if (!stopping) finish(result('continue', 'hook_spawn_failed', null, stableErrorCode(error))); });
+    child.on('error', (error) => {
+      if (!stopping) finish(result('continue', 'hook_spawn_failed', null, stableErrorCode(error)));
+    });
     child.on('close', (code) => {
       if (!stopping) finish(interpret(code, stdout.toString('utf8'), stderr.toString('utf8'), subscription));
     });
@@ -93,8 +115,13 @@ function spawnHook(invocation, bundle, environment) {
 function terminateProcessTree(child) {
   if (!Number.isInteger(child.pid)) return Promise.resolve(true);
   if (process.platform !== 'win32') {
-    try { process.kill(-child.pid, 'SIGKILL'); return Promise.resolve(true); }
-    catch { return Promise.resolve(child.kill('SIGKILL')); }
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+      return Promise.resolve(true);
+    }
+    catch {
+      return Promise.resolve(child.kill('SIGKILL'));
+    }
   }
   // Security: taskkill /T closes descendants before their parent is killed.
   const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
@@ -105,11 +132,15 @@ function terminateProcessTree(child) {
     let finished = false;
     const complete = (terminated) => {
       if (finished) return;
-      finished = true; clearTimeout(timer);
+      finished = true;
+      clearTimeout(timer);
       if (!terminated) child.kill();
       resolve(terminated);
     };
-    const timer = setTimeout(() => { killer.kill(); complete(false); }, TREE_TERMINATION_MS);
+    const timer = setTimeout(() => {
+      killer.kill();
+      complete(false);
+    }, TREE_TERMINATION_MS);
     killer.on('error', () => complete(false));
     killer.on('close', (code) => complete(code === 0));
   });
@@ -121,7 +152,9 @@ function interpret(code, stdout, stderr, subscription) {
   const text = stdout.trim();
   if (!text) return result('continue', 'hook_completed');
   let value;
-  try { value = JSON.parse(text); } catch {
+  try {
+    value = JSON.parse(text);
+  } catch {
     const context = subscription.event === 'compaction' && subscription.phase === 'pre' ? text : null;
     return result('continue', context ? 'hook_context' : 'hook_completed', context);
   }
@@ -143,12 +176,20 @@ export function parseCommand(value) {
     const character = input[index];
     const next = input[index + 1];
     if (character === '\\' && next && (next === quote || next === '\\' || (!quote && (/\s/u.test(next) || next === '"' || next === "'")))) {
-      current += next; index += 1; continue;
+      current += next;
+      index += 1;
+      continue;
     }
     if (quote) {
-      if (character === quote) quote = null; else current += character;
+      if (character === quote) quote = null;
+      else current += character;
     } else if (character === '"' || character === "'") quote = character;
-    else if (/\s/u.test(character)) { if (current) { tokens.push(current); current = ''; } }
+    else if (/\s/u.test(character)) {
+      if (current) {
+        tokens.push(current);
+        current = '';
+      }
+    }
     else current += character;
   }
   if (quote) throw new ContractError('invalid_hook_command', 'hook command quoting is invalid');

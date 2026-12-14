@@ -37,7 +37,9 @@ export function validatedIntegrationGoal(value) {
   return Object.freeze(result);
 }
 
-function invalid() { throw new ContractError('desktop_goal_invalid', 'integration goal payload is invalid'); }
+function invalid() {
+  throw new ContractError('desktop_goal_invalid', 'integration goal payload is invalid');
+}
 
 /** Candidate-map change and post-persist commit stay under the host's serialized catalog lock. */
 export function goalCatalogMutation(context, sessionId, goal, expectedId, expectedRevision) {
@@ -58,7 +60,11 @@ export function goalCatalogMutation(context, sessionId, goal, expectedId, expect
       updatedAt = nextUpdatedAt(context);
       contexts.set(sessionId, { ...context, goal, goalRevision: context.goalRevision + 1, updatedAt });
     },
-    commit() { context.goal = goal; context.goalRevision += 1; context.updatedAt = updatedAt; },
+    commit() {
+      context.goal = goal;
+      context.goalRevision += 1;
+      context.updatedAt = updatedAt;
+    },
   };
 }
 
@@ -67,8 +73,12 @@ export async function commitIntegrationGoal(context, sessionId, goal, expectedId
   const mutation = goalCatalogMutation(context, sessionId, goal, expectedId, expectedRevision);
   const arming = goal !== null && expectedId === null;
   if (arming) context.goalArming += 1;
-  try { await commitCatalogChange(mutation.change, mutation.commit); }
-  finally { if (arming) context.goalArming -= 1; }
+  try {
+    await commitCatalogChange(mutation.change, mutation.commit);
+  }
+  finally {
+    if (arming) context.goalArming -= 1;
+  }
   publish(context, 'session.updated', { sessionID: sessionId, info: describe(context) }, true);
   return { goal, revision: context.goalRevision };
 }

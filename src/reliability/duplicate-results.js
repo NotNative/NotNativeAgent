@@ -90,16 +90,26 @@ function ledgerReference(record) {
 
 function boundedMetadata(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  try { return Buffer.byteLength(JSON.stringify(value), 'utf8') <= 2_048 ? value : {}; }
-  catch { return {}; }
+  try {
+    return Buffer.byteLength(JSON.stringify(value), 'utf8') <= 2_048 ? value : {};
+  }
+  catch {
+    return {};
+  }
 }
 
 function recordBytes(record) {
-  try { return Buffer.byteLength(JSON.stringify(record), 'utf8'); }
-  catch { return Number.MAX_SAFE_INTEGER; }
+  try {
+    return Buffer.byteLength(JSON.stringify(record), 'utf8');
+  }
+  catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
 }
 
-function positiveInteger(value) { return Number.isSafeInteger(value) && value >= 0; }
+function positiveInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
 
 function uniquelyIdentifiedResults(records) {
   const references = new Map();

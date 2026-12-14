@@ -108,27 +108,46 @@ async function executeSearch(request, signal) {
 async function ripgrepSearch(request, signal) {
   const args = ripgrepArguments(request);
   return new Promise((resolve, reject) => {
-    let settled = false; let pending = ''; let stderr = ''; let stoppedAtLimit = false;
+    let settled = false;
+    let pending = '';
+    let stderr = '';
+    let stoppedAtLimit = false;
     const matches = [];
     let child;
     try {
       const cwd = request.resolved.kind === 'file' ? dirname(request.resolved.path) : request.resolved.path;
       child = spawn('rg', args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {
-      if (['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) { resolve(null); return; }
-      reject(error); return;
+      if (['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) {
+        resolve(null);
+        return;
+      }
+      reject(error);
+      return;
     }
     const finish = (operation) => {
-      if (settled) return; settled = true; signal.removeEventListener('abort', cancel); operation();
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', cancel);
+      operation();
     };
-    const cancel = () => { child.kill(); finish(() => reject(new ContractError('tool_cancelled', 'tool was cancelled'))); };
+    const cancel = () => {
+      child.kill();
+      finish(() => reject(new ContractError('tool_cancelled', 'tool was cancelled')));
+    };
     signal.addEventListener('abort', cancel, { once: true });
     child.on('error', (error) => {
       if (['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) finish(() => resolve(null));
       else finish(() => reject(error));
     });
-    child.stderr.on('data', (chunk) => { stderr = `${stderr}${chunk}`.slice(-4096); });
-    child.stdout.on('data', (chunk) => readRipgrepEvents(chunk, matches, request, child, () => { stoppedAtLimit = true; }, (rest) => { pending = rest; }, pending));
+    child.stderr.on('data', (chunk) => {
+      stderr = `${stderr}${chunk}`.slice(-4096);
+    });
+    child.stdout.on('data', (chunk) => readRipgrepEvents(chunk, matches, request, child, () => {
+      stoppedAtLimit = true;
+    }, (rest) => {
+      pending = rest;
+    }, pending));
     child.on('close', (code) => finishRipgrep(code, stoppedAtLimit, stderr, matches, request, finish, resolve, reject));
   });
 }
@@ -146,24 +165,37 @@ function ripgrepArguments(request) {
 }
 
 function readRipgrepEvents(chunk, matches, request, child, stop, updatePending, pending) {
-  const lines = `${pending}${chunk.toString('utf8')}`.split('\n'); updatePending(lines.pop() ?? '');
+  const lines = `${pending}${chunk.toString('utf8')}`.split('\n');
+  updatePending(lines.pop() ?? '');
   for (const line of lines) {
-    let event; try { event = JSON.parse(line); } catch { continue; }
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
     if (event.type !== 'match') continue;
-    const data = event.data; const first = data.submatches?.[0];
+    const data = event.data;
+    const first = data.submatches?.[0];
     const path = String(data.path?.text ?? '').replaceAll('\\', '/').replace(/^\.\//u, '');
     const text = String(data.lines?.text ?? '').replace(/\r?\n$/u, '');
     matches.push(`${path}:${data.line_number}:${utf16Column(text, first?.start)}: ${boundedLine(text)}`);
-    if (matches.length >= request.args.max_results) { stop(); child.kill(); break; }
+    if (matches.length >= request.args.max_results) {
+      stop();
+      child.kill();
+      break;
+    }
   }
 }
 
 function finishRipgrep(code, stopped, stderr, matches, request, finish, resolve, reject) {
   if (![0, 1].includes(code) && !stopped) {
     if (/regex parse error|invalid regex/iu.test(stderr)) {
-      finish(() => reject(new ContractError('tool_pattern_invalid', 'search regular expression is invalid'))); return;
+      finish(() => reject(new ContractError('tool_pattern_invalid', 'search regular expression is invalid')));
+      return;
     }
-    finish(() => resolve(null)); return;
+    finish(() => resolve(null));
+    return;
   }
   finish(() => resolve({
     content: searchResultContent(matches, request),
@@ -186,13 +218,27 @@ async function searchFiles(request, signal) {
   for (const path of candidates.files) {
     abort(signal);
     let info;
-    try { info = await stat(path); } catch { continue; }
-    if (info.size > MAX_FILE_BYTES) { oversizedSkipped += 1; continue; }
+    try {
+      info = await stat(path);
+    } catch {
+      continue;
+    }
+    if (info.size > MAX_FILE_BYTES) {
+      oversizedSkipped += 1;
+      continue;
+    }
     if (bytesExamined + info.size > MAX_SEARCH_BYTES) break;
     let buffer;
-    try { buffer = await readFile(path); } catch { continue; }
+    try {
+      buffer = await readFile(path);
+    } catch {
+      continue;
+    }
     bytesExamined += buffer.length;
-    if (buffer.includes(0)) { binarySkipped += 1; continue; }
+    if (buffer.includes(0)) {
+      binarySkipped += 1;
+      continue;
+    }
     const content = buffer.toString('utf8');
     const lines = content.split(/\r?\n/u);
     for (let index = 0; index < lines.length; index += 1) {
@@ -220,8 +266,12 @@ function textMatcher(args) {
   if (args.match_mode === 'regex') {
     assertSafeFallbackRegex(args.query);
     let expression;
-    try { expression = new RegExp(args.query, args.case_sensitive ? 'u' : 'iu'); }
-    catch { throw new ContractError('tool_pattern_invalid', 'search regular expression is invalid'); }
+    try {
+      expression = new RegExp(args.query, args.case_sensitive ? 'u' : 'iu');
+    }
+    catch {
+      throw new ContractError('tool_pattern_invalid', 'search regular expression is invalid');
+    }
     return (line) => expression.exec(line)?.index ?? -1;
   }
   const needle = args.case_sensitive ? args.query : args.query.toLocaleLowerCase();
@@ -238,22 +288,46 @@ function assertSafeFallbackRegex(pattern) {
     }
   }
   const groups = [{ quantified: false, alternation: false }];
-  let escaped = false; let inClass = false; let closedGroup = null;
+  let escaped = false;
+  let inClass = false;
+  let closedGroup = null;
   for (let index = 0; index < pattern.length; index += 1) {
     const character = pattern[index];
-    if (escaped) { escaped = false; closedGroup = null; continue; }
-    if (character === '\\') { escaped = true; continue; }
-    if (character === '[') { inClass = true; closedGroup = null; continue; }
-    if (character === ']' && inClass) { inClass = false; continue; }
+    if (escaped) {
+      escaped = false;
+      closedGroup = null;
+      continue;
+    }
+    if (character === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (character === '[') {
+      inClass = true;
+      closedGroup = null;
+      continue;
+    }
+    if (character === ']' && inClass) {
+      inClass = false;
+      continue;
+    }
     if (inClass) continue;
-    if (character === '(') { groups.push({ quantified: false, alternation: false }); closedGroup = null; continue; }
+    if (character === '(') {
+      groups.push({ quantified: false, alternation: false });
+      closedGroup = null;
+      continue;
+    }
     if (character === ')' && groups.length > 1) {
       closedGroup = groups.pop();
       groups.at(-1).quantified ||= closedGroup.quantified;
       groups.at(-1).alternation ||= closedGroup.alternation;
       continue;
     }
-    if (character === '|') { groups.at(-1).alternation = true; closedGroup = null; continue; }
+    if (character === '|') {
+      groups.at(-1).alternation = true;
+      closedGroup = null;
+      continue;
+    }
     if (character === '*' || character === '+' || character === '{') {
       if (closedGroup?.quantified || closedGroup?.alternation) {
         throw new ContractError('tool_pattern_unsafe', 'fallback regex contains a potentially exponential quantified group');
@@ -274,7 +348,12 @@ async function walkFiles(root, maxDepth, limit, signal, accept) {
     abort(signal);
     const current = pending.shift();
     let entries;
-    try { entries = await readdir(current.path, { withFileTypes: true }); } catch { skipped += 1; continue; }
+    try {
+      entries = await readdir(current.path, { withFileTypes: true });
+    } catch {
+      skipped += 1;
+      continue;
+    }
     entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
       abort(signal);
@@ -287,7 +366,10 @@ async function walkFiles(root, maxDepth, limit, signal, accept) {
         examined += 1;
         if (accept(relativePath)) files.push(full);
       }
-      if (examined >= MAX_FILES || files.length >= limit) { truncated = true; break; }
+      if (examined >= MAX_FILES || files.length >= limit) {
+        truncated = true;
+        break;
+      }
     }
   }
   if (pending.length > 0) truncated = true;
@@ -295,8 +377,12 @@ async function walkFiles(root, maxDepth, limit, signal, accept) {
 }
 
 function globMatch(relativePath, pattern) {
-  try { return matchesGlob(relativePath, pattern.replaceAll('\\', '/')); }
-  catch { throw new ContractError('tool_pattern_invalid', 'glob pattern is invalid'); }
+  try {
+    return matchesGlob(relativePath, pattern.replaceAll('\\', '/'));
+  }
+  catch {
+    throw new ContractError('tool_pattern_invalid', 'glob pattern is invalid');
+  }
 }
 
 function exactFileMatchesGlob(request) {
@@ -393,4 +479,6 @@ function abort(signal) {
   if (signal.aborted) throw new ContractError('tool_cancelled', 'tool was cancelled');
 }
 
-function invalid(message) { throw new ContractError('tool_schema_invalid', message); }
+function invalid(message) {
+  throw new ContractError('tool_schema_invalid', message);
+}

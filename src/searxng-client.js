@@ -124,8 +124,12 @@ export function normalizeWebResult(value) {
 function normalizeResult(value) {
   if (!value || !shortString(value.url) || !shortString(value.title)) return null;
   let url;
-  try { url = new URL(value.url); }
-  catch { return null; }
+  try {
+    url = new URL(value.url);
+  }
+  catch {
+    return null;
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
     || url.href.length > MAX_URL_CHARACTERS) return null;
   return Object.freeze({
@@ -167,9 +171,16 @@ async function boundedJson(response, maximum, signal) {
       if (length > maximum) throw new ContractError('web_search_response_too_large', 'SearXNG response exceeded the size bound');
       bytes.set(value, length - value.length);
     }
-  } catch (error) { void reader.cancel().catch(() => undefined); throw error; }
-  finally { reader.releaseLock(); }
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))); } catch {
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  }
+  finally {
+    reader.releaseLock();
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
+  } catch {
     throw new ContractError('web_search_response_invalid', 'SearXNG response was not valid UTF-8 JSON');
   }
 }
@@ -178,20 +189,33 @@ async function readWithSignal(operation, signal, cancel) {
   if (signal.aborted) throw signal.reason;
   let abort;
   const cancelled = new Promise((_, reject) => {
-    abort = () => { void Promise.resolve().then(cancel).catch(() => undefined); reject(signal.reason); };
+    abort = () => {
+      void Promise.resolve().then(cancel).catch(() => undefined);
+      reject(signal.reason);
+    };
     signal.addEventListener('abort', abort, { once: true });
   });
-  try { return await Promise.race([operation(), cancelled]); }
-  finally { signal.removeEventListener('abort', abort); }
+  try {
+    return await Promise.race([operation(), cancelled]);
+  }
+  finally {
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 function shortString(value) {
   return typeof value === 'string' && value.length > 0 && Array.from(value).length <= MAX_SOURCE_STRING_CHARACTERS;
 }
 
-function truncateCharacters(value, maximum) { return Array.from(value).slice(0, maximum).join(''); }
+function truncateCharacters(value, maximum) {
+  return Array.from(value).slice(0, maximum).join('');
+}
 
 function parseJson(value) {
-  try { return JSON.parse(value); }
-  catch { throw new ContractError('web_search_response_invalid', 'SearXNG response was not valid UTF-8 JSON'); }
+  try {
+    return JSON.parse(value);
+  }
+  catch {
+    throw new ContractError('web_search_response_invalid', 'SearXNG response was not valid UTF-8 JSON');
+  }
 }

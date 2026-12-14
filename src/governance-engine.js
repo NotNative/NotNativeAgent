@@ -204,12 +204,16 @@ export class GovernanceEngine {
     else this.#authorizationPins.delete(id);
   }
 
-  evidence(id) { return this.#evidence.get(id)?.record ?? null; }
+  evidence(id) {
+    return this.#evidence.get(id)?.record ?? null;
+  }
   evidenceBySource(sourceRef) {
     return Object.freeze([...this.#evidence.values()]
       .map((entry) => entry.record).filter((record) => record.sourceRef === sourceRef));
   }
-  decision(id) { return this.#decisions.get(id)?.record ?? null; }
+  decision(id) {
+    return this.#decisions.get(id)?.record ?? null;
+  }
 
   audit(limit = DEFAULT_AUDIT_ENTRIES) {
     const bounded = Number.isSafeInteger(limit)
@@ -254,7 +258,9 @@ export class GovernanceEngine {
     });
   }
 
-  async close() { await this.#store?.close(); }
+  async close() {
+    await this.#store?.close();
+  }
 
   // Identity reuse with different content is a drift, but throwing here left the
   // session permanently unrecoverable: the durable journal replays the original

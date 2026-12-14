@@ -16,7 +16,9 @@ export class CapabilityCache {
     // unknown instead of crashing the observation path that asked; record() fails fast
     // because a write with an unusable key is a caller bug worth naming.
     let key;
-    try { key = keyFor(resolution, operation, configVersion); }
+    try {
+      key = keyFor(resolution, operation, configVersion);
+    }
     catch (error) {
       if (error.code === 'capability_cache_invalid') return CAPABILITY_UNKNOWN;
       throw error;
@@ -37,7 +39,9 @@ export class CapabilityCache {
     if (this.#entries.size > MAX_ENTRIES) this.#entries.delete(this.#entries.keys().next().value);
   }
 
-  invalidate() { this.#entries.clear(); }
+  invalidate() {
+    this.#entries.clear();
+  }
 
   // Why: one place owns the recency contract (delete then re-insert), so a future
   // eviction change cannot be applied to one path and forgotten in the other.

@@ -116,7 +116,9 @@ export class ModelDialectRegistry {
     return true;
   }
 
-  snapshot(route) { return structuredClone(this.#profile(route, false)); }
+  snapshot(route) {
+    return structuredClone(this.#profile(route, false));
+  }
 
   async flush() {
     while (true) {
@@ -126,12 +128,18 @@ export class ModelDialectRegistry {
       const operation = this.#write();
       this.flushing = operation;
       let succeeded;
-      try { succeeded = await operation; } finally { if (this.flushing === operation) this.flushing = null; }
+      try {
+        succeeded = await operation;
+      } finally {
+        if (this.flushing === operation) this.flushing = null;
+      }
       if (!succeeded) return;
     }
   }
 
-  async close() { await this.flush(); }
+  async close() {
+    await this.flush();
+  }
 
   async #write() {
     const profiles = [...this.profiles.values()]
@@ -146,7 +154,9 @@ export class ModelDialectRegistry {
       this.dirty = true;
       this.telemetry?.record('model.dialect', 'failed', { code: 'dialect_store_write_failed' }, { reasonCode: error?.code });
       return false;
-    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+    } finally {
+      await rm(temporary, { force: true }).catch(() => undefined);
+    }
   }
 
   #profile(route, create = true) {
@@ -235,7 +245,9 @@ function decayFailures(failures) {
   return changed;
 }
 
-function boundedKey(value, maximum) { return String(value).slice(0, maximum); }
+function boundedKey(value, maximum) {
+  return String(value).slice(0, maximum);
+}
 
 function oldestProfileKey(profiles) {
   return [...profiles.values()].reduce((oldest, profile) => (
@@ -249,5 +261,9 @@ function validFailures(value) {
       && nonNegativeInteger(count) && count <= MAX_FAILURE_COUNT);
 }
 
-function nonNegativeInteger(value) { return Number.isSafeInteger(value) && value >= 0; }
-function validTimestamp(value) { return typeof value === 'string' && Number.isFinite(Date.parse(value)); }
+function nonNegativeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+function validTimestamp(value) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}

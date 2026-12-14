@@ -249,10 +249,21 @@ async function walkDirectory(root, args, signal) {
       const kind = entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : entry.isSymbolicLink() ? 'symlink' : 'other';
       const depth = current.depth + 1;
       if (!args.pattern || globMatch(relativePath, args.pattern)) {
-        let size = null; let modifiedMs = null;
-        try { const info = await stat(join(current.path, entry.name)); size = info.size; modifiedMs = info.mtimeMs; } catch { /* bounded listing tolerates races */ }
+        let size = null;
+        let modifiedMs = null;
+        try {
+          const info = await stat(join(current.path, entry.name));
+          size = info.size;
+          modifiedMs = info.mtimeMs;
+        } catch { /* bounded listing tolerates races */ }
         lines.push(entryLine(kind, relativePath, size, modifiedMs));
-        if (lines.length >= args.max_results) { truncated = true; return { lines, truncated, skipped, examined }; }
+        if (lines.length >= args.max_results) {
+          truncated = true;
+          return { lines,
+          truncated,
+          skipped,
+          examined };
+        }
       }
       if (entry.isDirectory() && depth < args.depth) pending.push({ path: join(current.path, entry.name), relativePath, depth });
     }
@@ -328,10 +339,18 @@ function entryLine(kind, path, size, modifiedMs) {
 
 function validateGlob(pattern) {
   if (typeof pattern !== 'string' || !pattern.length) throw invalid('pattern must be a non-empty glob string');
-  try { matchesGlob('probe', pattern); } catch { throw new ContractError('tool_pattern_invalid', 'glob pattern is invalid'); }
+  try {
+    matchesGlob('probe', pattern);
+  } catch {
+    throw new ContractError('tool_pattern_invalid', 'glob pattern is invalid');
+  }
 }
 function globMatch(path, pattern) {
-  try { return matchesGlob(path, pattern); } catch { throw new ContractError('tool_pattern_invalid', 'glob pattern is invalid'); }
+  try {
+    return matchesGlob(path, pattern);
+  } catch {
+    throw new ContractError('tool_pattern_invalid', 'glob pattern is invalid');
+  }
 }
 function requiredLegacy(legacy, name) {
   const definition = legacy.get(name);
@@ -351,5 +370,9 @@ function integer(value, fallback, minimum, maximum) {
   if (!Number.isSafeInteger(value) || value < minimum || value > maximum) throw invalid('integer argument is outside its bound');
   return value;
 }
-function abort(signal) { if (signal?.aborted) throw new ContractError('tool_cancelled', 'tool was cancelled'); }
-function invalid(message) { return new ContractError('tool_schema_invalid', message); }
+function abort(signal) {
+  if (signal?.aborted) throw new ContractError('tool_cancelled', 'tool was cancelled');
+}
+function invalid(message) {
+  return new ContractError('tool_schema_invalid', message);
+}

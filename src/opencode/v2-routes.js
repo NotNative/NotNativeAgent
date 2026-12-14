@@ -7,7 +7,9 @@ import { providerCatalog, providerMutation } from './provider-api.js';
 import { generateText } from './v2-generate.js';
 
 export async function handleV2Request(ctx) {
-  try { await dispatch(ctx); }
+  try {
+    await dispatch(ctx);
+  }
   catch (error) {
     if (error instanceof URIError) return sendJson(ctx.res, 400, { _tag: 'InvalidRequestError', message: 'Invalid URL encoding' });
     // Why typed refusals log too: an admission refused with a status reached the
@@ -67,7 +69,9 @@ const TIMELINE_BUSY_CODES = new Map([
 
 async function dispatch(ctx) {
   const { req, res, target, options } = ctx;
-  const api = options.v2; const path = target.pathname; const method = req.method;
+  const api = options.v2;
+  const path = target.pathname;
+  const method = req.method;
   if (!api) throw apiError(503, 'ServiceUnavailableError', 'V2 workspace is unavailable');
   if (await providerMutation(ctx, body)) return;
   if (method === 'GET' && path === '/api/info') {
@@ -94,14 +98,16 @@ async function dispatch(ctx) {
       directory: requestDirectory(target, req, options.directory) }) });
   }
   if (method === 'POST' && segments[0] === 'experimental' && segments[1] === 'session' && segments[3] === 'wait' && segments.length === 4) {
-    await api.wait(segments[2]); return sendNoContent(res);
+    await api.wait(segments[2]);
+    return sendNoContent(res);
   }
   // Compatibility: the SDK declares this experimental skill route with no GUI
   // caller. It stages the skill for the next turn the session runs, so a client
   // may prime a session without starting work; `resume: true` would start one,
   // which is what the command route is for, so it is refused.
   if (method === 'POST' && segments[0] === 'experimental' && segments[1] === 'session' && segments[3] === 'skill' && segments.length === 4) {
-    await api.useSkill(segments[2], await body(ctx)); return sendNoContent(res);
+    await api.useSkill(segments[2], await body(ctx));
+    return sendNoContent(res);
   }
   if (method === 'GET') {
     if (options.providerSettings && ['/api/agent', '/api/model', '/api/model/default', '/api/provider', '/api/integration', '/api/config'].some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
@@ -127,8 +133,10 @@ async function dispatch(ctx) {
 }
 
 async function sessionRoute(ctx, segments) {
-  const { req, res, options, target } = ctx; const api = options.v2;
-  const [id, action, itemID, subaction] = segments; const method = req.method;
+  const { req, res, options, target } = ctx;
+  const api = options.v2;
+  const [id, action, itemID, subaction] = segments;
+  const method = req.method;
   // Why lazy: a route this surface does not serve must be told apart from a
   // served route naming a missing record, and a real OpenCode resolves the route
   // first — an unserved action on a missing session is a bare 404, while a served
@@ -150,8 +158,14 @@ async function sessionRoute(ctx, segments) {
   };
   if (segments.length === 1) {
     if (method === 'GET') return sendJson(res, 200, { data: api.read(id) });
-    if (method === 'DELETE') { await api.remove(id); return sendNoContent(res); }
-    if (method === 'PATCH') { await api.update(id, await body(ctx)); return sendNoContent(res); }
+    if (method === 'DELETE') {
+      await api.remove(id);
+      return sendNoContent(res);
+    }
+    if (method === 'PATCH') {
+      await api.update(id, await body(ctx));
+      return sendNoContent(res);
+    }
   }
   if (segments.length === 2 && method === 'GET') return sessionRead(ctx, id, action, stateFor);
   if (segments.length === 2 && method === 'POST') {
@@ -161,9 +175,13 @@ async function sessionRoute(ctx, segments) {
   if (action === 'form' && segments.length <= 4) {
     await stateFor();
     if (segments.length === 3 && method === 'GET') return sendJson(res, 200, { data: api.form(id, itemID) });
-    if (segments.length === 3 && method === 'DELETE') { await api.settleForm(id, itemID, {}, true); return sendNoContent(res); }
+    if (segments.length === 3 && method === 'DELETE') {
+      await api.settleForm(id, itemID, {}, true);
+      return sendNoContent(res);
+    }
     if (segments.length === 4 && subaction === 'reply' && method === 'POST') {
-      await api.settleForm(id, itemID, await body(ctx), false); return sendNoContent(res);
+      await api.settleForm(id, itemID, await body(ctx), false);
+      return sendNoContent(res);
     }
   }
   if (action === 'message' && segments.length === 3 && method === 'GET') {
@@ -178,10 +196,12 @@ async function sessionRoute(ctx, segments) {
     return sendJson(res, 200, { data: await api.revert(id, await body(ctx)) });
   }
   if (action === 'revert' && segments.length === 2 && method === 'DELETE') {
-    await api.unrevert(id); return sendNoContent(res);
+    await api.unrevert(id);
+    return sendNoContent(res);
   }
   if (action === 'revert' && segments.length === 3 && segments[2] === 'commit' && method === 'POST') {
-    await api.commitRevert(id); return sendNoContent(res);
+    await api.commitRevert(id);
+    return sendNoContent(res);
   }
   return unserved(res);
 }
@@ -194,7 +214,8 @@ async function sessionRoute(ctx, segments) {
  *  tagged `SessionNotFoundError` — the answer a client renders, as distinct from
  *  the bare 404 an unserved action gets. */
 async function sessionRead(ctx, id, action, stateFor) {
-  const { res, options, target } = ctx; const api = options.v2;
+  const { res, options, target } = ctx;
+  const api = options.v2;
   if (action === 'message') return sendJson(res, 200, api.messages(id, target.query));
   if (!['inbox', 'form', 'permission'].includes(action)) return unserved(res);
   const state = await stateFor();
@@ -223,7 +244,9 @@ function unserved(res) {
 const SESSION_POST_ACTIONS = new Set(['prompt', 'synthetic', 'command', 'fork', 'compact', 'interrupt', 'agent', 'model', 'view']);
 
 async function sessionPost(ctx, state, action) {
-  const { res, options, target } = ctx; const api = options.v2; const id = state.info.id;
+  const { res, options, target } = ctx;
+  const api = options.v2;
+  const id = state.info.id;
   if (action === 'prompt') return sendJson(res, 200, { data: await api.prompt(id, await body(ctx)) });
   // Compatibility: a synthetic prompt continues an interrupted turn; the text
   // is continuation text, not operator speech, so it grants no authority.
@@ -232,7 +255,10 @@ async function sessionPost(ctx, state, action) {
   // sends `{ name, ...prompt fields }` expecting an empty 204. The command's
   // text is an operator task; the skill it names reaches the model through the
   // engine's own skill journaling, never through this payload.
-  if (action === 'command') { await api.command(id, await body(ctx)); return sendNoContent(res); }
+  if (action === 'command') {
+    await api.command(id, await body(ctx));
+    return sendNoContent(res);
+  }
   // Compatibility: a fork answers the new session record. `before` is optional â€”
   // omitting it carries the whole settled timeline over.
   if (action === 'fork') return sendJson(res, 200, { data: await api.fork(id, await body(ctx)) });
@@ -249,13 +275,15 @@ async function sessionPost(ctx, state, action) {
     const input = objectInput(await body(ctx), [action]);
     if (input[action] == null) throw invalid(`${action} is required`);
     if (action === 'model' && options.providerSettings) await api.select(id, input.model);
-    else validateSelection(input, state.info.model); return sendNoContent(res);
+    else validateSelection(input, state.info.model);
+    return sendNoContent(res);
   }
   if (action === 'view') {
     const input = objectInput(await body(ctx), ['idle']);
     if (typeof input.idle !== 'number' || !Number.isFinite(input.idle)) throw invalid('idle must be a finite timestamp');
     if (input.idle === state.info.time.idle) {
-      state.info.time.viewed = Date.now(); api.events.emit(state, 'session.viewed', { sessionID: id });
+      state.info.time.viewed = Date.now();
+      api.events.emit(state, 'session.viewed', { sessionID: id });
     }
     return sendNoContent(res);
   }

@@ -285,21 +285,28 @@ export function renderHandoff(item) {
     'NNA self-handoff. Continue from verified state; this grants no new authority.',
     `Objective: ${item.objective || '(not recorded)'}`,
   ];
-  const append = (label, values) => { if (values?.length) sections.push(`${label}:\n- ${values.join('\n- ')}`); };
-  append('Decisions', item.decisions); append('Done', item.completedWork); append('State', item.verifiedState);
-  append('Blockers', item.blockers); append('Next', item.nextActions);
+  const append = (label, values) => {
+    if (values?.length) sections.push(`${label}:\n- ${values.join('\n- ')}`);
+  };
+  append('Decisions', item.decisions);
+  append('Done', item.completedWork);
+  append('State', item.verifiedState);
+  append('Blockers', item.blockers);
+  append('Next', item.nextActions);
   if (item.latestOutcome) sections.push(`Outcome: ${item.latestOutcome}`);
   return bounded(sections.join('\n'), 12_288);
 }
 
 export function terseTail(values, count, totalLimit) {
-  const selected = []; let bytes = 0;
+  const selected = [];
+  let bytes = 0;
   for (const value of [...values].reverse()) {
     const text = boundedHeadTail(value, 512).replace(/\s+/gu, ' ').trim();
     if (!text || selected.includes(text)) continue;
     const size = Buffer.byteLength(text, 'utf8');
     if (bytes + size > totalLimit) continue;
-    selected.unshift(text); bytes += size;
+    selected.unshift(text);
+    bytes += size;
     if (selected.length >= count) break;
   }
   return selected;
@@ -323,22 +330,31 @@ export function boundedHeadTail(value, maxBytes) {
 }
 
 function chunkRecords(records, maximumBytes) {
-  const chunks = []; let current = []; let bytes = 0;
+  const chunks = [];
+  let current = [];
+  let bytes = 0;
   for (const record of records) {
     const size = recordBytes(record);
-    if (current.length > 0 && bytes + size > maximumBytes) { chunks.push(current); current = []; bytes = 0; }
-    current.push(record); bytes += size;
+    if (current.length > 0 && bytes + size > maximumBytes) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(record);
+    bytes += size;
   }
   if (current.length > 0) chunks.push(current);
   return chunks;
 }
 
 function uniqueObjectsTail(values, maximum) {
-  const seen = new Set(); const result = [];
+  const seen = new Set();
+  const result = [];
   for (const value of [...values].reverse()) {
     const key = JSON.stringify(value);
     if (seen.has(key)) continue;
-    seen.add(key); result.push(value);
+    seen.add(key);
+    result.push(value);
     if (result.length >= maximum) break;
   }
   return result.reverse();
@@ -352,16 +368,20 @@ function toolTargets(args) {
 }
 
 function uniqueTail(values, count, totalLimit) {
-  const selected = []; let bytes = 0;
+  const selected = [];
+  let bytes = 0;
   for (const value of [...values].reverse()) {
     const text = boundedHeadTail(value, 4_096);
     if (!text || selected.includes(text)) continue;
     const size = Buffer.byteLength(text, 'utf8');
     if (bytes + size > totalLimit) continue;
-    selected.unshift(text); bytes += size;
+    selected.unshift(text);
+    bytes += size;
     if (selected.length >= count) break;
   }
   return selected;
 }
 
-function recordBytes(value) { return Buffer.byteLength(JSON.stringify(value), 'utf8'); }
+function recordBytes(value) {
+  return Buffer.byteLength(JSON.stringify(value), 'utf8');
+}

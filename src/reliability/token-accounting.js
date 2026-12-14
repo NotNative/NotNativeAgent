@@ -45,7 +45,9 @@ export function measureProviderEnvelope(request, context = [], options = {}) {
       const counted = options.requestTokenCounter(request);
       if (!Number.isSafeInteger(counted) || counted < 0) throw new Error('invalid token count');
       inputTokens = counted;
-    } catch { degraded = true; }
+    } catch {
+      degraded = true;
+    }
   }
   const outputReserve = positiveInteger(options.outputReserveTokens) ?? 0;
   return Object.freeze({
@@ -350,7 +352,9 @@ function addSection(sections, id, value) {
   const serialized = serializedValue(value);
   const bytes = Buffer.byteLength(serialized, 'utf8');
   const current = sections.get(id) ?? { bytes: 0, tokens: 0, items: 0 };
-  current.bytes += bytes; current.tokens += estimateTokenValue(value); current.items += 1;
+  current.bytes += bytes;
+  current.tokens += estimateTokenValue(value);
+  current.items += 1;
   sections.set(id, current);
 }
 
@@ -398,13 +402,16 @@ function fieldState(sent, value) {
 
 function providerRequestShape(request) {
   const roles = {};
-  let assistantToolCallMessages = 0; let toolCalls = 0; let maxToolCallsPerMessage = 0;
+  let assistantToolCallMessages = 0;
+  let toolCalls = 0;
+  let maxToolCallsPerMessage = 0;
   for (const message of request.messages) {
     const role = sectionLabel(message?.role ?? 'unknown');
     roles[role] = (roles[role] ?? 0) + 1;
     const calls = Array.isArray(message?.tool_calls) ? message.tool_calls.length : 0;
     if (calls > 0) assistantToolCallMessages += 1;
-    toolCalls += calls; maxToolCallsPerMessage = Math.max(maxToolCallsPerMessage, calls);
+    toolCalls += calls;
+    maxToolCallsPerMessage = Math.max(maxToolCallsPerMessage, calls);
   }
   const tools = request.tools.slice(0, 128).map((tool) => Object.freeze({
     name: boundedToolName(tool?.function?.name), schema_bytes: serializedBytes(tool),
@@ -441,16 +448,28 @@ function serializedBytes(value) {
   return Buffer.byteLength(serializedValue(value), 'utf8');
 }
 function serializedValue(value) {
-  try { return JSON.stringify(value ?? null); }
-  catch { throw new ContractError('provider_envelope_invalid', 'provider envelope contains a non-JSON value'); }
+  try {
+    return JSON.stringify(value ?? null);
+  }
+  catch {
+    throw new ContractError('provider_envelope_invalid', 'provider envelope contains a non-JSON value');
+  }
 }
-function estimateBytes(bytes) { return Math.ceil(Math.max(0, bytes) / TOKEN_BYTE_RATIO); }
-function finiteNonnegative(value) { return Number.isFinite(value) && value >= 0 ? value : null; }
+function estimateBytes(bytes) {
+  return Math.ceil(Math.max(0, bytes) / TOKEN_BYTE_RATIO);
+}
+function finiteNonnegative(value) {
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
 function firstInteger(value, keys) {
   return keys.map((key) => value[key]).find((item) => Number.isSafeInteger(item) && item >= 0) ?? null;
 }
-function sumKnown(left, right) { return left !== null && right !== null ? left + right : null; }
-function digest(value) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
+function sumKnown(left, right) {
+  return left !== null && right !== null ? left + right : null;
+}
+function digest(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
 function aggregateMeasurement(value) {
   if (value.estimated === 0 && value.mixedAttempts === 0) return value.measuredAttempts > 0 ? 'provider' : 'unavailable';
   if (value.measured === 0 && value.mixedAttempts === 0) return 'estimated';

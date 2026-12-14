@@ -56,7 +56,9 @@ export class ModelRouter {
   }
 
   providerForProfile(profile) {
-    try { return this.providerFactory(profile, this.config.limits, this.providerOptions); }
+    try {
+      return this.providerFactory(profile, this.config.limits, this.providerOptions);
+    }
     catch (error) {
       if (error instanceof ContractError) throw error;
       const failure = new ContractError('route_provider_invalid', 'provider adapter creation failed for the selected route');

@@ -12,7 +12,9 @@ const TERMINAL = new Set([
   'escalation_pending', 'duplicate_ignored',
 ]);
 
-export function isIntermediateToolStatus(status) { return INTERMEDIATE.has(status); }
+export function isIntermediateToolStatus(status) {
+  return INTERMEDIATE.has(status);
+}
 export function isTerminalToolStatus(status) {
   return TERMINAL.has(status);
 }
@@ -29,8 +31,12 @@ const SUCCESSFUL = new Set(['succeeded', 'duplicate_ignored']);
 // warned about, not painted as execution failures.
 const WARNING = new Set(['completed_nonzero', 'invalid_request']);
 
-export function isNonFailureToolStatus(status) { return NON_FAILURE_TOOL_STATUSES.includes(status); }
-export function isSuccessfulToolStatus(status) { return SUCCESSFUL.has(status); }
+export function isNonFailureToolStatus(status) {
+  return NON_FAILURE_TOOL_STATUSES.includes(status);
+}
+export function isSuccessfulToolStatus(status) {
+  return SUCCESSFUL.has(status);
+}
 
 /** One severity reading of a tool lifecycle status: 'pending' | 'running' |
  *  'success' | 'warning' | 'failure'. Unknown statuses are failures by name,

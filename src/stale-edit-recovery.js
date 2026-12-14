@@ -59,8 +59,12 @@ function requireMatch(content, args) {
 }
 
 function countOccurrences(content, search) {
-  let count = 0; let offset = 0;
-  while ((offset = content.indexOf(search, offset)) !== -1) { count += 1; offset += search.length; }
+  let count = 0;
+  let offset = 0;
+  while ((offset = content.indexOf(search, offset)) !== -1) {
+    count += 1;
+    offset += search.length;
+  }
   return count;
 }
 

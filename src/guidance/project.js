@@ -33,13 +33,15 @@ export class ProjectGuidance {
       const item = await firstDocument(root, directory, AGENT_INSTRUCTION_NAMES,
         'agent_instructions', this.telemetry);
       if (!item || total + item.bytes > MAX_TOTAL_BYTES) continue;
-      instructions.push(item); total += item.bytes;
+      instructions.push(item);
+      total += item.bytes;
     }
     for (const directory of directoriesInScope) {
       if (instructions.length + memories.length >= MAX_DOCUMENTS) break;
       const item = await firstDocument(root, directory, ['NNA.md'], 'project_memory', this.telemetry);
       if (!item || total + item.bytes > MAX_TOTAL_BYTES) continue;
-      memories.push(item); total += item.bytes;
+      memories.push(item);
+      total += item.bytes;
     }
     // Invariant: mutable local memory is projected before portable repository instructions.
     // Later AGENTS.md content therefore wins when the two sources conflict.
@@ -89,7 +91,9 @@ async function readDocument(path) {
       length += bytesRead;
     }
     return length > MAX_DOCUMENT_BYTES ? null : buffer.subarray(0, length).toString('utf8');
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 function guidanceTargets(records) {
@@ -119,4 +123,7 @@ function inside(root, target) {
   return path === '' || (!path.startsWith('..') && !isAbsolute(path));
 }
 
-function pathDepth(root, path) { const value = relative(root, path); return value ? value.split(/[\\/]/u).length : 0; }
+function pathDepth(root, path) {
+  const value = relative(root, path);
+  return value ? value.split(/[\\/]/u).length : 0;
+}

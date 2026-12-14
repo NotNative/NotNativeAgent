@@ -54,17 +54,23 @@ export class BrowserSessionManager {
     this.resolveHost = options.resolveHost;
     this.secretBroker = options.secretBroker ?? null;
     this.sessionId = options.sessionId ?? 'session';
-    this.browser = null; this.context = null; this.page = null; this.pagePromise = null;
+    this.browser = null;
+    this.context = null;
+    this.page = null;
+    this.pagePromise = null;
     this.workspaceServer = null;
     this.activeLoopbackOrigin = null;
     this.activeLoopbackDestination = null;
-    this.refs = new Map(); this.secretValues = new Set();
+    this.refs = new Map();
+    this.secretValues = new Set();
   }
 
   async classifyUrl(value, options = {}) {
     const url = normalizeHttpUrl(value);
     let destination;
-    try { destination = await this.policy.classify(url); }
+    try {
+      destination = await this.policy.classify(url);
+    }
     catch (error) {
       if (!options.reviewableLoopback || error?.code !== 'web_fetch_destination_blocked' || !isExactLoopbackUrl(url)) throw error;
       destination = 'reviewable_loopback_origin';
@@ -93,7 +99,9 @@ export class BrowserSessionManager {
   }
 
   async execute(args, signal, execution = {}) {
-    try { return await this.#execute(args, signal, execution); }
+    try {
+      return await this.#execute(args, signal, execution);
+    }
     catch (error) {
       if (error instanceof ContractError) throw error;
       throw browserOperationFailure(args?.action, error);
@@ -102,7 +110,10 @@ export class BrowserSessionManager {
 
   async #execute(args, signal, execution = {}) {
     if (signal?.aborted) throw new ContractError('tool_cancelled', 'browser operation was cancelled');
-    if (args.action === 'close') { await this.close(); return result('Browser session closed.', { action: 'close' }); }
+    if (args.action === 'close') {
+      await this.close();
+      return result('Browser session closed.', { action: 'close' });
+    }
     const page = await this.#page();
     if (args.action === 'navigate') {
       const destination = args.path
@@ -113,7 +124,9 @@ export class BrowserSessionManager {
       this.activeLoopbackOrigin = ['reviewable_loopback_origin', 'managed_workspace_origin'].includes(destination.destination)
         ? destination.url.origin : null;
       this.activeLoopbackDestination = this.activeLoopbackOrigin ? destination.destination : null;
-      try { await page.goto(destination.url.href, { waitUntil: 'domcontentloaded', timeout: 45_000 }); }
+      try {
+        await page.goto(destination.url.href, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+      }
       catch (error) {
         this.activeLoopbackOrigin = previousLoopbackOrigin;
         this.activeLoopbackDestination = previousLoopbackDestination;
@@ -148,9 +161,16 @@ export class BrowserSessionManager {
   }
 
   async close() {
-    const context = this.context; const browser = this.browser;
-    this.page = null; this.pagePromise = null; this.context = null; this.browser = null;
-    this.refs.clear(); this.secretValues.clear(); this.activeLoopbackOrigin = null; this.activeLoopbackDestination = null;
+    const context = this.context;
+    const browser = this.browser;
+    this.page = null;
+    this.pagePromise = null;
+    this.context = null;
+    this.browser = null;
+    this.refs.clear();
+    this.secretValues.clear();
+    this.activeLoopbackOrigin = null;
+    this.activeLoopbackDestination = null;
     // The browser owns its contexts. Closing Chromium first avoids waiting
     // indefinitely on a page/context that is stalled in navigation or challenge code.
     await browser?.close().catch(() => undefined);
@@ -179,8 +199,12 @@ export class BrowserSessionManager {
     if (this.page) return this.page;
     if (this.pagePromise) return this.pagePromise;
     this.pagePromise = this.#openPage();
-    try { return await this.pagePromise; }
-    finally { this.pagePromise = null; }
+    try {
+      return await this.pagePromise;
+    }
+    finally {
+      this.pagePromise = null;
+    }
   }
 
   async #openPage() {
@@ -190,8 +214,13 @@ export class BrowserSessionManager {
     await this.context.route('**/*', async (route) => {
       const value = route.request().url();
       if (/^(?:about:blank|data:|blob:)/u.test(value)) return route.continue();
-      try { await this.classifyRouteUrl(value); return route.continue(); }
-      catch { return route.abort('blockedbyclient'); }
+      try {
+        await this.classifyRouteUrl(value);
+        return route.continue();
+      }
+      catch {
+        return route.abort('blockedbyclient');
+      }
     });
     this.page = await this.context.newPage();
     return this.page;
@@ -205,7 +234,8 @@ export class BrowserSessionManager {
     })), MAX_ELEMENTS);
     this.refs.clear();
     const lines = elements.map((item) => {
-      const ref = `e${item.index + 1}`; this.refs.set(ref, item.index);
+      const ref = `e${item.index + 1}`;
+      this.refs.set(ref, item.index);
       return `[${ref}] <${item.tag}${item.type ? ` type=${item.type}` : ''}${item.role ? ` role=${item.role}` : ''}> ${item.text}`;
     });
     return `${summary}\n\nInteractive elements (${lines.length}):\n${lines.join('\n')}`;
@@ -261,9 +291,19 @@ async function validateBrowseArgs(args, manager) {
   const missing = required.find((key) => typeof args[key] !== 'string' || !args[key].length);
   if (missing) throw invalid(`browser action "${args.action}" requires argument "${missing}"`);
   const normalized = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
-  let destination = null; let origin = null;
-  if (args.action === 'navigate' && args.url) { const checked = await manager.classifyUrl(args.url, { reviewableLoopback: true }); normalized.url = checked.url.href; destination = checked.destination; origin = checked.url.origin; }
-  if (args.action === 'navigate' && args.path) { const checked = await manager.classifyWorkspacePath(args.path); normalized.path = checked.path; destination = 'managed_workspace_origin'; }
+  let destination = null;
+  let origin = null;
+  if (args.action === 'navigate' && args.url) {
+    const checked = await manager.classifyUrl(args.url, { reviewableLoopback: true });
+    normalized.url = checked.url.href;
+    destination = checked.destination;
+    origin = checked.url.origin;
+  }
+  if (args.action === 'navigate' && args.path) {
+    const checked = await manager.classifyWorkspacePath(args.path);
+    normalized.path = checked.path;
+    destination = 'managed_workspace_origin';
+  }
   return { args: normalized, resolved: { action: args.action, destination, origin, path: normalized.path ?? null, readOnly: ['navigate', 'inspect', 'close'].includes(args.action) } };
 }
 
@@ -282,11 +322,16 @@ async function startWorkspaceServer(paths) {
         'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
       });
       response.end(body);
-    } catch { respond(response, 404, 'Not found'); }
+    } catch {
+      respond(response, 404, 'Not found');
+    }
   });
   await new Promise((done, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => { server.off('error', reject); done(); });
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      done();
+    });
   });
   server.unref();
   const address = server.address();
@@ -301,11 +346,16 @@ function respond(response, status, content) {
 
 function normalizeHttpUrl(value) {
   let url;
-  try { url = new URL(removeUrlWhitespace(value)); } catch { throw invalid('browser argument "url" is not a valid HTTP(S) URL'); }
+  try {
+    url = new URL(removeUrlWhitespace(value));
+  } catch {
+    throw invalid('browser argument "url" is not a valid HTTP(S) URL');
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw invalid('browser argument "url" must be a bare HTTP(S) URL without embedded credentials');
   }
-  url.hash = ''; return url;
+  url.hash = '';
+  return url;
 }
 function isExactLoopbackUrl(url) {
   return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase());
@@ -314,8 +364,15 @@ function normalizeRoot(value) {
   if (typeof value !== 'string' || !isAbsolute(value)) throw new ContractError('browser_root_invalid', 'browser session root must be absolute');
   return resolve(value);
 }
-function result(content, metadata) { return { content, metadata }; }
-function metadata(action, page, extra = {}) { return { action, url: page.url(), ...extra }; }
+function result(content, metadata) {
+  return { content,
+  metadata };
+}
+function metadata(action, page, extra = {}) {
+  return { action,
+  url: page.url(),
+  ...extra };
+}
 function invalid(message = 'web_browse arguments do not match the requested browser action') {
   return new ContractError('tool_schema_invalid', message);
 }

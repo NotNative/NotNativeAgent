@@ -125,7 +125,10 @@ function layoutReceipt(marker, fields, width) {
   let row = '';
   for (const field of fields) {
     const piece = row ? ` | ${field}` : field;
-    if (displayWidth(`${prefix}${row}${piece}`) <= width) { row += piece; continue; }
+    if (displayWidth(`${prefix}${row}${piece}`) <= width) {
+      row += piece;
+      continue;
+    }
     if (row) {
       rows.push(`${prefix}${row}`);
       prefix = nextLead;

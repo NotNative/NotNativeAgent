@@ -84,14 +84,20 @@ export async function loadManagedMcpCredentials(paths, environment = process.env
 
 async function readStore(path) {
   let bytes;
-  try { bytes = await readFile(path); } catch (error) {
+  try {
+    bytes = await readFile(path);
+  } catch (error) {
     if (error.code === 'ENOENT') return { format_version: 1, credentials: {} };
     throw error;
   }
   if (bytes.length > MAX_FILE_BYTES) throw invalidStore();
   let document;
-  try { document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-  catch (error) { throw invalidStore(error); }
+  try {
+    document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  }
+  catch (error) {
+    throw invalidStore(error);
+  }
   if (document?.format_version !== 1 || !document.credentials || typeof document.credentials !== 'object' || Array.isArray(document.credentials)) throw invalidStore();
   if (Object.keys(document.credentials).length > MAX_CREDENTIALS) throw invalidStore();
   for (const [reference, token] of Object.entries(document.credentials)) {
@@ -143,14 +149,18 @@ async function mutateStore(path, operation) {
   const lock = new SessionLock(dirname(path), 'mcp-credentials');
   const prior = PATH_TAILS.get(path) ?? Promise.resolve();
   let releaseTurn;
-  const turn = new Promise((resolveTurn) => { releaseTurn = resolveTurn; });
+  const turn = new Promise((resolveTurn) => {
+    releaseTurn = resolveTurn;
+  });
   PATH_TAILS.set(path, turn);
   try {
     await prior;
     await acquireStoreLock(lock);
     return await operation(await readStore(path));
   } finally {
-    try { await lock.release(); }
+    try {
+      await lock.release();
+    }
     finally {
       releaseTurn();
       if (PATH_TAILS.get(path) === turn) PATH_TAILS.delete(path);
@@ -160,7 +170,10 @@ async function mutateStore(path, operation) {
 
 async function acquireStoreLock(lock) {
   for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt += 1) {
-    try { await lock.acquire(); return; }
+    try {
+      await lock.acquire();
+      return;
+    }
     catch (error) {
       if (error?.code !== 'session_locked') throw error;
       await new Promise((resolveDelay) => setTimeout(resolveDelay, LOCK_RETRY_MS));

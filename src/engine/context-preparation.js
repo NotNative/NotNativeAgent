@@ -142,8 +142,12 @@ function compressionTriggerKey(horizon, sourceFingerprint) {
 function sourceRecordsFingerprint(records) {
   const hash = createHash('sha256');
   for (const record of records) {
-    try { hash.update(JSON.stringify(record)); }
-    catch { hash.update(recordIdentity(record)); }
+    try {
+      hash.update(JSON.stringify(record));
+    }
+    catch {
+      hash.update(recordIdentity(record));
+    }
     hash.update('\n');
   }
   return hash.digest('hex');

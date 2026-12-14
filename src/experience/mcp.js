@@ -39,12 +39,16 @@ export async function deleteConfiguredMcpServer(workspace, id, publish) {
     ? { ...result, credentialCleanup: { status: 'retained', references } } : result;
 }
 
-export function isMcpCredentialCleanupPending(workspace) { return CREDENTIAL_CLEANUP.has(workspace); }
+export function isMcpCredentialCleanupPending(workspace) {
+  return CREDENTIAL_CLEANUP.has(workspace);
+}
 
 export async function withMcpCredentialMutation(workspace, operation) {
   if (CREDENTIAL_CLEANUP.has(workspace)) throw new ContractError('mcp_credentials_busy', 'MCP credential cleanup is in progress');
   MCP_MUTATIONS.set(workspace, (MCP_MUTATIONS.get(workspace) ?? 0) + 1);
-  try { return await operation(); }
+  try {
+    return await operation();
+  }
   finally {
     const remaining = MCP_MUTATIONS.get(workspace) - 1;
     if (remaining > 0) MCP_MUTATIONS.set(workspace, remaining);
@@ -72,7 +76,9 @@ export async function cleanupUnreferencedMcpCredential(workspace, reference, con
       new Promise((resolve) => setTimeout(resolve, MCP_CREATION_BARRIER_MS)),
     ]);
     return await deleteUnreferencedMcpCredential(workspace, reference);
-  } finally { CREDENTIAL_CLEANUP.delete(workspace); }
+  } finally {
+    CREDENTIAL_CLEANUP.delete(workspace);
+  }
 }
 
 async function deleteUnreferencedMcpCredential(workspace, reference) {

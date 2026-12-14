@@ -49,7 +49,11 @@ export function normalizeWebFetchConfig(value) {
 
 export function normalizeTrustedOrigin(value) {
   let url;
-  try { url = new URL(value); } catch { throw invalid(); }
+  try {
+    url = new URL(value);
+  } catch {
+    throw invalid();
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
     || !['', '/'].includes(url.pathname) || url.search || url.hash) throw invalid();
   // Why: the projected family view must stay inside its 24,576-byte response bound.

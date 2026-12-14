@@ -8,7 +8,9 @@ import { governanceFingerprint } from './governance/contracts.js';
 export function terminalEvidence(row) {
   return ['succeeded', 'failed', 'cancelled', 'timed_out', 'denied', 'skipped', 'unknown_effect'].includes(row.status);
 }
-export function telemetryStatus(state) { return state === 'completed' ? 'succeeded' : state; }
+export function telemetryStatus(state) {
+  return state === 'completed' ? 'succeeded' : state;
+}
 export function evidencePacket(rows) {
   const counts = {}, reasons = {}, turns = new Set(), sessions = new Set();
   for (const row of rows) {
@@ -23,9 +25,15 @@ export function evidencePacket(rows) {
     diagnosis: diagnoseDreamEvidence(rows),
   };
 }
-export function workspaceKey(root) { return createHash('sha256').update(root).digest('hex').slice(0, 32); }
-export function fingerprint(value) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
-export function cancelled() { return Object.assign(new Error('dream stage cancelled by foreground activity'), { code: 'dream_cancelled' }); }
+export function workspaceKey(root) {
+  return createHash('sha256').update(root).digest('hex').slice(0, 32);
+}
+export function fingerprint(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+export function cancelled() {
+  return Object.assign(new Error('dream stage cancelled by foreground activity'), { code: 'dream_cancelled' });
+}
 export function nnmHook(health) {
   return health?.bundles?.find((item) => item.bundle === 'notnative-memory' && item.status === 'loaded') ?? null;
 }

@@ -151,7 +151,9 @@ async function resolveExecutable(value, options) {
     // would resolve binaries against the agent's (possibly workspace) CWD.
     if (!pathModule.isAbsolute(directory)) continue;
     for (const suffix of suffixes) {
-      try { return await executableFile(pathModule.join(directory, `${value}${suffix}`), platform); } catch { /* continue bounded PATH search */ }
+      try {
+        return await executableFile(pathModule.join(directory, `${value}${suffix}`), platform);
+      } catch { /* continue bounded PATH search */ }
     }
   }
   throw new ContractError('elevation_executable_not_found', 'elevated executable was not found in the installed command path');

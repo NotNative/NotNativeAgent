@@ -49,7 +49,11 @@ export function hostedBrowserBindingFrom(value) {
   const { url, token } = value;
   if (typeof url !== 'string') return null;
   let parsed;
-  try { parsed = new URL(url); } catch { return null; }
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
   if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port
     || Number(parsed.port) < 1 || Number(parsed.port) > 65_535
     || parsed.pathname !== ROUTE || parsed.search || parsed.hash || parsed.username || parsed.password) return null;
@@ -79,8 +83,16 @@ export function hostedBrowserBindingFromEnvironment(environment = {}) {
 export async function readHostedBrowserBinding(path, { read = readFile } = {}) {
   if (typeof path !== 'string' || path.length === 0) return null;
   let text;
-  try { text = await read(path, 'utf8'); } catch { return null; }
-  try { return hostedBrowserBindingFrom(JSON.parse(text)); } catch { return null; }
+  try {
+    text = await read(path, 'utf8');
+  } catch {
+    return null;
+  }
+  try {
+    return hostedBrowserBindingFrom(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
 
 /** Resolves the binding once, environment first, then a named capability file. */
@@ -113,7 +125,11 @@ const CAPABILITY_FILE = 'nna-browser.json';
 async function instanceDirs(root, readdir) {
   const base = join(root, 'run', 'instances');
   let entries;
-  try { entries = await readdir(base, { withFileTypes: true }); } catch { return []; }
+  try {
+    entries = await readdir(base, { withFileTypes: true });
+  } catch {
+    return [];
+  }
   return entries.filter((entry) => entry.isDirectory()).map((entry) => join(base, entry.name)).reverse();
 }
 
@@ -146,13 +162,25 @@ const ORIGIN_SOURCES = Object.freeze([
 /** The origin one JSON file names, or null when it names none. */
 async function originFromFile(root, source, read) {
   let text;
-  try { text = await read(join(root, source.file), 'utf8'); } catch { return null; }
+  try {
+    text = await read(join(root, source.file), 'utf8');
+  } catch {
+    return null;
+  }
   let value;
-  try { value = JSON.parse(text); } catch { return null; }
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
   const named = source.pick(value);
   if (typeof named !== 'string') return null;
   let parsed;
-  try { parsed = new URL(named); } catch { return null; }
+  try {
+    parsed = new URL(named);
+  } catch {
+    return null;
+  }
   // Only a loopback origin is usable, for the same reason a binding must be.
   if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port) return null;
   return `http://127.0.0.1:${parsed.port}`;
@@ -217,7 +245,9 @@ export async function originAnswers({ origin, fetcher = fetch, timeoutMs = 2_500
       signal: AbortSignal.timeout(timeoutMs),
     });
     return response.ok ? Object.freeze({ url: `${origin}${ROUTE}`, token: null }) : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -282,14 +312,18 @@ async function readPaneReply(response) {
     throw unavailable('the browser reply exceeded its bound', 'hosted_browser_reply_large');
   }
   let text;
-  try { text = await response.text(); } catch (error) {
+  try {
+    text = await response.text();
+  } catch (error) {
     throw unavailable('the browser reply could not be read', 'hosted_browser_reply_invalid', error);
   }
   if (Buffer.byteLength(text) > REPLY_BYTES) {
     throw unavailable('the browser reply exceeded its bound', 'hosted_browser_reply_large');
   }
   let result;
-  try { result = JSON.parse(text); } catch {
+  try {
+    result = JSON.parse(text);
+  } catch {
     throw unavailable(`OpenChamber answered HTTP ${response.status} without a browser result`, 'hosted_browser_reply_invalid');
   }
   if (response.status === 401) throw unavailable('OpenChamber did not accept this browser credential', 'hosted_browser_unauthorized');

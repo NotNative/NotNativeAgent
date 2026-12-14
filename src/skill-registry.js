@@ -127,7 +127,9 @@ export class SkillRegistry {
   // Why: a pending skill promotes at the next turn start, so an invocation whose
   // turn never came must retract its queueing or the workflow binds to work the
   // caller never opened.
-  unqueueUser(id) { return this.#pendingUser.delete(id); }
+  unqueueUser(id) {
+    return this.#pendingUser.delete(id);
+  }
 
   beginTurn() {
     this.#active.clear();
@@ -136,9 +138,15 @@ export class SkillRegistry {
     return this.active();
   }
 
-  active() { return Object.freeze([...this.#active.values()]); }
-  loadedIds() { return Object.freeze([...this.#active.keys()]); }
-  diagnostics() { return Object.freeze([...this.#diagnostics]); }
+  active() {
+    return Object.freeze([...this.#active.values()]);
+  }
+  loadedIds() {
+    return Object.freeze([...this.#active.keys()]);
+  }
+  diagnostics() {
+    return Object.freeze([...this.#diagnostics]);
+  }
 }
 
 function normalizeRegistryHostSkills(values) {
@@ -247,7 +255,10 @@ async function skillFiles(root) {
   try {
     const rootStat = await lstat(root);
     if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return [];
-  } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
   const result = [];
   const first = await readdir(root, { withFileTypes: true });
   for (const entry of first.slice(0, 512)) {
@@ -264,7 +275,9 @@ async function skillFiles(root) {
   return result.sort();
 }
 
-function isSkillFile(name) { return name === 'SKILL.md' || (extname(name).toLowerCase() === '.md' && name.toLowerCase().endsWith('.skill.md')); }
+function isSkillFile(name) {
+  return name === 'SKILL.md' || (extname(name).toLowerCase() === '.md' && name.toLowerCase().endsWith('.skill.md'));
+}
 
 function parseSkillFile(text, path, scope) {
   const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/u);
@@ -316,11 +329,17 @@ function exactStringArgument(args, key, minimum, maximum, code) {
   return { args: { [key]: args[key].trim() }, resolved: { source: 'skill_catalog' } };
 }
 
-function scalar(value) { return value.trim().replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/u, '$1$2'); }
+function scalar(value) {
+  return value.trim().replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/u, '$1$2');
+}
 function list(value) {
   if (!value) return [];
   const text = String(value).trim();
   return text.replace(/^\[|\]$/gu, '').split(',').map((item) => scalar(item).trim()).filter(Boolean);
 }
-function tokens(value) { return [...new Set(String(value).toLowerCase().match(/[a-z0-9_.-]{2,}/gu) ?? [])]; }
-function score(query, document) { return query.reduce((sum, term) => sum + (document.includes(term) ? 1 : document.some((word) => word.includes(term)) ? 0.5 : 0), 0); }
+function tokens(value) {
+  return [...new Set(String(value).toLowerCase().match(/[a-z0-9_.-]{2,}/gu) ?? [])];
+}
+function score(query, document) {
+  return query.reduce((sum, term) => sum + (document.includes(term) ? 1 : document.some((word) => word.includes(term)) ? 0.5 : 0), 0);
+}

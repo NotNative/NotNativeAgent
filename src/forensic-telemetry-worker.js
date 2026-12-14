@@ -65,8 +65,11 @@ try {
   cleanup();
   parentPort.postMessage({ type: 'ready', dbPath: workerData.dbPath });
 } catch (error) {
-  try { db?.close(); } catch { /* Invariant: startup failure remains the primary diagnostic. */ }
-  db = null; insert = null;
+  try {
+    db?.close();
+  } catch { /* Invariant: startup failure remains the primary diagnostic. */ }
+  db = null;
+  insert = null;
   parentPort.postMessage({ type: 'fatal', code: 'telemetry_open_failed', message: safeMessage(error) });
 }
 
@@ -78,8 +81,16 @@ parentPort.on('message', (message) => {
     else if (message.type === 'support_page') respond(message.id, supportPage(message.options));
     else if (message.type === 'open_spans') respond(message.id, openSpans(message.limit));
     else if (message.type === 'health') respond(message.id, health());
-    else if (message.type === 'flush') { checkpoint(); respond(message.id, health()); }
-    else if (message.type === 'close') { checkpoint(); db.close(); db = null; respond(message.id, { closed: true }); }
+    else if (message.type === 'flush') {
+      checkpoint();
+      respond(message.id, health());
+    }
+    else if (message.type === 'close') {
+      checkpoint();
+      db.close();
+      db = null;
+      respond(message.id, { closed: true });
+    }
   } catch (error) {
     respondFailure(message, safeMessage(error));
   }
@@ -103,13 +114,17 @@ function query(options = {}) {
   const clauses = [];
   const parameters = [];
   for (const [column, value] of [['session_id', options.sessionId], ['turn_id', options.turnId], ['event_name', options.eventName], ['status', options.status]]) {
-    if (typeof value === 'string' && value.length > 0) { clauses.push(`${column} = ?`); parameters.push(value); }
+    if (typeof value === 'string' && value.length > 0) {
+      clauses.push(`${column} = ?`);
+      parameters.push(value);
+    }
   }
   // Why (OCR dream-coordinator finding #2, high): an exclusive id floor lets callers
   // paginate past the newest-window limit and harvest evidence older than one page
   // without re-reading committed rows.
   if (Number.isSafeInteger(options.afterId) && options.afterId >= 0) {
-    clauses.push('id > ?'); parameters.push(options.afterId);
+    clauses.push('id > ?');
+    parameters.push(options.afterId);
   }
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = db.prepare(`SELECT * FROM events ${where} ORDER BY id DESC LIMIT ?`).all(...parameters, limit);
@@ -147,8 +162,14 @@ function openSpans(limitValue) {
 }
 
 function decode(row) {
-  try { return { ...row, payload: JSON.parse(row.payload) }; }
-  catch { return { ...row, payload: { _nna_telemetry: 'payload_decode_failed' } }; }
+  try {
+    return { ...row,
+    payload: JSON.parse(row.payload) };
+  }
+  catch {
+    return { ...row,
+    payload: { _nna_telemetry: 'payload_decode_failed' } };
+  }
 }
 
 function cleanup() {
@@ -178,7 +199,9 @@ function cleanup() {
 function databaseBytes() {
   let total = 0;
   for (const path of [workerData.dbPath, `${workerData.dbPath}-wal`, `${workerData.dbPath}-shm`]) {
-    try { total += statSync(path).size; } catch { /* absent sidecar */ }
+    try {
+      total += statSync(path).size;
+    } catch { /* absent sidecar */ }
   }
   return total;
 }

@@ -15,14 +15,20 @@ export class ProcessFatalBoundary {
     this.writeMarker = options.writeMarker ?? ((marker) => appendFatalMarker(options.logPath, marker));
     this.timeoutMs = options.timeoutMs ?? 1_000;
     this.version = options.version ?? 'unknown';
-    this.onUnhandledRejection = (reason) => { void this.#trip('unhandled_rejection', reason); };
-    this.onUncaughtException = (error) => { void this.#trip('uncaught_exception', error); };
+    this.onUnhandledRejection = (reason) => {
+      void this.#trip('unhandled_rejection', reason);
+    };
+    this.onUncaughtException = (error) => {
+      void this.#trip('uncaught_exception', error);
+    };
     this.onExit = (code) => {
       // Invariant: a tripped fatal boundary records process_fatal as the authoritative terminal
       // event; a later info-severity process_exit would misattribute that death as orderly.
       if (this.#tripped || this.#exited) return;
       this.#exited = true;
-      try { this.writeMarker(processLifecycleMarker(code, this.process.signalCode, this.version)); } catch { /* lifecycle logging is best-effort */ }
+      try {
+        this.writeMarker(processLifecycleMarker(code, this.process.signalCode, this.version));
+      } catch { /* lifecycle logging is best-effort */ }
     };
   }
 
@@ -48,15 +54,23 @@ export class ProcessFatalBoundary {
     this.#cleanup.clear();
   }
 
-  get completion() { return this.#completion; }
+  get completion() {
+    return this.#completion;
+  }
 
   #trip(kind, error) {
     if (this.#tripped) return this.#completion;
     this.#tripped = true;
     this.process.exitCode = 1;
-    try { this.writeMarker(fatalMarker(kind, error, this.version)); } catch { /* fatal logging is best-effort */ }
+    try {
+      this.writeMarker(fatalMarker(kind, error, this.version));
+    } catch { /* fatal logging is best-effort */ }
     const cleanup = [...this.#cleanup].map((operation) => {
-      try { return Promise.resolve(operation()); } catch (cleanupError) { return Promise.reject(cleanupError); }
+      try {
+        return Promise.resolve(operation());
+      } catch (cleanupError) {
+        return Promise.reject(cleanupError);
+      }
     });
     this.#completion = settleBeforeDeadline(cleanup, this.timeoutMs)
       .finally(() => this.exit(1));
@@ -98,7 +112,9 @@ function appendFatalMarker(path, marker) {
 function settleBeforeDeadline(operations, timeoutMs) {
   if (operations.length === 0) return Promise.resolve();
   let timer;
-  const deadline = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
   return Promise.race([Promise.allSettled(operations), deadline]).finally(() => clearTimeout(timer));
 }
 

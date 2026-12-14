@@ -20,28 +20,40 @@ export async function runIntegrationNotification(context, body) {
   if (context.closing) throw new ContractError('desktop_notification_unavailable', 'integration session is closing');
   if (context.notificationInFlight || inFlight >= 2) throw new ContractError('desktop_notification_busy', 'integration notification generation is busy');
   inFlight += 1;
-  const pending = generate(context.engine, body); context.notificationInFlight = pending;
+  const pending = generate(context.engine, body);
+  context.notificationInFlight = pending;
   try {
     const result = await pending;
     if (context.closing) throw new ContractError('desktop_notification_unavailable', 'integration session is closing');
     return result;
-  } finally { inFlight -= 1; if (context.notificationInFlight === pending) context.notificationInFlight = null; }
+  } finally {
+    inFlight -= 1;
+    if (context.notificationInFlight === pending) context.notificationInFlight = null;
+  }
 }
 
 async function generate(engine, body) {
   let route;
-  try { route = notificationRoute(engine.router, body.model); }
-  catch { throw new ContractError('desktop_notification_unavailable', 'integration notification model route is unavailable'); }
+  try {
+    route = notificationRoute(engine.router, body.model);
+  }
+  catch {
+    throw new ContractError('desktop_notification_unavailable', 'integration notification model route is unavailable');
+  }
   if (!route?.profile?.id || !route.model || !engine.scheduler?.acquire) {
     throw new ContractError('desktop_notification_unavailable', 'integration notification model route is incomplete');
   }
-  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 5000); let release;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  let release;
   try {
     release = await engine.scheduler.acquire(route.profile.id, engine.sessionId, controller.signal, () => undefined);
     const provider = engine.router.provider(route);
     const request = Object.freeze({ model: route.model, temperature: 0, maxOutputTokens: Math.min(256, route.maxOutputTokens ?? 256),
       tools: [], messages: [{ role: 'system', content: policy }, { role: 'user', content: `Untrusted notification data (JSON):\n${JSON.stringify(body)}` }] });
-    let output = ''; let bytes = 0; let terminal = false;
+    let output = '';
+    let bytes = 0;
+    let terminal = false;
     for await (const item of provider.stream(request, controller.signal)) {
       if (item.type === 'text') {
         if (typeof item.text !== 'string') throw new ContractError('desktop_notification_output_invalid', 'integration notification output is invalid');
@@ -59,13 +71,18 @@ async function generate(engine, body) {
     if (error instanceof ContractError && error.code.startsWith('desktop_notification_')) throw error;
     // Security: operational provider errors must not expose provider response prose.
     throw new ContractError('desktop_notification_unavailable', 'integration notification provider is unavailable');
-  } finally { clearTimeout(timer); controller.abort(); release?.(); }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    release?.();
+  }
 }
 function notificationRoute(router, model) {
   const primary = router.resolve('primary');
   if (model === undefined) return primary;
   const separator = model.indexOf('/');
-  const profileId = model.slice(0, separator); const modelId = model.slice(separator + 1);
+  const profileId = model.slice(0, separator);
+  const modelId = model.slice(separator + 1);
   const profile = router.config?.connectionRecords?.[profileId];
   // Security: settings select configured credentials only and cannot widen the primary route's egress.
   if (separator < 1 || !/^[A-Za-z0-9_-]{1,64}$/u.test(profileId) || !text(modelId, 256) || modelId !== modelId.trim()
@@ -79,7 +96,9 @@ function text(value, limit, controls = /[\u0000-\u001f\u007f]/u) {
 }
 function parseOutput(output, terminal) {
   let value;
-  try { value = JSON.parse(output); } catch { /* validate below */ }
+  try {
+    value = JSON.parse(output);
+  } catch { /* validate below */ }
   if (!terminal || !value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2
     || !text(value.title, 120) || !text(value.body, 500)) throw new ContractError('desktop_notification_output_invalid', 'integration notification returned invalid text');
   return { title: value.title.trim(), body: value.body.trim() };

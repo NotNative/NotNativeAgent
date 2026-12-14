@@ -136,7 +136,8 @@ export class UnavailableSemanticReviewer {
 
 async function boundedReview(component, input, timeoutMs, externalSignal, correlation) {
   const controller = new AbortController();
-  let timer; let cancel;
+  let timer;
+  let cancel;
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => {
       // Invariant: settling the deadline first prevents the provider's abort rejection from erasing its cause.

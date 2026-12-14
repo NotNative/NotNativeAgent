@@ -18,7 +18,8 @@ export function planProviderToolNames({
   const ordered = [];
   const add = (name, reason, protect = false) => {
     if (!available.has(name) || reasons.has(name)) return;
-    reasons.set(name, reason); ordered.push(name);
+    reasons.set(name, reason);
+    ordered.push(name);
     if (protect) protectedNames.add(name);
   };
   for (const name of FOUNDATIONAL_BASELINE) add(name, 'foundational', true);
@@ -42,7 +43,8 @@ export function planProviderToolNames({
       reasons.set(name, selected.length >= limits.count ? 'schema_count_limit' : 'schema_byte_limit');
       continue;
     }
-    selected.push(name); bytes += definitionBytes;
+    selected.push(name);
+    bytes += definitionBytes;
   }
   return finalize(selected, omitted, 'foundation_with_leases', [...reasons], encodedDefinition, limits);
 }

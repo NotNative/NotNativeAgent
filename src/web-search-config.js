@@ -135,7 +135,9 @@ function normalizeRemovedDefaults(value) {
 
 export function normalizeSearxngEndpoint(value) {
   let url;
-  try { url = new URL(value); } catch {
+  try {
+    url = new URL(value);
+  } catch {
     throw new ContractError('web_search_endpoint_invalid', 'SearXNG endpoint must be an HTTP(S) URL');
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
@@ -218,7 +220,8 @@ export function promoteWebSearchProfile(config, profileId) {
   if (index < 0) throw new ContractError('web_search_profile_missing', `WebSearch profile does not exist: ${profileId}`);
   if (index === 0) return current;
   const profiles = [...current.profiles];
-  const [selected] = profiles.splice(index, 1); profiles.unshift(selected);
+  const [selected] = profiles.splice(index, 1);
+  profiles.unshift(selected);
   return buildConfig(profiles, current.removed_defaults, current.enabled);
 }
 

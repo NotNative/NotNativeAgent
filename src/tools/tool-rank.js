@@ -35,21 +35,33 @@ export const MAX_RANKED_SESSION_TOOLS = 12;
  */
 export function rankToolsFromLedger({ root, listFiles = readdirSync, readText = (path) => readFileSync(path, 'utf8'), now = Date.now() }) {
   let names;
-  try { names = listFiles(root); } catch { return []; }
+  try {
+    names = listFiles(root);
+  } catch {
+    return [];
+  }
   const journals = names.filter((name) => name.endsWith('.review.journal.ndjson')).slice(0, MAX_JOURNALS);
   const terminals = new Map();
   const tools = new Map();
 
   for (const file of journals) {
     let text;
-    try { text = readText(join(root, file), 'utf8'); } catch { continue; }
+    try {
+      text = readText(join(root, file), 'utf8');
+    } catch {
+      continue;
+    }
     let index = 0;
     for (const line of text.split('\n')) {
       if (index >= MAX_RECORDS_PER_JOURNAL) break;
       index += 1;
       if (!line.trim()) continue;
       let record;
-      try { record = JSON.parse(line); } catch { continue; }
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue;
+      }
       const payload = record?.payload;
       if (!payload || typeof payload !== 'object') continue;
       if (record.type === PROPOSAL && typeof payload.toolName === 'string' && payload.toolName) {
@@ -69,7 +81,8 @@ export function rankToolsFromLedger({ root, listFiles = readdirSync, readText = 
     // Why an unsettled call counts as failed: it still cost the model a step, and a
     // tool the model reaches for without getting results is exactly what ranking
     // should notice. Only a terminal 'succeeded' earns the succeeded column.
-    if (status === 'succeeded') entry.succeeded += 1; else entry.failed += 1;
+    if (status === 'succeeded') entry.succeeded += 1;
+    else entry.failed += 1;
     entry.score += recencyWeight(call.at, now);
     scores.set(call.name, entry);
   }

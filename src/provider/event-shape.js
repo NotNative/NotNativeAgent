@@ -17,13 +17,17 @@ export function createProviderEventShape() {
 
 export function observeProviderEventShape(shape, item) {
   if (item.type === 'transport_activity') {
-    shape.transport_activity_events += 1; shape.transport_bytes += item.bytes;
+    shape.transport_activity_events += 1;
+    shape.transport_bytes += item.bytes;
   } else if (item.type === 'text') {
-    shape.text_events += 1; shape.text_bytes += Buffer.byteLength(item.text, 'utf8');
+    shape.text_events += 1;
+    shape.text_bytes += Buffer.byteLength(item.text, 'utf8');
   } else if (item.type === 'reasoning') {
-    shape.reasoning_events += 1; shape.reasoning_bytes += Buffer.byteLength(item.text, 'utf8');
+    shape.reasoning_events += 1;
+    shape.reasoning_bytes += Buffer.byteLength(item.text, 'utf8');
   } else if (item.type === 'tool_fragment') {
-    shape.tool_fragment_events += 1; shape.tool_fragment_count += item.fragments.length;
+    shape.tool_fragment_events += 1;
+    shape.tool_fragment_count += item.fragments.length;
   } else if (item.type === 'usage') shape.usage_events += 1;
   else if (item.type === 'metadata') shape.metadata_events += 1;
   else if (item.type === 'terminal') shape.terminal_events += 1;

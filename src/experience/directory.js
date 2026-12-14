@@ -17,7 +17,9 @@ export async function createWorkspaceConversation(workspace, value) {
   const paths = workspace.options?.dataPaths;
   if (!paths) throw new ContractError('workspace_change_unavailable', 'runtime data paths are unavailable');
   let effective;
-  try { effective = await loadEffectiveStartupConfiguration({ paths, workspaceRoot: root }); }
+  try {
+    effective = await loadEffectiveStartupConfiguration({ paths, workspaceRoot: root });
+  }
   catch (error) {
     // Why: translate the read boundary — a TOML/permission failure must arrive as a
     // workspace contract error, not a raw parse error on the /workspace command.
@@ -40,7 +42,8 @@ export function createNextConversation(workspace) {
   for (const name of pending) names.add(name);
   while (names.has(`Conversation ${ordinal}`)) ordinal += 1;
   const name = `Conversation ${ordinal}`;
-  pending.add(name); PENDING_CONVERSATION_NAMES.set(workspace, pending);
+  pending.add(name);
+  PENDING_CONVERSATION_NAMES.set(workspace, pending);
   // Why: chain through then so a synchronous create failure still releases the
   // reserved name in finally.
   return Promise.resolve().then(() => workspace.create(name, newId('session'), { role: 'standard', nameLocked: false }))
@@ -64,12 +67,16 @@ export function observeWorkspaceChange(workspace, sessionId, event) {
 
 async function canonicalDirectory(value) {
   let root;
-  try { root = await realpath(resolve(value)); } catch (error) {
+  try {
+    root = await realpath(resolve(value));
+  } catch (error) {
     const message = error?.code === 'ENOENT' ? 'workspace path does not exist' : 'workspace path could not be resolved';
     throw new ContractError('workspace_path_invalid', message);
   }
   let details;
-  try { details = await stat(root); } catch {
+  try {
+    details = await stat(root);
+  } catch {
     throw new ContractError('workspace_path_invalid', 'workspace path could not be inspected');
   }
   if (!details.isDirectory()) {

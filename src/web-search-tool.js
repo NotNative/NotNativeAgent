@@ -56,8 +56,12 @@ export function webSearchDefinition(options) {
         response.recovery_hint = `Every configured search profile was tried. ${PROFILE_RECOVERY_GUIDANCE}`;
       }
       let content;
-      try { content = JSON.stringify(response); }
-      catch (error) { throw new ContractError('web_search_response_invalid', 'WebSearch result could not be serialized', { cause: error }); }
+      try {
+        content = JSON.stringify(response);
+      }
+      catch (error) {
+        throw new ContractError('web_search_response_invalid', 'WebSearch result could not be serialized', { cause: error });
+      }
       return { content, metadata: {
         endpoint: result.endpoint, result_count: results.length, search_state: result.search_state,
         upstream_failure_count: response.upstream_failures.length, used_profile_id: result.used_profile_id,
@@ -81,7 +85,9 @@ async function validate(args, configPath) {
   if (args.safe_search !== undefined && ![0, 1, 2].includes(args.safe_search)) throw invalid();
   if (args.time_range !== undefined && !['day', 'week', 'month', 'year'].includes(args.time_range)) throw invalid();
   let config;
-  try { config = await loadWebSearchConfig(configPath); }
+  try {
+    config = await loadWebSearchConfig(configPath);
+  }
   catch (error) {
     if (error instanceof ContractError) throw error;
     throw new ContractError('web_search_config_unavailable', 'WebSearch configuration could not be loaded', { cause: error });
@@ -98,7 +104,9 @@ async function validate(args, configPath) {
 }
 
 async function searchProfiles(client, hosted, context, cooldowns, profiles, args, signal) {
-  const attempts = []; const valid = []; let lastError;
+  const attempts = [];
+  const valid = [];
+  let lastError;
   // Why: sequential routing preserves the operator's priority and avoids multiplying shared-service traffic.
   for (const item of orderedProfiles(cooldowns, profiles, Date.now())) {
     try {
@@ -145,7 +153,10 @@ function orderedProfiles(cooldowns, profiles, now) {
 function coolingUntil(cooldowns, profile, now) {
   const entry = cooldowns.get(profile.id);
   if (!entry) return false;
-  if (entry.until <= now) { cooldowns.delete(profile.id); return false; }
+  if (entry.until <= now) {
+    cooldowns.delete(profile.id);
+    return false;
+  }
   return true;
 }
 
@@ -238,8 +249,12 @@ function resultProjection(item, references) {
     score: Number.isFinite(item.score) ? item.score : undefined,
   };
   if (references) {
-    try { projected.url_ref = references.remember('url', item.url, 'web_search').id; }
-    catch (error) { throw new ContractError('web_search_reference_failed', 'WebSearch URL reference could not be recorded', { cause: error }); }
+    try {
+      projected.url_ref = references.remember('url', item.url, 'web_search').id;
+    }
+    catch (error) {
+      throw new ContractError('web_search_reference_failed', 'WebSearch URL reference could not be recorded', { cause: error });
+    }
   }
   return projected;
 }

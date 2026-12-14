@@ -41,7 +41,9 @@ export function beginSessionSubmission(workspace, session, content, options) {
       workspace.onChange();
     }
     return result;
-  }).finally(() => { if (session.pendingSubmission === pending) session.pendingSubmission = null; });
+  }).finally(() => {
+    if (session.pendingSubmission === pending) session.pendingSubmission = null;
+  });
 }
 
 export function acceptPendingSubmission(workspace, session, event) {
@@ -65,7 +67,9 @@ export function acceptPendingSubmission(workspace, session, event) {
 
 export function presentSubmissionFailure(workspace, sessionId, error) {
   const code = error?.code ?? 'interactive_failure';
-  try { workspace.options.logger?.record({ type: 'interactive_operation_failed', code }, { sessionId }); }
+  try {
+    workspace.options.logger?.record({ type: 'interactive_operation_failed', code }, { sessionId });
+  }
   catch { /* Presentation remains the failure channel if telemetry is unavailable. */ }
   if (workspace.projection.sessions.has(sessionId)) {
     workspace.projection.apply(sessionId, { type: 'error', code, message: error?.message ?? String(error) });

@@ -18,8 +18,14 @@ export function parseCli(argv) {  let mode = 'tui';
     // Why: informational output is reachable in any position: `nna tui --help` is what
     // an operator types, and the caller dispatches on these modes explicitly, so their
     // acceptance cannot depend on arriving before the mode word.
-    if (value === '--help' || value === '-h') { mode = 'help'; modeSelected = true; }
-    else if (value === '--version' || value === '-v') { mode = 'version'; modeSelected = true; }
+    if (value === '--help' || value === '-h') {
+      mode = 'help';
+      modeSelected = true;
+    }
+    else if (value === '--version' || value === '-v') {
+      mode = 'version';
+      modeSelected = true;
+    }
     else if (!modeSelected && MODES.has(value)) {
       mode = selectedMode(value, options);
       modeSelected = true;
@@ -115,7 +121,10 @@ function assertModeOptions(options, mode) {
  * the wiring service calls `nna opencode run`, so the two cannot diverge.
  */
 function selectedMode(value, options) {
-  if (value === 'serve') { options.serveAction = 'serve'; return 'opencode'; }
+  if (value === 'serve') {
+    options.serveAction = 'serve';
+    return 'opencode';
+  }
   if (value === 'host') return 'headless';
   if (value === 'session') return 'sessions';
   return value;
@@ -244,7 +253,9 @@ export async function loadManifest(path) {
   // bound enforcement; a pre-open stat describes a file that may already be swapped.
   const bytes = await readBoundedFile(path, MAX_MANIFEST_BYTES);
   let value;
-  try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch {
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
     throw new ContractError('manifest_invalid', 'manifest file must contain valid UTF-8 encoded JSON');
   }
   return resolveManifest(value);
@@ -272,8 +283,12 @@ export async function readPrompt(input, arguments_) {
     chunks.push(bytes);
   }
   let result;
-  try { result = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)); }
-  catch { throw new ContractError('invalid_content', 'prompt must be valid UTF-8 text'); }
+  try {
+    result = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+  }
+  catch {
+    throw new ContractError('invalid_content', 'prompt must be valid UTF-8 text');
+  }
   if (!result.trim()) throw new ContractError('invalid_content', 'prompt is required');
   return result;
 }
@@ -293,7 +308,9 @@ async function readBoundedFile(path, limit) {
       chunks.push(buffer.subarray(0, bytesRead));
       total += bytesRead;
     }
-  } finally { await file.close(); }
+  } finally {
+    await file.close();
+  }
   if (total > limit) throw new ContractError('manifest_too_large', 'manifest file exceeds bound');
   return Buffer.concat(chunks, total);
 }

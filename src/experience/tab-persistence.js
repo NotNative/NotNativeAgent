@@ -39,8 +39,14 @@ export class WorkspaceTabPersistence {
   }
 
   async recover(operation) {
-    try { await (operation ?? this.save()); return true; }
-    catch (error) { this.options.onFailure(error); return false; }
+    try {
+      await (operation ?? this.save());
+      return true;
+    }
+    catch (error) {
+      this.options.onFailure(error);
+      return false;
+    }
   }
 
   wait() {

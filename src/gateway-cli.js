@@ -70,11 +70,14 @@ async function runForeground(config, paths, options) {
     if (!gateway) return Promise.resolve();
     shutdown ??= gateway.shutdown().catch((error) => {
       shutdownFailed = true;
-      process.exitCode = 1; process.stderr.write(gatewayShutdownDiagnostic(error));
+      process.exitCode = 1;
+      process.stderr.write(gatewayShutdownDiagnostic(error));
     });
     return shutdown;
   };
-  const signalStop = () => { void stop(); };
+  const signalStop = () => {
+    void stop();
+  };
   try {
     const prior = await runtimeStatus(paths, options);
     if (prior.running && prior.pid !== process.pid) {
@@ -100,10 +103,12 @@ async function runForeground(config, paths, options) {
         secretBroker, ...options.engineOptions,
       },
     });
-    process.once('SIGINT', signalStop); process.once('SIGTERM', signalStop);
+    process.once('SIGINT', signalStop);
+    process.once('SIGTERM', signalStop);
     return await gateway.run();
   } finally {
-    process.removeListener('SIGINT', signalStop); process.removeListener('SIGTERM', signalStop);
+    process.removeListener('SIGINT', signalStop);
+    process.removeListener('SIGTERM', signalStop);
     await stop();
     if (!shutdownFailed) {
       if (publishedPid) await unlink(pidPath(paths)).catch(() => undefined);
@@ -132,7 +137,9 @@ async function startDetached(config, paths, options) {
     if (status.running) return { started: false, reason: 'already_running', runtime: status };
     if (status.stale) await preserveStaleGatewayIdentity(paths);
     return await spawnDetachedGateway(paths, options);
-  } finally { await startLock.release(); }
+  } finally {
+    await startLock.release();
+  }
 }
 
 async function spawnDetachedGateway(paths, options) {
@@ -140,16 +147,27 @@ async function spawnDetachedGateway(paths, options) {
   const child = (options.spawnProcess ?? spawn)(process.execPath, ['--disable-warning=ExperimentalWarning', process.argv[1], 'gateway', 'run'], {
     detached: true, windowsHide: true, stdio: ['ignore', log.fd, log.fd], env: { ...process.env, NNA_HOME: paths.root },
   });
-  try { await childStarted(child); await writePid(paths, child.pid, options); }
-  catch (error) { child.kill?.(); throw error; }
-  finally { await log.close(); }
+  try {
+    await childStarted(child);
+    await writePid(paths, child.pid, options);
+  }
+  catch (error) {
+    child.kill?.();
+    throw error;
+  }
+  finally {
+    await log.close();
+  }
   child.unref();
   return { started: true, pid: child.pid };
 }
 
 function childStarted(child) {
   return new Promise((resolve, reject) => {
-    const cleanup = () => { child.removeListener('spawn', started); child.removeListener('error', failed); };
+    const cleanup = () => {
+      child.removeListener('spawn', started);
+      child.removeListener('error', failed);
+    };
     const started = () => {
       cleanup();
       if (Number.isSafeInteger(child.pid) && child.pid > 0) resolve();
@@ -159,7 +177,8 @@ function childStarted(child) {
       cleanup();
       reject(Object.assign(new Error('gateway process could not start'), { code: 'gateway_start_failed' }));
     };
-    child.once('spawn', started); child.once('error', failed);
+    child.once('spawn', started);
+    child.once('error', failed);
   });
 }
 
@@ -188,8 +207,13 @@ async function adoptLegacyGatewayIdentity(paths, pid, identity) {
 
 export async function runtimeStatus(paths, options = {}) {
   let record;
-  try { record = parsePidRecord(await readFile(pidPath(paths), 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return { running: false }; throw error; }
+  try {
+    record = parsePidRecord(await readFile(pidPath(paths), 'utf8'));
+  }
+  catch (error) {
+    if (error.code === 'ENOENT') return { running: false };
+    throw error;
+  }
   if (!record) return { running: false, stale: true };
   const identity = options.processIdentity ?? new ProcessIdentity();
   if (!validIdentity(record.process_identity)) {
@@ -229,8 +253,13 @@ function parsePidRecord(text) {
     return Number.isSafeInteger(pid) && pid > 0 ? { version: 1, pid } : null;
   }
 }
-function pidPath(paths) { return join(paths.gateway, 'gateway.pid'); }
-function required(value, label) { if (!value) throw Object.assign(new Error(`${label} required`), { code: 'gateway_value_required' }); return value; }
+function pidPath(paths) {
+  return join(paths.gateway, 'gateway.pid');
+}
+function required(value, label) {
+  if (!value) throw Object.assign(new Error(`${label} required`), { code: 'gateway_value_required' });
+  return value;
+}
 async function readToken(input) {
   if (!input) throw Object.assign(new Error('token input required'), { code: 'gateway_value_required' });
   let value = '';

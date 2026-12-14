@@ -126,12 +126,24 @@ function validLockRecord(value) {
 export async function inspectSessionLock(path, options = {}) {
   const identity = options.processIdentity ?? new ProcessIdentity();
   let snapshot;
-  try { snapshot = await readLockSnapshot(path); }
-  catch (error) { return error.code === 'ENOENT' ? { status: 'missing', record: null } : { status: 'malformed', record: null }; }
+  try {
+    snapshot = await readLockSnapshot(path);
+  }
+  catch (error) {
+    return error.code === 'ENOENT' ? { status: 'missing',
+    record: null } : { status: 'malformed',
+    record: null };
+  }
   const fileIdentity = snapshot.identity;
   let record;
-  try { record = JSON.parse(snapshot.content); }
-  catch { return { status: 'malformed', record: null, fileIdentity }; }
+  try {
+    record = JSON.parse(snapshot.content);
+  }
+  catch {
+    return { status: 'malformed',
+    record: null,
+    fileIdentity };
+  }
   if (!validLockRecord(record)) return { status: 'malformed', record, fileIdentity };
   if (validIdentity(record.process_identity)) {
     const comparison = await identity.compare(record.process_identity);
@@ -154,7 +166,9 @@ export async function preserveStaleSessionLock(path, options = {}) {
 
 async function verifyPreservedLock(path, stale, inspected) {
   let preserved;
-  try { preserved = await lockFileIdentity(stale); }
+  try {
+    preserved = await lockFileIdentity(stale);
+  }
   catch (error) {
     throw new ContractError('session_lock_race', 'preserved session lock could not be verified', { cause: error });
   }
@@ -178,7 +192,9 @@ async function readLockSnapshot(path) {
         digest: createHash('sha256').update(content).digest('hex'),
       }),
     };
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 async function lockFileIdentity(path) {

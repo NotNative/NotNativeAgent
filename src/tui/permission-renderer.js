@@ -72,8 +72,12 @@ function formatExpiration(value) {
 }
 
 function safeJson(value) {
-  try { return JSON.stringify(value) ?? '{}'; }
-  catch { return '[unavailable]'; }
+  try {
+    return JSON.stringify(value) ?? '{}';
+  }
+  catch {
+    return '[unavailable]';
+  }
 }
 
 function wrap(value, width) {

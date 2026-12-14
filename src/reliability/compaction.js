@@ -81,7 +81,10 @@ export function compactTranscript(transcript, maxBytes, options = {}) {
 function latestCompactionProjection(transcript) {
   let latest = -1;
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
-    if (transcript[index]?.type === 'compaction') { latest = index; break; }
+    if (transcript[index]?.type === 'compaction') {
+      latest = index;
+      break;
+    }
   }
   if (latest < 0) return transcript;
   const checkpoint = transcript[latest];
@@ -164,29 +167,37 @@ function selectRecentRecords(transcript, budget, options, sizing) {
     protected: protection.indexes.has(index) && item.type !== 'compaction',
     turnKey: turns[index].turnKey,
   }));
-  const consumed = new Set(); const units = [];
+  const consumed = new Set();
+  const units = [];
   for (const entry of normalized) {
     // Invariant: a prior compaction checkpoint is never re-retained inside a newer fact.
     // Its synthesis already carries into the new artifact and its machine sections are
     // re-derived from the full source, so retaining it would only stack protected
     // summaries into an unshrinkable floor that provider-size recovery cannot cross.
-    if (entry.item.type === 'compaction') { consumed.add(entry.index); continue; }
+    if (entry.item.type === 'compaction') {
+      consumed.add(entry.index);
+      continue;
+    }
     if (consumed.has(entry.index)) continue;
     const partnerIndex = exchanges.partners.get(entry.index);
     if (partnerIndex !== undefined) {
-      consumed.add(entry.index); consumed.add(partnerIndex);
+      consumed.add(entry.index);
+      consumed.add(partnerIndex);
       units.push({ entries: [entry, normalized[partnerIndex]].sort((a, b) => a.index - b.index), priority: Math.max(entry.index, partnerIndex) });
       continue;
     }
-    consumed.add(entry.index); units.push({ entries: [entry], priority: entry.index });
+    consumed.add(entry.index);
+    units.push({ entries: [entry], priority: entry.index });
   }
   const latestUser = [...normalized].reverse().find((entry) => entry.item.type === 'message' && entry.item.role === 'user');
-  const selected = new Map(); let bytes = 0;
+  const selected = new Map();
+  let bytes = 0;
   const add = (unit, required = false) => {
     const size = unit.entries.reduce((sum, entry) => sum + sizing.measure(entry.item), 0);
     if (!required && bytes + size > budget) return false;
     for (const entry of unit.entries) selected.set(entry.index, entry);
-    bytes += size; return true;
+    bytes += size;
+    return true;
   };
   for (const unit of units.filter((candidate) => candidate.entries.some((entry) => entry.protected))) add(unit, true);
   if (latestUser && !selected.has(latestUser.index)) {
@@ -227,7 +238,8 @@ function supersedeColdToolResults(transcript, protectedIndexes) {
     const request = requests.get(item);
     const key = supersessionKey(request);
     if (!key) continue;
-    keys.set(index, key); latest.set(key, index);
+    keys.set(index, key);
+    latest.set(key, index);
   }
   let superseded = 0;
   const records = transcript.map((item, index) => {
@@ -323,9 +335,13 @@ function protectedRecency(transcript, options) {
   const completedLimit = Number.isInteger(options.protectedCompletedTurns)
     ? Math.max(0, options.protectedCompletedTurns) : DEFAULT_PROTECTED_COMPLETED_TURNS;
   const entries = turnEntries(transcript);
-  const ordered = []; const seen = new Set();
+  const ordered = [];
+  const seen = new Set();
   for (const entry of entries) {
-    if (entry.turnKey && !seen.has(entry.turnKey)) { seen.add(entry.turnKey); ordered.push(entry.turnKey); }
+    if (entry.turnKey && !seen.has(entry.turnKey)) {
+      seen.add(entry.turnKey);
+      ordered.push(entry.turnKey);
+    }
   }
   const explicitActive = options.activeTurnId ? `id:${options.activeTurnId}` : null;
   const active = explicitActive && ordered.includes(explicitActive) ? explicitActive : null;
@@ -359,7 +375,9 @@ function turnEntries(transcript) {
   });
 }
 
-function unique(values) { return [...new Set(values)]; }
+function unique(values) {
+  return [...new Set(values)];
+}
 
 function shrinkOversizedProtectedRecords(entries, budget, sizing) {
   let bytes = entries.reduce((sum, entry) => sum + sizing.measure(entry.item), 0);
@@ -423,7 +441,9 @@ function boundedMetadata(value) {
   try {
     const text = JSON.stringify(value);
     return Buffer.byteLength(text, 'utf8') <= 4_096 ? value : { compacted: true };
-  } catch { return { compacted: true }; }
+  } catch {
+    return { compacted: true };
+  }
 }
 
 function recordBytes(value) {

@@ -28,7 +28,11 @@ export function normalizeToolReasonCode(value, fallback) {
     if (depth >= 16 || seen.has(value)) return fallback;
     seen.add(value);
     let descriptor;
-    try { descriptor = Object.getOwnPropertyDescriptor(value, 'code'); } catch { return fallback; }
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, 'code');
+    } catch {
+      return fallback;
+    }
     if (!descriptor || !Object.hasOwn(descriptor, 'value')) return fallback;
     value = descriptor.value;
   }

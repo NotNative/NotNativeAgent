@@ -10,9 +10,19 @@ export function windowsAdminSource(envelope) {
 
 async function requestCancelled(envelope) {
   const fs = require('node:fs/promises'), { join } = require('node:path');
-  try { await fs.access(join(envelope.directory, 'cancel')); return true; }
-  catch (error) { if (error.code !== 'ENOENT') return true; }
-  try { await fs.access(join(envelope.directory, 'request.json')); return false; } catch { return true; }
+  try {
+    await fs.access(join(envelope.directory, 'cancel'));
+    return true;
+  }
+  catch (error) {
+    if (error.code !== 'ENOENT') return true;
+  }
+  try {
+    await fs.access(join(envelope.directory, 'request.json'));
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 function commandControl(child, envelope, finish) {
@@ -28,7 +38,9 @@ function commandControl(child, envelope, finish) {
     }
     // Why: termination cannot prove that a detached installer had no effect.
     state.cleanupTimer = setTimeout(() => {
-      child.stdout.destroy(); child.stderr.destroy(); child.unref();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
       finish({ status: 'unknown_effect', reasonCode: code, effectCertainty: 'unknown', exitCode: null });
     }, 3000);
   };
@@ -53,7 +65,10 @@ async function runWindowsCommand(request, envelope) {
     });
     const finish = (result) => {
       if (state.settled) return;
-      state.settled = true; clearTimeout(timer); clearInterval(poll); clearTimeout(state.cleanupTimer);
+      state.settled = true;
+      clearTimeout(timer);
+      clearInterval(poll);
+      clearTimeout(state.cleanupTimer);
       resolve({ ...result, stdout: Buffer.concat(state.stdout).toString('utf8'), stderr: Buffer.concat(state.stderr).toString('utf8') });
     };
     const state = commandControl(child, envelope, finish);
@@ -62,7 +77,11 @@ async function runWindowsCommand(request, envelope) {
     const poll = setInterval(async () => {
       if (checking || state.settled) return;
       checking = true;
-      try { if (await requestCancelled(envelope)) state.stop('elevated_process_cancelled'); } finally { checking = false; }
+      try {
+        if (await requestCancelled(envelope)) state.stop('elevated_process_cancelled');
+      } finally {
+        checking = false;
+      }
     }, 100);
     child.stdout.on('data', (chunk) => state.consume(state.stdout, chunk));
     child.stderr.on('data', (chunk) => state.consume(state.stderr, chunk));
@@ -93,7 +112,10 @@ async function windowsAdminWorker(envelope) {
     result = await runWindowsCommand(request, envelope);
   } catch {
     let started = false;
-    try { await fs.access(join(envelope.directory, 'started')); started = true; } catch { /* no start receipt */ }
+    try {
+      await fs.access(join(envelope.directory, 'started'));
+      started = true;
+    } catch { /* no start receipt */ }
     result = { status: 'failed', reasonCode: 'elevated_process_failed', effectCertainty: started ? 'unknown' : 'none' };
   }
   await fs.writeFile(join(envelope.directory, 'result.json'), JSON.stringify({ ...result, requestDigest: envelope.digest }), { flag: 'wx' });

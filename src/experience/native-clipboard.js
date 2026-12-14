@@ -48,7 +48,9 @@ export function nativeClipboard(options = {}) {
         }
         const signature = await readFilePrefix(temporary, PNG_SIGNATURE.length);
         if (!isPng(signature)) throw new ContractError('clipboard_image_invalid', 'clipboard image could not be encoded as PNG');
-        try { await link(temporary, path); }
+        try {
+          await link(temporary, path);
+        }
         catch (error) {
           if (error?.code === 'EEXIST') {
             throw new ContractError('clipboard_image_path_invalid', 'clipboard image destination already exists', { cause: error });
@@ -59,7 +61,9 @@ export function nativeClipboard(options = {}) {
       } catch (error) {
         if (error instanceof ContractError) throw error;
         throw new ContractError('clipboard_image_unavailable', 'the clipboard does not contain a readable image', { cause: error });
-      } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+      } finally {
+        await rm(temporary, { force: true }).catch(() => undefined);
+      }
     },
   });
 }
@@ -77,8 +81,12 @@ async function readClipboardImage(platform, path, maxBytes, injected, processRun
     );
   }
   if (platform === 'darwin') return processRunner('pngpaste', [path], path, maxBytes, false);
-  try { return await processRunner('wl-paste', ['--no-newline', '--type', 'image/png'], path, maxBytes, true); }
-  catch { return processRunner('xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o'], path, maxBytes, true); }
+  try {
+    return await processRunner('wl-paste', ['--no-newline', '--type', 'image/png'], path, maxBytes, true);
+  }
+  catch {
+    return processRunner('xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o'], path, maxBytes, true);
+  }
 }
 
 function runImageProcess(command, args, path, maxBytes, captureStdout, extraEnv = undefined) {
@@ -88,13 +96,16 @@ function runImageProcess(command, args, path, maxBytes, captureStdout, extraEnv 
       stdio: ['ignore', captureStdout ? 'pipe' : 'ignore', 'ignore'],
       env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
     });
-    let bytes = 0; const chunks = [];
+    let bytes = 0;
+    const chunks = [];
     // Why: settled-once — a SIGTERM-resistant child must not hang the caller past the
     // deadline; the timeout rejects deterministically and kills the process.
     let settled = false;
     const settle = (settleReject, error) => {
       if (settled) return;
-      settled = true; clearTimeout(timer); settleReject(error);
+      settled = true;
+      clearTimeout(timer);
+      settleReject(error);
     };
     const timer = setTimeout(() => {
       child.kill();
@@ -114,7 +125,9 @@ function runImageProcess(command, args, path, maxBytes, captureStdout, extraEnv 
       try {
         if (captureStdout) await import('node:fs/promises').then(({ writeFile }) => writeFile(path, Buffer.concat(chunks), { mode: 0o600 }));
         settle(resolve, undefined);
-      } catch (error) { settle(reject, error); }
+      } catch (error) {
+        settle(reject, error);
+      }
     });
   });
 }
@@ -165,7 +178,9 @@ function windowsClipboardWriteCommand() {
 async function tryCommands(commands, runner, input = undefined) {
   const failures = [];
   for (const [command, args] of commands) {
-    try { return await runner(command, args, input); } catch (error) {
+    try {
+      return await runner(command, args, input);
+    } catch (error) {
       // Why: a typed contract outcome (content too large, timeout) is definitive —
       // it must surface, not be retried as "this binary is unavailable".
       if (error instanceof ContractError) throw error;
@@ -185,8 +200,10 @@ export function runClipboardProcess(command, args, input) {
     let settled = false;
     const settle = (settleResolve, settleReject, value) => {
       if (settled) return;
-      settled = true; clearTimeout(timer);
-      if (settleReject) settleReject(value); else settleResolve(value);
+      settled = true;
+      clearTimeout(timer);
+      if (settleReject) settleReject(value);
+      else settleResolve(value);
     };
     const timer = setTimeout(() => {
       child.kill();

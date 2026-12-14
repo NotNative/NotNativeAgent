@@ -98,15 +98,24 @@ async function packageFacts(root) {
       bin: stringKeys(value.bin), scripts: stringKeys(value.scripts),
       package_manager: text(value.packageManager), engines: stringRecord(value.engines),
     });
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 async function regularFile(path) {
-  try { const info = await lstat(path); return info.isFile() && !info.isSymbolicLink(); }
-  catch { return false; }
+  try {
+    const info = await lstat(path);
+    return info.isFile() && !info.isSymbolicLink();
+  }
+  catch {
+    return false;
+  }
 }
 
-function text(value) { return typeof value === 'string' && value.length <= 512 ? value : null; }
+function text(value) {
+  return typeof value === 'string' && value.length <= 512 ? value : null;
+}
 function stringKeys(value) {
   if (typeof value === 'string') return ['default'];
   return value && typeof value === 'object' && !Array.isArray(value)

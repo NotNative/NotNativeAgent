@@ -222,7 +222,9 @@ function validateResponseFormat(value) {
     throw new ContractError('provider_response_format_invalid', 'JSON schema response format is invalid');
   }
   let encoded;
-  try { encoded = JSON.stringify(value); } catch {
+  try {
+    encoded = JSON.stringify(value);
+  } catch {
     throw new ContractError('provider_response_format_invalid', 'JSON schema response format is not serializable');
   }
   if (Buffer.byteLength(encoded, 'utf8') > 65_536) {
@@ -403,7 +405,8 @@ async function providerErrorResponse(response, trustZone, responseFormat = null)
 async function boundedResponseJson(response, maxBytes = 1_048_576) {
   if (!response.body) throw new ContractError('provider_metadata_invalid', 'provider metadata response has no body');
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  let text = ''; let bytes = 0;
+  let text = '';
+  let bytes = 0;
   for await (const chunk of response.body) {
     bytes += chunk.byteLength;
     if (bytes > maxBytes) {
@@ -412,6 +415,10 @@ async function boundedResponseJson(response, maxBytes = 1_048_576) {
     text += decoder.decode(chunk, { stream: true });
   }
   text += decoder.decode();
-  try { return JSON.parse(text); }
-  catch { throw new ContractError('provider_metadata_invalid', 'provider metadata was not valid JSON'); }
+  try {
+    return JSON.parse(text);
+  }
+  catch {
+    throw new ContractError('provider_metadata_invalid', 'provider metadata was not valid JSON');
+  }
 }

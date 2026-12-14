@@ -17,7 +17,9 @@ export async function resumeWorkspaceConversation(workspace, sessionId) {
   const root = workspace.options.storeRoot ?? userDataPaths().sessions;
   const path = join(root, `${sessionId}.journal.ndjson`);
   let info;
-  try { info = await stat(path); }
+  try {
+    info = await stat(path);
+  }
   catch (error) {
     if (error.code === 'ENOENT') throw new ContractError('session_missing', 'saved conversation was not found');
     throw error;

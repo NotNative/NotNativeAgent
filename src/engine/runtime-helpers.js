@@ -196,7 +196,10 @@ export function resetStep(active) {
 
 export function synchronizeWorkCadence(active, work) {
   const enabled = Boolean(work?.goal || work?.tasks?.length > 0);
-  if (!enabled) { active.workCadence = null; return null; }
+  if (!enabled) {
+    active.workCadence = null;
+    return null;
+  }
   if (!active.workCadence || active.workCadence.revision !== work.revision) {
     active.workCadence = Object.freeze({ revision: work.revision, stepsSinceUpdate: 0 });
   }

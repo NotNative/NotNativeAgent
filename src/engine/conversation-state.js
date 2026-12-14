@@ -55,7 +55,13 @@ export class ConversationRegistry {
     }
   }
 
-  has(sessionId) { return this.#states.has(sessionId); }
-  ids() { return [...this.#states.keys()]; }
-  size() { return this.#states.size; }
+  has(sessionId) {
+    return this.#states.has(sessionId);
+  }
+  ids() {
+    return [...this.#states.keys()];
+  }
+  size() {
+    return this.#states.size;
+  }
 }

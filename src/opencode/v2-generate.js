@@ -114,7 +114,9 @@ async function answer(selected, prompt, options) {
     return await withCredential(selected, provider, request, async (authorization) => {
       const headers = authorization ? { ...request.headers, authorization: `Bearer ${authorization}` } : request.headers;
       let response;
-      try { response = await send(url, { ...request, headers }); }
+      try {
+        response = await send(url, { ...request, headers });
+      }
       catch { throw apiError(controller.signal.aborted ? 504 : 502, 'GenerateUnavailableError',
         controller.signal.aborted ? 'The model did not answer in time' : 'The model endpoint could not be reached'); }
       if (!response.ok) {
@@ -131,7 +133,9 @@ async function answer(selected, prompt, options) {
       }
       return text;
     });
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -160,8 +164,12 @@ async function withCredential(selected, provider, request, consumer) {
 }
 
 async function readJson(response) {
-  try { return await response.json(); }
-  catch { throw apiError(502, 'GenerateUnavailableError', 'The model returned an unreadable answer'); }
+  try {
+    return await response.json();
+  }
+  catch {
+    throw apiError(502, 'GenerateUnavailableError', 'The model returned an unreadable answer');
+  }
 }
 
 /** The answer text, from either the chat-completion or the plain-completion shape. */

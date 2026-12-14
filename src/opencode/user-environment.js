@@ -131,7 +131,11 @@ function preserved() {
 
 async function observedUserScopeValues(scope) {
   const read = scope.userEnvironmentRead ?? readUserEnvironment;
-  try { return await read(USER_ENVIRONMENT_NAMES, scope); } catch { return null; }
+  try {
+    return await read(USER_ENVIRONMENT_NAMES, scope);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -357,4 +361,6 @@ function wiringFailure(error, code, message) {
   return failure;
 }
 
-function escapeSingle(value) { return String(value).replace(/'/gu, "''"); }
+function escapeSingle(value) {
+  return String(value).replace(/'/gu, "''");
+}

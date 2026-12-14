@@ -67,7 +67,9 @@ export class ProjectMemoryReconciler {
         if (bytes.length > this.maximumBytes) throw new ContractError('project_memory_too_large', 'existing NNA.md exceeds the managed project-memory limit');
         const content = bytes.toString('utf8');
         return { exists: true, content, hash: sha256Hex(content), region: extractManaged(content) };
-      } finally { await handle.close(); }
+      } finally {
+        await handle.close();
+      }
     } catch (error) {
       if (error?.code !== 'ENOENT') throw error;
       return { exists: false, content: '', hash: null, region: null };
@@ -129,7 +131,8 @@ function managedRegion(sections) {
 }
 
 function parseManagedRegion(region) {
-  const result = {}; let section = null;
+  const result = {};
+  let section = null;
   for (const line of region.split(/\r?\n/u)) {
     if (line.startsWith('## ')) {
       const name = line.slice(3).trim();
@@ -214,8 +217,12 @@ function boundedRefs(value) {
 }
 
 function indexes(content, marker) {
-  const result = []; let offset = 0;
-  while ((offset = content.indexOf(marker, offset)) !== -1) { result.push(offset); offset += marker.length; }
+  const result = [];
+  let offset = 0;
+  while ((offset = content.indexOf(marker, offset)) !== -1) {
+    result.push(offset);
+    offset += marker.length;
+  }
   return result;
 }
 function secretLike(value) {
@@ -228,4 +235,6 @@ const PROJECT_STATE = /\b(?:is|are|uses?|contains?|lives?|located|configured|ins
 function semanticIdentity(value) {
   return value.toLocaleLowerCase('en-US').replace(/\s+/gu, ' ').trim();
 }
-function sameFile(left, right) { return left.dev === right.dev && left.ino === right.ino; }
+function sameFile(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}

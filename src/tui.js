@@ -28,8 +28,11 @@ import { handleEditorAction } from './tui/editor-actions.js';
 import { handlePendingQuestion } from './tui/question-input.js';
 import { handleGatewayCommand, handleGatewaySelection } from './tui/gateway-command.js';
 import { handleOpencodeCommand, handleOpencodeSelection } from './tui/opencode-command.js';
-import { handleWebFetchCommand } from './tui/webfetch-command.js'; import { beginWebFetchManagementSelection, handleWebFetchSetupAction } from './tui/webfetch-setup.js'; import { beginWebSearchManagementSelection, handleWebSearchSetupAction } from './tui/websearch-setup.js';
-import { beginProviderManagementSelection, handleProviderSetupAction } from './tui/provider-setup.js'; import { beginProviderRouteSettingsSelection, handleProviderRouteSettingsAction } from './tui/provider-route-settings.js';
+import { handleWebFetchCommand } from './tui/webfetch-command.js';
+import { beginWebFetchManagementSelection, handleWebFetchSetupAction } from './tui/webfetch-setup.js';
+import { beginWebSearchManagementSelection, handleWebSearchSetupAction } from './tui/websearch-setup.js';
+import { beginProviderManagementSelection, handleProviderSetupAction } from './tui/provider-setup.js';
+import { beginProviderRouteSettingsSelection, handleProviderRouteSettingsAction } from './tui/provider-route-settings.js';
 import { handleModelMenuAction } from './tui/model-menu.js';
 import { beginMcpManagementSelection, handleMcpSetupAction } from './tui/mcp-setup.js';
 import { DestructiveKeyGuard, handleDestructiveCancel, handleDestructiveEscape } from './tui/destructive-key-guard.js';
@@ -38,39 +41,59 @@ import { handleSupportCommand } from './tui/support-command.js';
 import { handleWorkCommand, handleWorkSelection, openPlan } from './tui/work-command.js';
 import { modelNotice, routeNotice, strictInteger } from './tui/command-support.js';
 import { handleSecretsCommand } from './tui/secret-command.js';
-import { beginSecretManagementSelection, handleSecretSetupAction } from './tui/secret-setup.js'; import { invokeProjectVerification } from './tui/verification-command.js'; import { registerFatalTuiCleanup } from './tui/fatal-cleanup.js';
+import { beginSecretManagementSelection, handleSecretSetupAction } from './tui/secret-setup.js';
+import { invokeProjectVerification } from './tui/verification-command.js';
+import { registerFatalTuiCleanup } from './tui/fatal-cleanup.js';
 export async function runTui(input, output, diagnostics, options) {
   const { capabilities, bindings } = prepareTui(input, output, options);
   const terminal = new TerminalMode(input, output, capabilities), renderer = options.renderer ?? new TuiRenderer(),
     screen = new RetainedTerminalScreen(output), decoder = new TerminalInputDecoder(bindings);
   let stopping = false, fatalError = null, onData = null, resize = null, escapeTimer = null, renderLoop;
   const destructiveKeys = new DestructiveKeyGuard({ windowMs: options.destructiveKeyWindowMs });
-  let tail = Promise.resolve(), finish; const finished = new Promise((resolve) => { finish = resolve; });
+  let tail = Promise.resolve(), finish;
+  const finished = new Promise((resolve) => {
+    finish = resolve;
+  });
   const render = () => renderLoop?.schedule(), workspaceFactory = options.workspaceFactory ?? createTuiWorkspace;
-  const { logger, workspace } = await workspaceFactory(options, output, render); const unregisterFatalCleanup = registerFatalTuiCleanup(options.fatalBoundary, terminal, workspace, logger);
+  const { logger, workspace } = await workspaceFactory(options, output, render);
+  const unregisterFatalCleanup = registerFatalTuiCleanup(options.fatalBoundary, terminal, workspace, logger);
   workspace.projection.bindings = bindings;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    destructiveKeys.reset(); clearTerminalSelection(workspace); renderLoop.cancel(); clearTimeout(escapeTimer);
+    destructiveKeys.reset();
+    clearTerminalSelection(workspace);
+    renderLoop.cancel();
+    clearTimeout(escapeTimer);
     await finalizeTui(terminal, workspace, logger, finish);
   };
   renderLoop = createRenderLoop(output, capabilities, screen, renderer, workspace.projection, (error) => {
-    fatalError ??= error; tail = tail.then(stop);
+    fatalError ??= error;
+    tail = tail.then(stop);
   });
-  const signal = () => { tail = tail.then(stop); };
+  const signal = () => {
+    tail = tail.then(stop);
+  };
   const suspend = () => {
     terminal.restore();
     process.removeListener('SIGTSTP', suspend);
     process.kill(process.pid, 'SIGTSTP');
   };
-  const resume = () => { terminal.enter(); renderLoop.invalidate(); renderLoop.now(); process.once('SIGTSTP', suspend); };
+  const resume = () => {
+    terminal.enter();
+    renderLoop.invalidate();
+    renderLoop.now();
+    process.once('SIGTSTP', suspend);
+  };
   try {
     terminal.enter();
-    await initializeWorkspace(workspace, options); await workspace.initializeSessionBroker?.();
-    await workspace.initializeDream?.(); renderLoop.now();
+    await initializeWorkspace(workspace, options);
+    await workspace.initializeSessionBroker?.();
+    await workspace.initializeDream?.();
+    renderLoop.now();
     onData = (chunk) => {
-      clearTimeout(escapeTimer); escapeTimer = null;
+      clearTimeout(escapeTimer);
+      escapeTimer = null;
       tail = consumeInput(tail, chunk, decoder, workspace, stop, destructiveKeys);
       if (decoder.hasPendingEscape()) {
         escapeTimer = setTimeout(() => {
@@ -80,35 +103,54 @@ export async function runTui(input, output, diagnostics, options) {
       }
     };
     input.on('data', onData);
-    resize = () => { renderLoop.invalidate(); render(); };
+    resize = () => {
+      renderLoop.invalidate();
+      render();
+    };
     output.on('resize', resize);
-    process.once('SIGINT', signal); process.once('SIGTERM', signal);
-    if (process.platform !== 'win32') { process.once('SIGTSTP', suspend); process.on('SIGCONT', resume); }
+    process.once('SIGINT', signal);
+    process.once('SIGTERM', signal);
+    if (process.platform !== 'win32') {
+      process.once('SIGTSTP', suspend);
+      process.on('SIGCONT', resume);
+    }
     await Promise.race([new Promise((resolve) => input.once('end', resolve)), finished]);
     await tail;
     await stop();
     if (fatalError) throw fatalError;
   } catch (error) {
-    terminal.restore(); safeDiagnostic(diagnostics, error);
+    terminal.restore();
+    safeDiagnostic(diagnostics, error);
     throw error;
   } finally {
-    unregisterFatalCleanup(); removeTuiListeners(input, output, { onData, resize, signal, suspend, resume });
+    unregisterFatalCleanup();
+    removeTuiListeners(input, output, { onData, resize, signal, suspend, resume });
   }
 }
 export async function finalizeTui(terminal, workspace, logger, finish) {
   terminal.restore();
   let failure = null;
-  try { await workspace.shutdown(); } catch (error) { failure = error; }
-  try { await logger.flush?.(); } catch (error) {
+  try {
+    await workspace.shutdown();
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await logger.flush?.();
+  } catch (error) {
     if (!failure) failure = error;
     else failure.secondaryFailures = [...(failure.secondaryFailures ?? []), error];
   }
-  finally { finish(); }
+  finally {
+    finish();
+  }
   if (failure) throw failure;
 }
 function safeDiagnostic(diagnostics, error) {
   const code = sanitizeTerminal(error?.code ?? 'interactive_failure');
-  try { diagnostics.write(`nna tui: ${code}\n`); } catch { /* preserve causal failure */ }
+  try {
+    diagnostics.write(`nna tui: ${code}\n`);
+  } catch { /* preserve causal failure */ }
 }
 async function initializeWorkspace(workspace, options) {
   if (options.sessionId || options.sessionName) {
@@ -118,9 +160,11 @@ async function initializeWorkspace(workspace, options) {
   } else await workspace.restore();
 }
 function removeTuiListeners(input, output, listeners) {
-  process.removeListener('SIGINT', listeners.signal); process.removeListener('SIGTERM', listeners.signal);
+  process.removeListener('SIGINT', listeners.signal);
+  process.removeListener('SIGTERM', listeners.signal);
   if (process.platform !== 'win32') {
-    process.removeListener('SIGTSTP', listeners.suspend); process.removeListener('SIGCONT', listeners.resume);
+    process.removeListener('SIGTSTP', listeners.suspend);
+    process.removeListener('SIGCONT', listeners.resume);
   }
   if (listeners.onData) input.removeListener('data', listeners.onData);
   if (listeners.resize) output.removeListener('resize', listeners.resize);
@@ -148,12 +192,15 @@ function prepareTui(input, output, options) {
   };
 }
 export async function handleActions(actions, workspace, stop, decoder, destructiveKeys = new DestructiveKeyGuard()) {
-  workspace.dream?.activity(actions[0]?.action ?? 'input'); const actionCount = Math.min(actions.length, 4096);
+  workspace.dream?.activity(actions[0]?.action ?? 'input');
+  const actionCount = Math.min(actions.length, 4096);
   for (let index = 0; index < actionCount; index += 1) {
-    const action = actions[index]; const session = workspace.projection.active();
+    const action = actions[index];
+    const session = workspace.projection.active();
     if (!session) return;
     if (!['back', 'cancel'].includes(action.action)) destructiveKeys.reset();
-    if (!['mouse', 'cancel'].includes(action.action)) clearTerminalSelection(workspace); workspace.projection.clearNotice();
+    if (!['mouse', 'cancel'].includes(action.action)) clearTerminalSelection(workspace);
+    workspace.projection.clearNotice();
     if (action.action === 'reset_keys') await resetKeys(workspace, decoder);
     else if (session.pendingQuestion) await handlePendingQuestion(action, session, workspace);
     else if (session.pendingPermission && action.action === 'insert' && selectedPermission(action, session)) await workspace.decideActive(selectedPermission(action, session));
@@ -177,7 +224,9 @@ export async function handleActions(actions, workspace, stop, decoder, destructi
     else if (action.action === 'back') await handleDestructiveEscape(workspace, destructiveKeys);
     else if (action.action === 'paste' && await attachDroppedPaths(workspace, action.text)) { /* queued as attachments */ }
     else if (handleCommandPickerAction(action, session)) { /* command picker consumed the action */ }
-    else if (handleEditorAction(action, session.editor)) { resetCommandPicker(session); }
+    else if (handleEditorAction(action, session.editor)) {
+      resetCommandPicker(session);
+    }
     else if (action.action === 'home') session.editor.moveLine('start');
     else if (action.action === 'end') {
       if (session.viewportEnd === null) session.editor.moveLine('end');
@@ -204,7 +253,8 @@ export async function handleActions(actions, workspace, stop, decoder, destructi
     else if (action.action === 'submit') await submitEditor(workspace, stop);
     else if (action.action === 'input_rejected') throw new ContractError(action.reason, 'terminal input was rejected');
   }
-  decoder.setBindings(workspace.projection.bindings); workspace.onChange();
+  decoder.setBindings(workspace.projection.bindings);
+  workspace.onChange();
 }
 function selectedPermission(action, session) {
   return permissionChoice(action.text, session.pendingPermission.choices);
@@ -221,7 +271,8 @@ async function resetKeys(workspace, decoder) {
 }
 async function handleOverlayAction(action, workspace) {
   const projection = workspace.projection;
-  if (await handleSpecialOverlayAction(action, workspace)) return; if (!workspace.projection.overlay) return;
+  if (await handleSpecialOverlayAction(action, workspace)) return;
+  if (!workspace.projection.overlay) return;
   if (['history_up', 'history_down'].includes(action.action)) {
     const direction = action.action === 'history_up' ? -1 : 1;
     if (projection.overlay.items?.length) projection.moveOverlaySelection(direction);
@@ -234,10 +285,12 @@ async function handleOverlayAction(action, workspace) {
     if (beginProviderManagementSelection(selected, workspace, overlay)) return;
     if (beginMcpManagementSelection(selected, workspace, overlay)) return;
     if (await beginSecretManagementSelection(selected, workspace, overlay)) return;
-    if (beginWebFetchManagementSelection(selected, workspace, overlay)) return; if (await beginWebSearchManagementSelection(selected, workspace, overlay)) return;
+    if (beginWebFetchManagementSelection(selected, workspace, overlay)) return;
+    if (await beginWebSearchManagementSelection(selected, workspace, overlay)) return;
     const draft = overlayCommandDraft(overlay.kind, selected.id);
     if (draft) {
-      projection.closeOverlay(); projection.active().editor.set(draft);
+      projection.closeOverlay();
+      projection.active().editor.set(draft);
       projection.showNotice('command', 'Complete the command fields, then press Enter.');
       return;
     }
@@ -248,22 +301,48 @@ async function handleOverlayAction(action, workspace) {
     if (overlay.kind === 'provider' && !selected.id.startsWith('action:')) {
       // Why: /providers never assigns; Enter on a connection opens its management menu.
       const profile = workspace.activeConfig().connectionRecords[selected.id];
-      if (profile) { workspace.projection.openOverlay(providerManageOverlay(profile, overlay)); return; }
+      if (profile) {
+        workspace.projection.openOverlay(providerManageOverlay(profile, overlay));
+        return;
+      }
       projection.showNotice('provider', 'Choose a connection or a manage action.');
       return;
     }
-    else if (overlay.kind === 'tab' && selected.id === 'action:close') { projection.closeOverlay(); await workspace.closeActive(false); return; }
-    else if (overlay.kind === 'skills') { prepareSkillInvocation(projection, selected.id); return; }
-    else if (overlay.kind === 'dream') { await handleDreamSelection(selected.id, workspace); return; }
+    else if (overlay.kind === 'tab' && selected.id === 'action:close') {
+      projection.closeOverlay();
+      await workspace.closeActive(false);
+      return;
+    }
+    else if (overlay.kind === 'skills') {
+      prepareSkillInvocation(projection, selected.id);
+      return;
+    }
+    else if (overlay.kind === 'dream') {
+      await handleDreamSelection(selected.id, workspace);
+      return;
+    }
     else if (overlay.kind === 'websearch') {
       const result = await webSearchAction(selected.id, workspace);
       projection.openOverlay(webSearchOverlay(result, { selectedId: selected.id, message: webSearchMessage(selected.id) }));
       return;
     }
-    else if (overlay.kind === 'gateway') { await handleGatewaySelection(selected.id, workspace); return; }
-    else if (overlay.kind === 'opencode') { await handleOpencodeSelection(selected.id, workspace); return; }
-    else if (overlay.kind === 'workspace-trust') { await updateWorkspaceTrust(selected.id, workspace); return; }
-    else if (overlay.kind === 'resume') { projection.closeOverlay(); await workspace.resume(selected.id); return; }
+    else if (overlay.kind === 'gateway') {
+      await handleGatewaySelection(selected.id, workspace);
+      return;
+    }
+    else if (overlay.kind === 'opencode') {
+      await handleOpencodeSelection(selected.id, workspace);
+      return;
+    }
+    else if (overlay.kind === 'workspace-trust') {
+      await updateWorkspaceTrust(selected.id, workspace);
+      return;
+    }
+    else if (overlay.kind === 'resume') {
+      projection.closeOverlay();
+      await workspace.resume(selected.id);
+      return;
+    }
     projection.closeOverlay();
     projection.showNotice('route', routeNotice(workspace));
   } else if (action.action === 'back' && projection.overlay.parent === 'dream') {
@@ -283,7 +362,8 @@ async function handleSpecialOverlayAction(action, workspace) {
   if (await handleProviderSetupAction(action, workspace)) return true;
   if (await handleMcpSetupAction(action, workspace)) return true;
   if (await handleSecretSetupAction(action, workspace)) return true;
-  if (await handleWebFetchSetupAction(action, workspace)) return true; if (await handleWebSearchSetupAction(action, workspace)) return true;
+  if (await handleWebFetchSetupAction(action, workspace)) return true;
+  if (await handleWebSearchSetupAction(action, workspace)) return true;
   return handleModelMenuAction(action, workspace) || handleHealthOverlayAction(action, workspace);
 }
 function prepareSkillInvocation(projection, id) {
@@ -496,4 +576,7 @@ async function configCommand(argument, workspace) {
   }
   throw new ContractError('config_read_only', 'Use /config without arguments; provider, model, MCP, and WebSearch have dedicated managers.');
 }
-function moveOrNavigate(editor, direction) { if (editor.text.length === 0) editor.navigateHistory(direction); else editor.moveVertical(direction); }
+function moveOrNavigate(editor, direction) {
+  if (editor.text.length === 0) editor.navigateHistory(direction);
+  else editor.moveVertical(direction);
+}

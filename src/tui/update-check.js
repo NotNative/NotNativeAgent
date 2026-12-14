@@ -60,7 +60,8 @@ function newer(candidate, current) {
     if (!match || !validCalendarDate(match[1])) return null;
     return match.slice(1).map(Number);
   };
-  const left = parse(candidate); const right = parse(current);
+  const left = parse(candidate);
+  const right = parse(current);
   return Boolean(left && right && (left[0] > right[0] || (left[0] === right[0] && left[1] > right[1])));
 }
 

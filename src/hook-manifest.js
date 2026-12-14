@@ -57,7 +57,11 @@ async function loadBundle(root, directoryName) {
   if (!entry.isFile()) throw new ContractError('invalid_hook_bundle_path', 'hook manifest must be a regular file');
   const text = await readBounded(path);
   let value;
-  try { value = JSON.parse(text); } catch { throw new ContractError('invalid_hook_manifest', 'hook manifest must be JSON'); }
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new ContractError('invalid_hook_manifest', 'hook manifest must be JSON');
+  }
   return validateBundle(value, directory, directoryName);
 }
 
@@ -76,7 +80,9 @@ async function readBounded(path) {
       chunks.push(buffer.subarray(0, bytesRead));
       total += bytesRead;
     }
-  } finally { await file.close(); }
+  } finally {
+    await file.close();
+  }
   if (total > MAX_MANIFEST_BYTES) {
     throw new ContractError('hook_manifest_too_large', 'hook manifest exceeds the size limit');
   }

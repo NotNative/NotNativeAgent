@@ -53,7 +53,9 @@ export async function updateSessionIndex(storeRoot, ocId, patch) {
  *  A torn trailing append is skipped, not fatal; earlier records stand. */
 export async function readSessionIndex(storeRoot) {
   let content;
-  try { content = await readFile(join(storeRoot, INDEX_FILE), 'utf8'); }
+  try {
+    content = await readFile(join(storeRoot, INDEX_FILE), 'utf8');
+  }
   catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
@@ -91,8 +93,13 @@ function rewriteIndex(storeRoot, records) {
 async function atomicTextWrite(path, content) {
   const temporary = `${path}.tmp-${process.pid}-${Date.now()}`;
   const handle = await open(temporary, 'wx', 0o600);
-  try { await handle.writeFile(content, 'utf8'); await handle.sync(); }
-  finally { await handle.close().catch(() => undefined); }
+  try {
+    await handle.writeFile(content, 'utf8');
+    await handle.sync();
+  }
+  finally {
+    await handle.close().catch(() => undefined);
+  }
   await rename(temporary, path);
 }
 
@@ -121,8 +128,13 @@ export function tombstoneJournalName(sessionId) {
 export async function discoverUnindexedSessions(storeRoot, knownSessionIds) {
   const known = new Set(knownSessionIds);
   let names;
-  try { names = await readdir(storeRoot); }
-  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  try {
+    names = await readdir(storeRoot);
+  }
+  catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
   const discovered = [];
   for (const name of names) {
     if (!name.endsWith('.journal.ndjson')) continue;
@@ -149,5 +161,7 @@ async function readJournalFirstRecord(path) {
     if (record.type !== 'session_created') return null;
     const payload = record.payload ?? {};
     return { workspaceRoot: typeof payload.workspaceRoot === 'string' ? payload.workspaceRoot : null };
-  } finally { await handle.close().catch(() => undefined); }
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }

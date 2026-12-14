@@ -92,7 +92,9 @@ export class StdioMcpTransport {
     return true;
   }
 
-  onNotification(handler) { this.notificationHandler = handler; }
+  onNotification(handler) {
+    this.notificationHandler = handler;
+  }
 
   async close() {
     if (this.#closed) return;
@@ -135,7 +137,9 @@ export class StdioMcpTransport {
 
   #message(line) {
     let value;
-    try { value = JSON.parse(line); } catch {
+    try {
+      value = JSON.parse(line);
+    } catch {
       this.#protocolFailure(new ContractError('mcp_malformed', 'MCP emitted malformed JSON'));
       return;
     }
@@ -215,7 +219,9 @@ export class HttpMcpTransport {
     } catch (error) {
       if (signal?.aborted) throw new ContractError('mcp_cancelled', 'MCP request was cancelled');
       throw error;
-    } finally { await cancelBody(response); }
+    } finally {
+      await cancelBody(response);
+    }
   }
 
   async close(signal) {
@@ -240,7 +246,9 @@ export class HttpMcpTransport {
     } catch (error) {
       if (signal?.aborted) throw new ContractError('mcp_cancelled', 'MCP notification was cancelled');
       throw error;
-    } finally { await cancelBody(response); }
+    } finally {
+      await cancelBody(response);
+    }
   }
 
   async #fetch(init, method, params) {
@@ -295,7 +303,9 @@ export class HttpMcpTransport {
 }
 
 async function cancelBody(response) {
-  try { await response.body?.cancel(); } catch { /* Invariant: cleanup must not replace the transport failure. */ }
+  try {
+    await response.body?.cancel();
+  } catch { /* Invariant: cleanup must not replace the transport failure. */ }
 }
 
 function withMetadata(message, protocolVersion) {
@@ -335,7 +345,9 @@ async function readBounded(response) {
 }
 
 function parseJson(text) {
-  try { return JSON.parse(text); } catch {
+  try {
+    return JSON.parse(text);
+  } catch {
     throw new ContractError('mcp_malformed', 'MCP response was malformed');
   }
 }
@@ -349,8 +361,14 @@ function minimalEnvironment(headerEnv = {}) {
 function waitForExit(child, timeoutMs) {
   if (child.exitCode !== null) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { child.removeListener('exit', exited); resolve(false); }, timeoutMs);
-    const exited = () => { clearTimeout(timer); resolve(true); };
+    const timer = setTimeout(() => {
+      child.removeListener('exit', exited);
+      resolve(false);
+    }, timeoutMs);
+    const exited = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
     child.once('exit', exited);
   });
 }

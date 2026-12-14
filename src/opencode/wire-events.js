@@ -80,7 +80,9 @@ export function createWireEventBus({ heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS
       replay.entries.length = 0;
       replay.bytes = 0;
     },
-    subscriberCount() { return subscribers.size; },
+    subscriberCount() {
+      return subscribers.size;
+    },
   };
 }
 
@@ -128,11 +130,21 @@ function createSubscriberRegistry(heartbeatIntervalMs) {
   // cannot deliver anyway.
   const heartbeat = () => {
     for (const subscriber of [...subscribers]) {
-      if (subscriber.res.destroyed || subscriber.res.writableEnded) { remove(subscriber); continue; }
+      if (subscriber.res.destroyed || subscriber.res.writableEnded) {
+        remove(subscriber);
+        continue;
+      }
       try {
         subscriber.res.write(': heartbeat\n\n');
-      } catch { remove(subscriber); subscriber.res.destroy?.(); continue; }
-      if (wedged(subscriber.res)) { remove(subscriber); subscriber.res.destroy?.(); }
+      } catch {
+        remove(subscriber);
+        subscriber.res.destroy?.();
+        continue;
+      }
+      if (wedged(subscriber.res)) {
+        remove(subscriber);
+        subscriber.res.destroy?.();
+      }
     }
   };
   const add = (subscriber) => {
@@ -163,7 +175,9 @@ function syncMirror(eventIdValue, type, seq, sessionID, data) {
   return { type: 'sync', syncEvent: { id: eventIdValue, type: `${type}.1`, seq, aggregateID: sessionID, data } };
 }
 
-function eventId() { return newId('evt'); }
+function eventId() {
+  return newId('evt');
+}
 
 function replayAdmission(entries, cursor, subscriber) {
   if (cursor === undefined || cursor === null || cursor === '') return { replayStatus: 'fresh', replayIndex: -1 };

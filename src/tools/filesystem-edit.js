@@ -136,5 +136,9 @@ function requireShape(value, required, optional) {
   if (typeof value.path !== 'string' || typeof value.content !== 'string') throw invalid('tool argument types are invalid');
 }
 
-function invalid(message) { return new ContractError('tool_schema_invalid', message); }
-function drift(message) { return new ContractError('tool_revalidation_drift', message); }
+function invalid(message) {
+  return new ContractError('tool_schema_invalid', message);
+}
+function drift(message) {
+  return new ContractError('tool_revalidation_drift', message);
+}

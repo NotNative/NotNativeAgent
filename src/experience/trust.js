@@ -13,7 +13,9 @@ const PATH_TAILS = new Map();
 
 export async function workspaceIsTrusted(path, root) {
   let canonical;
-  try { canonical = await canonicalRoot(root, true); }
+  try {
+    canonical = await canonicalRoot(root, true);
+  }
   catch (error) {
     if (error.code === 'workspace_trust_target_missing') return false;
     throw error;
@@ -54,7 +56,9 @@ export async function untrustWorkspace(path, root) {
 
 async function canonicalRoot(root, required = false) {
   const absolute = resolve(root);
-  try { return await realpath(absolute); }
+  try {
+    return await realpath(absolute);
+  }
   catch (error) {
     if (error.code !== 'ENOENT') throw error;
     if (!required) return absolute;
@@ -99,7 +103,9 @@ export async function readWorkspaceTrustBytes(path, openFile = open) {
     }
     if (count > MAX_TRUST_FILE_BYTES) throw new ContractError('workspace_trust_invalid', 'workspace trust file exceeds bound');
     return buffer.subarray(0, count);
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 async function atomicWrite(path, value) {
@@ -116,7 +122,9 @@ async function atomicWrite(path, value) {
 async function mutateTrust(path, operation) {
   const prior = PATH_TAILS.get(path) ?? Promise.resolve();
   let releaseTurn;
-  const turn = new Promise((resolveTurn) => { releaseTurn = resolveTurn; });
+  const turn = new Promise((resolveTurn) => {
+    releaseTurn = resolveTurn;
+  });
   PATH_TAILS.set(path, turn);
   await prior;
   const lock = new SessionLock(dirname(path), 'workspace-trust');
@@ -124,7 +132,9 @@ async function mutateTrust(path, operation) {
     await acquireTrustLock(lock);
     return await operation();
   } finally {
-    try { await lock.release(); }
+    try {
+      await lock.release();
+    }
     finally {
       releaseTurn();
       if (PATH_TAILS.get(path) === turn) PATH_TAILS.delete(path);
@@ -134,7 +144,10 @@ async function mutateTrust(path, operation) {
 
 async function acquireTrustLock(lock) {
   for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt += 1) {
-    try { await lock.acquire(); return; }
+    try {
+      await lock.acquire();
+      return;
+    }
     catch (error) {
       if (error?.code !== 'session_locked') throw error;
       await new Promise((resolveDelay) => setTimeout(resolveDelay, LOCK_RETRY_MS));

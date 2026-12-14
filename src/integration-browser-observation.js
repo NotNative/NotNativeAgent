@@ -88,7 +88,9 @@ export function createObservation() {
   const coversSelector = (selector) => selector === null || current.selector === null
     || current.elements.includes(selector) || namesScope(selector, current.selector);
   return {
-    get state() { return current; },
+    get state() {
+      return current;
+    },
     /** Whether this action may proceed on what was read; a reason when it may not. */
     check(args) {
       if (!requiresObservation(args.action)) return null;

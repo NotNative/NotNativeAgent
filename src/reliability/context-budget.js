@@ -88,7 +88,8 @@ export function estimateContextTokens(messages) {
 
 export function estimateUtf8Tokens(value) {
   const text = String(value ?? '');
-  let asciiBytes = 0; let nonAsciiUtf16Units = 0;
+  let asciiBytes = 0;
+  let nonAsciiUtf16Units = 0;
   for (const symbol of text) {
     if (symbol.codePointAt(0) <= 0x7f) asciiBytes += 1;
     else nonAsciiUtf16Units += symbol.length;

@@ -12,9 +12,14 @@ export function gatewayStateSnapshot(gateway, overrides = {}) {
 
 export function queueGatewayStateWrite(gateway) {
   // Capture the exact requested revision before an earlier queued write can yield.
-  let snapshot; let snapshotError;
-  try { snapshot = structuredClone(gatewayStateSnapshot(gateway)); }
-  catch (error) { snapshotError = error; }
+  let snapshot;
+  let snapshotError;
+  try {
+    snapshot = structuredClone(gatewayStateSnapshot(gateway));
+  }
+  catch (error) {
+    snapshotError = error;
+  }
   const write = gateway.stateWrites.then(() => {
     if (gateway.stateWriteFailure) throw gateway.stateWriteFailure;
     if (snapshotError) throw snapshotError;

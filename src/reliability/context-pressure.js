@@ -128,10 +128,17 @@ function receiptProjection(records, cold) {
 }
 
 function checkpointProjection(records, cold, checkpoint) {
-  const projected = []; let inserted = false;
+  const projected = [];
+  let inserted = false;
   for (let index = 0; index < records.length; index += 1) {
-    if (!cold.has(index)) { projected.push(records[index]); continue; }
-    if (!inserted) { projected.push(checkpoint); inserted = true; }
+    if (!cold.has(index)) {
+      projected.push(records[index]);
+      continue;
+    }
+    if (!inserted) {
+      projected.push(checkpoint);
+      inserted = true;
+    }
   }
   return projected;
 }
@@ -217,7 +224,8 @@ function contentBytes(records) {
 }
 
 function repeatedReadRequests(records, turnId) {
-  const seen = new Set(); let repeated = 0;
+  const seen = new Set();
+  let repeated = 0;
   for (const item of records) {
     if (!isTurnRecord(item, turnId) || item.type !== 'tool_request' || !READ_TOOLS.has(item.toolName)) continue;
     const identity = JSON.stringify({ tool: item.toolName, args: item.args ?? {} });
@@ -251,9 +259,15 @@ function requestTarget(item) {
   return key ? boundedHeadTail(`${key}=${args[key]}`, 128) : null;
 }
 
-function recordTurnId(item) { return item.turnId ?? item.turn_id ?? null; }
-function recordStepId(item) { return item.stepId ?? item.step_id ?? null; }
-function positive(value) { return Number.isFinite(value) && value > 0; }
+function recordTurnId(item) {
+  return item.turnId ?? item.turn_id ?? null;
+}
+function recordStepId(item) {
+  return item.stepId ?? item.step_id ?? null;
+}
+function positive(value) {
+  return Number.isFinite(value) && value > 0;
+}
 
 function fingerprint(records) {
   return createHash('sha256').update(JSON.stringify(records)).digest('hex');
@@ -267,4 +281,6 @@ function unchanged(records, tier, turnId) {
   });
 }
 
-function isTurnRecord(item, turnId) { return !turnId || recordTurnId(item) === turnId; }
+function isTurnRecord(item, turnId) {
+  return !turnId || recordTurnId(item) === turnId;
+}

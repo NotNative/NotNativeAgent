@@ -4,8 +4,12 @@ import { apiError, invalid, textInput } from './v2-contract.js';
 
 export function requestDirectory(target, req, fallback) {
   let header = req.headers['x-opencode-directory'];
-  try { if (header !== undefined) header = decodeURIComponent(header); }
-  catch { throw invalid('Invalid directory header encoding'); }
+  try {
+    if (header !== undefined) header = decodeURIComponent(header);
+  }
+  catch {
+    throw invalid('Invalid directory header encoding');
+  }
   const value = target.query['location[directory]'] ?? header ?? fallback;
   return textInput(value, 'location.directory', 1024);
 }
@@ -15,7 +19,8 @@ export function locationInfo(directory) {
 }
 
 export async function catalogResponse(path, directory, api, config) {
-  const location = { directory }; const model = modelInfo(api.model, config);
+  const location = { directory };
+  const model = modelInfo(api.model, config);
   if (path === '/api/location') return locationInfo(directory);
   if (path === '/api/model') return { location, data: [model] };
   if (path === '/api/model/default') return { location, data: model };

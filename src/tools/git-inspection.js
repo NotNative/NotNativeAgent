@@ -86,29 +86,56 @@ function gitArguments(input) {
 
 function collect(child, signal) {
   return new Promise((resolve, reject) => {
-    let stdout = ''; let stderr = ''; let bytes = 0; let settled = false;
+    let stdout = '';
+    let stderr = '';
+    let bytes = 0;
+    let settled = false;
     const cleanup = () => {
-      clearTimeout(timer); signal.removeEventListener('abort', cancel);
-      child.stdout.removeListener('data', consumeStdout); child.stdout.removeListener('error', streamError);
-      child.stderr.removeListener('data', consumeStderr); child.stderr.removeListener('error', streamError);
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      child.stdout.removeListener('data', consumeStdout);
+      child.stdout.removeListener('error', streamError);
+      child.stderr.removeListener('data', consumeStderr);
+      child.stderr.removeListener('error', streamError);
     };
-    const finish = (action) => { if (settled) return; settled = true; cleanup(); action(); };
-    const terminate = () => { if (!child.killed) child.kill('SIGKILL'); };
+    const finish = (action) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      action();
+    };
+    const terminate = () => {
+      if (!child.killed) child.kill('SIGKILL');
+    };
     const consume = (kind, chunk) => {
       bytes += chunk.length;
-      if (bytes > MAX_GIT_OUTPUT_BYTES) { terminate(); finish(() => reject(new ContractError('git_output_too_large', 'Git inspection output exceeded 256 KiB'))); return; }
-      if (kind === 'stdout') stdout += chunk.toString('utf8'); else stderr += chunk.toString('utf8');
+      if (bytes > MAX_GIT_OUTPUT_BYTES) {
+        terminate();
+        finish(() => reject(new ContractError('git_output_too_large', 'Git inspection output exceeded 256 KiB')));
+        return;
+      }
+      if (kind === 'stdout') stdout += chunk.toString('utf8');
+      else stderr += chunk.toString('utf8');
     };
     const consumeStdout = (chunk) => consume('stdout', chunk);
     const consumeStderr = (chunk) => consume('stderr', chunk);
     const streamError = () => {
-      terminate(); finish(() => reject(new ContractError('git_stream_failed', 'Git inspection output could not be read')));
+      terminate();
+      finish(() => reject(new ContractError('git_stream_failed', 'Git inspection output could not be read')));
     };
-    const cancel = () => { terminate(); finish(() => reject(new ContractError('tool_cancelled', 'Git inspection was cancelled'))); };
-    const timer = setTimeout(() => { terminate(); finish(() => reject(new ContractError('tool_timeout', 'Git inspection exceeded 30 seconds'))); }, GIT_INSPECTION_TIMEOUT_MS);
+    const cancel = () => {
+      terminate();
+      finish(() => reject(new ContractError('tool_cancelled', 'Git inspection was cancelled')));
+    };
+    const timer = setTimeout(() => {
+      terminate();
+      finish(() => reject(new ContractError('tool_timeout', 'Git inspection exceeded 30 seconds')));
+    }, GIT_INSPECTION_TIMEOUT_MS);
     signal.addEventListener('abort', cancel, { once: true });
-    child.stdout.on('data', consumeStdout); child.stdout.on('error', streamError);
-    child.stderr.on('data', consumeStderr); child.stderr.on('error', streamError);
+    child.stdout.on('data', consumeStdout);
+    child.stdout.on('error', streamError);
+    child.stderr.on('data', consumeStderr);
+    child.stderr.on('error', streamError);
     child.on('error', (error) => finish(() => reject(new ContractError('git_unavailable', error.code === 'ENOENT' ? 'Git is not installed or not available on PATH' : 'Git inspection could not start'))));
     child.on('close', (code) => finish(() => resolve({ stdout, stderr, exitCode: code })));
   });

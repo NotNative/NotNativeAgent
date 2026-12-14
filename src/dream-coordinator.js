@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto';
 import { terminalEvidence, telemetryStatus, evidencePacket, workspaceKey, fingerprint, cancelled, nnmHook, NNM_RECEIPT_ADMISSION_WAIT_MS, supportsReceipts, supportsHygiene, registerProjectDecisions } from './dream-coordinator-support.js';
 import { DreamStore } from './dream-store.js';
-import { IdleArbiter } from './idle-arbiter.js';import { userDataPaths } from './product.js';
+import { IdleArbiter } from './idle-arbiter.js';
+import { userDataPaths } from './product.js';
 import { LearningCandidateRegistry } from './learning-candidates.js';
 import { governanceFingerprint } from './governance/contracts.js';
 import { NnmGovernanceReceipts } from './nnm-governance-receipts.js';
@@ -31,7 +32,10 @@ export class DreamCoordinator {
     this.arbiter = new IdleArbiter({
       idleMs: this.config.dream.idleMs, interStageMs: this.config.dream.interStageMs,
       eligible: () => this.#eligible(), runStage: (request) => this.#runNext(request),
-      onState: (event) => { this.state = { ...this.state, ...event }; },
+      onState: (event) => {
+        this.state = { ...this.state,
+        ...event };
+      },
     });
   }
   async initialize() {
@@ -40,10 +44,18 @@ export class DreamCoordinator {
     if (this.config.dream.enabled) this.arbiter.start();
     return this.status();
   }
-  activity(reason) { if (this.config.dream.enabled) this.arbiter.activity(reason); }
-  pause() { this.arbiter.pause(); }
-  resume() { if (this.config.dream.enabled) this.arbiter.resume(); }
-  runNow() { return this.arbiter.runNow(); }
+  activity(reason) {
+    if (this.config.dream.enabled) this.arbiter.activity(reason);
+  }
+  pause() {
+    this.arbiter.pause();
+  }
+  resume() {
+    if (this.config.dream.enabled) this.arbiter.resume();
+  }
+  runNow() {
+    return this.arbiter.runNow();
+  }
   status() {
     const pending = this.store.pendingPacket(this.runtimeKey);
     return {
@@ -54,7 +66,9 @@ export class DreamCoordinator {
       store: this.store.status(), recent: this.store.recent(10),
     };
   }
-  candidates(limit = 50) { return this.store.candidates({ limit }).map(candidateSummary); }
+  candidates(limit = 50) {
+    return this.store.candidates({ limit }).map(candidateSummary);
+  }
   candidate(id) {
     const candidate = this.store.candidate(id);
     if (!candidate) throw Object.assign(new Error('learning candidate does not exist'), { code: 'dream_candidate_missing' });
@@ -68,7 +82,10 @@ export class DreamCoordinator {
     });
     return candidateSummary(await registry.reject(id, reason));
   }
-  close() { this.arbiter.close(); this.store.close(); }
+  close() {
+    this.arbiter.close();
+    this.store.close();
+  }
   async #eligible() {
     if (!this.config.dream.enabled || this.workspace.sessions.size === 0) return false;
     for (const session of this.workspace.sessions.values()) {
@@ -392,7 +409,9 @@ export class DreamCoordinator {
     return result;
   }
   #commitStage(run, started, action) {
-    try { return this.store.transaction(action); }
+    try {
+      return this.store.transaction(action);
+    }
     catch (error) {
       // Invariant: rollback must release the active-run slot before another idle attempt.
       try {

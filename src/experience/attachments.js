@@ -80,7 +80,9 @@ export async function queuePastedImagePaths(workspace, text) {
   const session = activeSession(workspace);
   const queued = [];
   for (const path of paths) {
-    try { queued.push(await queueConsoleAttachment(workspace, path)); }
+    try {
+      queued.push(await queueConsoleAttachment(workspace, path));
+    }
     catch (error) {
       // Why: roll back exactly what this loop queued — truncating from `start`
       // would discard descriptors an interleaved attach appended meanwhile.

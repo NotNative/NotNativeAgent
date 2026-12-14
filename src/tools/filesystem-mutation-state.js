@@ -22,7 +22,9 @@ export function mutationEvidence(operation, beforeSha256, afterContent, beforeBy
 
 export async function advanceFromAuthoredState(request, receipts) {
   let content;
-  try { content = await readFile(request.resolved.path, 'utf8'); }
+  try {
+    content = await readFile(request.resolved.path, 'utf8');
+  }
   catch (error) {
     if (error.code === 'ENOENT' && request.resolved.exists === false) return { request, advanced: false };
     throw error;

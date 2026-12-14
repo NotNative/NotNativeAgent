@@ -6,9 +6,15 @@ export async function boundedParallel(items, limit, operation) {
   let firstError = null;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (index < items.length && firstError === null) {
-      const item = items[index]; index += 1;
-      try { await operation(item); }
-      catch (error) { firstError ??= error; return; }
+      const item = items[index];
+      index += 1;
+      try {
+        await operation(item);
+      }
+      catch (error) {
+        firstError ??= error;
+        return;
+      }
     }
   });
   // Why: an early rejection must not let sibling executions continue after the

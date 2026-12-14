@@ -48,8 +48,13 @@ export async function restoreWorkspace(workspace) {
 
 async function readPool(workspace) {
   if (workspace.config.persistence !== DURABLE_PERSISTENCE_MODE) return { value: null };
-  try { return { value: await loadTabPool(workspace.options.tabPoolPath) }; }
-  catch (error) { return { value: null, error }; }
+  try {
+    return { value: await loadTabPool(workspace.options.tabPoolPath) };
+  }
+  catch (error) {
+    return { value: null,
+    error };
+  }
 }
 
 async function restoreTab(workspace, mainId, tab, name) {

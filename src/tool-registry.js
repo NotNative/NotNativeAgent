@@ -79,22 +79,31 @@ export class ToolRegistry {
     this.#changes = new FileChangeLedger(this.paths.inputRoot);
     this.guidance = new GuidanceCatalog(options.guidanceRoot);
     this.webSearchConfigPath = options.webSearchConfigPath ?? userDataPaths().webSearchConfig;
-    this.webSearchClient = options.webSearchClient; this.hostedWebSearchClient = options.hostedWebSearchClient;
+    this.webSearchClient = options.webSearchClient;
+    this.hostedWebSearchClient = options.hostedWebSearchClient;
     this.webFetchConfigPath = options.webFetchConfigPath ?? userDataPaths().webFetchConfig;
-    this.browserManager = options.browserManager; this.secretBroker = options.secretBroker; this.sessionId = options.sessionId;
-    this.observeImage = options.observeImage; this.imageMaxBytes = options.imageMaxBytes; this.lspSpawnProcess = options.lspSpawnProcess;
+    this.browserManager = options.browserManager;
+    this.secretBroker = options.secretBroker;
+    this.sessionId = options.sessionId;
+    this.observeImage = options.observeImage;
+    this.imageMaxBytes = options.imageMaxBytes;
+    this.lspSpawnProcess = options.lspSpawnProcess;
     this.browserRoot = options.browserRoot ?? join(userDataPaths().root, 'runtime', 'browser', options.sessionId ?? 'standalone');
-    this.managedPlaywrightRoot = options.managedPlaywrightRoot ?? userDataPaths().managedPlaywright; this.lspConfigPath = options.lspConfigPath ?? join(userDataPaths().config, 'lsp.json');
+    this.managedPlaywrightRoot = options.managedPlaywrightRoot ?? userDataPaths().managedPlaywright;
+    this.lspConfigPath = options.lspConfigPath ?? join(userDataPaths().config, 'lsp.json');
     this.skills = options.skillRegistry;
     this.diagnosticContext = options.diagnosticContext;
     this.mcpControl = options.mcpControl;
     this.subagentControl = options.subagentControl;
     this.workspaceControl = options.workspaceControl;
     this.conversationWork = options.conversationWork;
-    this.telegramNotifications = options.telegramNotifications; this.activeTurnId = options.activeTurnId; this.sessionHistory = options.sessionHistory;
+    this.telegramNotifications = options.telegramNotifications;
+    this.activeTurnId = options.activeTurnId;
+    this.sessionHistory = options.sessionHistory;
     this.terminalControl = options.terminalControl;
     this.questionBroker = options.questionBroker ?? null;
-    this.integrationBrowserCallback = options.integrationBrowserCallback ?? null; this.integrationAgentToolCallback = options.integrationAgentToolCallback ?? null;
+    this.integrationBrowserCallback = options.integrationBrowserCallback ?? null;
+    this.integrationAgentToolCallback = options.integrationAgentToolCallback ?? null;
     // Separate from the integration callback: a hosting surface shows the page through
     // its own router, so it needs a transport rather than a callback URL, and a
     // conversation may have both a local browser and a hosted pane.
@@ -103,33 +112,41 @@ export class ToolRegistry {
     this.administrator = options.administrator ?? null;
   }
   async initialize() {
-    await this.paths.initialize(); await this.guidance.initialize();
+    await this.paths.initialize();
+    await this.guidance.initialize();
     if (!this.enabled) return;
     for (const definition of referenceDefinitions(this.#references, this.paths)) this.#install(definition);
     const legacyFilesystem = [
       ...filesystemReadDefinitions(this.paths, this.#readReceipts, this.#references), ...filesystemDiscoveryDefinitions(this.paths),
     ];
-    for (const definition of legacyFilesystem) this.#install(definition);    this.#install(writeDefinition(this.paths, this.#changes, this.#readReceipts));
+    for (const definition of legacyFilesystem) this.#install(definition);
+    this.#install(writeDefinition(this.paths, this.#changes, this.#readReceipts));
     this.#install(filesystemEditDefinition(this.paths, this.#changes, this.#readReceipts, atomicWrite, verifyExpectedState));
     this.#install(editLinesDefinition(this.paths, this.#changes, this.#readReceipts));
     this.#install(deleteDefinition(this.paths, this.#changes, this.#readReceipts));
     const filesystemExtras = filesystemExtraDefinitions(this.paths, this.#changes, this.#readReceipts);
     for (const definition of filesystemExtras) this.#install(definition);
     const legacyFilesystemMap = new Map([...legacyFilesystem, ...filesystemExtras].map((definition) => [definition.name, definition]));
-    for (const definition of canonicalFilesystemDefinitions(this.paths, legacyFilesystemMap)) this.#install(definition);    for (const definition of guidanceDefinitions(this.guidance)) this.#install(definition);
+    for (const definition of canonicalFilesystemDefinitions(this.paths, legacyFilesystemMap)) this.#install(definition);
+    for (const definition of guidanceDefinitions(this.guidance)) this.#install(definition);
     for (const definition of selfDiagnosticsDefinitions(this.diagnosticContext)) this.#install(definition);
     for (const definition of mcpControlDefinitions(this.mcpControl)) this.#install(definition);
     this.#install(webSearchDefinition({ configPath: this.webSearchConfigPath, client: this.webSearchClient,
       hostedClient: this.hostedWebSearchClient, secretBroker: this.secretBroker, sessionId: this.sessionId ?? null,
       references: this.#references }));
     this.#install(webFetchDefinition({ configPath: this.webFetchConfigPath, references: this.#references }));
-    this.#install(imageInspectDefinition(this.paths, this.observeImage, { maxBytes: this.imageMaxBytes })); this.#install(toolSearchDefinition(this));    this.#install(processRunDefinition(this.paths, this.#references)); if (!this.hosted) this.#install(shellRunDefinition(this.paths, this.#references, process.platform, this.administrator));
-    this.#install(projectVerifyDefinition(this.paths)); this.#install(gitInspectionDefinition(this.paths));
+    this.#install(imageInspectDefinition(this.paths, this.observeImage, { maxBytes: this.imageMaxBytes }));
+    this.#install(toolSearchDefinition(this));
+    this.#install(processRunDefinition(this.paths, this.#references));
+    if (!this.hosted) this.#install(shellRunDefinition(this.paths, this.#references, process.platform, this.administrator));
+    this.#install(projectVerifyDefinition(this.paths));
+    this.#install(gitInspectionDefinition(this.paths));
     this.#install(lspDiagnosticsDefinition(this.paths, { configPath: this.lspConfigPath, spawnProcess: this.lspSpawnProcess }));
     if (this.skills) for (const definition of skillToolDefinitions(this.skills)) this.#install(definition);
     if (this.subagentControl && !this.hosted) this.#install(subagentDefinition(this.subagentControl));
     if (this.conversationWork) for (const definition of conversationWorkDefinitions(this.conversationWork)) this.#install(definition);
-    const turnFinish = turnFinishDefinition(this.terminalControl); if (turnFinish) this.#install(turnFinish);
+    const turnFinish = turnFinishDefinition(this.terminalControl);
+    if (turnFinish) this.#install(turnFinish);
     if (this.questionBroker) this.#install(questionDefinition(this.questionBroker));
     if (this.telegramNotifications) this.#install(telegramNotificationDefinition(this.telegramNotifications, this.activeTurnId));
     for (const definition of sessionHistoryDefinitions(this.sessionHistory)) this.#install(definition);
@@ -141,7 +158,9 @@ export class ToolRegistry {
       playwright: !this.hosted && this.browserSurface === 'playwright' ? registryPlaywrightOptions(this) : null });
     if (!this.hosted && this.workspaceControl) this.#install(workspaceChangeDefinition(this.paths, this.workspaceControl));
   }
-  async close() { await this.definition('web_browse')?.manager?.close?.(); }
+  async close() {
+    await this.definition('web_browse')?.manager?.close?.();
+  }
   snapshot() {
     return Object.freeze([...this.#definitions.values()].map(({ executor: _executor, validate: _validate, ...item }) => deepFreeze(structuredClone(item))));
   }
@@ -185,12 +204,21 @@ export class ToolRegistry {
   search(query, limit = 12) {
     return rankToolDefinitions(this.snapshot(), query, limit);
   }
-  searchCatalog(query, limit = 12) { return rankToolDefinitions(this.catalogSnapshot(), query, limit); }
-  diff(path = null) { return this.#changes.diff(path); }
-  changeSnapshot() { return this.#changes.snapshot(); }
-  prepareWorkspaceRoot(root) { return this.paths.prepareWorkspaceRoot(root); }
+  searchCatalog(query, limit = 12) {
+    return rankToolDefinitions(this.catalogSnapshot(), query, limit);
+  }
+  diff(path = null) {
+    return this.#changes.diff(path);
+  }
+  changeSnapshot() {
+    return this.#changes.snapshot();
+  }
+  prepareWorkspaceRoot(root) {
+    return this.paths.prepareWorkspaceRoot(root);
+  }
   commitWorkspaceRoot(prepared) {
-    this.paths.commitWorkspaceRoot(prepared); this.#changes.rebase(prepared.root);
+    this.paths.commitWorkspaceRoot(prepared);
+    this.#changes.rebase(prepared.root);
     if (this.subagentControl) this.subagentControl.workspaceRoot = prepared.root;
   }
   grantWorkflowLease(names, options = {}) {
@@ -198,7 +226,9 @@ export class ToolRegistry {
       ...options, hasDefinition: (name) => this.#definitions.has(name),
     }, (leaseNames) => this.#workflowLeaseCapacity(leaseNames));
   }
-  async assertWorkspaceIdentity() { await this.#workspaceIdentityGuard.assert(); }
+  async assertWorkspaceIdentity() {
+    await this.#workspaceIdentityGuard.assert();
+  }
   async seal(call, context) {
     await this.assertWorkspaceIdentity();
     if (this.#providerIds.has(call.providerCallId)) {
@@ -303,7 +333,8 @@ export class ToolRegistry {
       ...installedDefinition, maxOutputBytes,
       executor: this.#workspaceIdentityGuard.wrap(installedDefinition.executor),
       validate: async (args) => {
-        const aliased = normalizeArgs(args); const normalized = await validateShape(aliased);
+        const aliased = normalizeArgs(args);
+        const normalized = await validateShape(aliased);
         const validated = await validate(normalized);
         return { ...validated, publicArgs: normalized };
       },

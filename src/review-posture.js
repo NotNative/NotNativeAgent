@@ -18,7 +18,9 @@ export function reviewPostureNotice(posture) {
   return POSTURE_NOTICES[posture];
 }
 
-export function isReviewPosture(posture) { return POSTURES.includes(posture); }
+export function isReviewPosture(posture) {
+  return POSTURES.includes(posture);
+}
 
 function requirePosture(posture) {
   const index = POSTURES.indexOf(posture);

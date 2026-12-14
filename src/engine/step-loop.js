@@ -48,7 +48,9 @@ async function awaitSteeringAdmissions(active, attemptedSteps, turnWallClockMs) 
     try {
       await Promise.race([
         active.steeringAdmissionsDone,
-        ...(remaining === null ? [] : [new Promise((resolve) => { timer = setTimeout(resolve, remaining); })]),
+        ...(remaining === null ? [] : [new Promise((resolve) => {
+          timer = setTimeout(resolve, remaining);
+        })]),
         ...(active.controller?.signal ? [new Promise((resolve) => {
           onAbort = resolve;
           active.controller.signal.addEventListener('abort', onAbort, { once: true });
@@ -83,7 +85,10 @@ export async function runModelStepLoop(engine, active, initialContext, dependenc
     if (result.countModelStep !== false) modelStepIndex += 1;
     if (result.exhausted) {
       const recovered = await modelStepExhausted(engine, active, result, dependencies);
-      if (recovered.continue) { context = recovered.context; continue; }
+      if (recovered.continue) {
+        context = recovered.context;
+        continue;
+      }
       return recovered;
     }
     if (!result.continue) {

@@ -89,7 +89,10 @@ export function searchHistory(records, input) {
 async function cooperativeSearchHistory(records, input, signal) {
   const scan = historyScan(records, input, signal);
   let step = scan.next();
-  while (!step.done) { await yieldToEventLoop(); step = scan.next(); }
+  while (!step.done) {
+    await yieldToEventLoop();
+    step = scan.next();
+  }
   return step.value;
 }
 
@@ -116,7 +119,10 @@ function* historyScan(records, input, signal) {
   for (let index = start; index < records.length; index += 1) {
     if ((index - start) % 32 === 0) yield;
     assertNotCancelled(signal);
-    if (deadline.expired()) { budgetExhausted = true; break; }
+    if (deadline.expired()) {
+      budgetExhausted = true;
+      break;
+    }
     scanned += 1;
     const record = records[index];
     const type = String(record?.type ?? 'unknown');
@@ -264,7 +270,8 @@ function searchableText(record) {
 function relevance(text, phrase, terms) {
   let score = text.includes(phrase) ? 100 : 0;
   for (const term of terms) {
-    let offset = 0; let count = 0;
+    let offset = 0;
+    let count = 0;
     while (count < MAX_TERM_OCCURRENCES && (offset = text.indexOf(term, offset)) >= 0) {
       count += 1;
       offset += term.length;
@@ -290,8 +297,14 @@ function projectRecord(record, index, snippetOnly, budget) {
 }
 
 function boundValue(value, budget, depth) {
-  if (budget.remaining <= 0) { budget.truncated = true; return '[truncated:record-budget]'; }
-  if (depth > MAX_RECORD_DEPTH) { budget.truncated = true; return '[truncated:depth-limit]'; }
+  if (budget.remaining <= 0) {
+    budget.truncated = true;
+    return '[truncated:record-budget]';
+  }
+  if (depth > MAX_RECORD_DEPTH) {
+    budget.truncated = true;
+    return '[truncated:depth-limit]';
+  }
   if (typeof value === 'string') {
     const maximum = Math.max(0, budget.remaining - 64);
     const completeBytes = Buffer.byteLength(JSON.stringify(value));
@@ -316,7 +329,11 @@ function boundValue(value, budget, depth) {
     if (value.length > MAX_COLLECTION_ITEMS) budget.truncated = true;
     budget.remaining -= 2;
     for (const item of value.slice(0, MAX_COLLECTION_ITEMS)) {
-      if (budget.remaining <= 64) { budget.truncated = true; result.push('[truncated:record-budget]'); break; }
+      if (budget.remaining <= 64) {
+        budget.truncated = true;
+        result.push('[truncated:record-budget]');
+        break;
+      }
       budget.remaining -= result.length > 0 ? 1 : 0;
       result.push(boundValue(item, budget, depth + 1));
     }
@@ -324,7 +341,10 @@ function boundValue(value, budget, depth) {
   }
   if (!value || typeof value !== 'object') {
     const bytes = Buffer.byteLength(JSON.stringify(value) ?? 'null');
-    if (bytes > budget.remaining - 64) { budget.truncated = true; return '[truncated:record-budget]'; }
+    if (bytes > budget.remaining - 64) {
+      budget.truncated = true;
+      return '[truncated:record-budget]';
+    }
     budget.remaining -= bytes;
     return value;
   }
@@ -333,10 +353,17 @@ function boundValue(value, budget, depth) {
   budget.remaining -= 2;
   for (const [key, child] of Object.entries(value).slice(0, MAX_COLLECTION_ITEMS)) {
     const fieldBytes = Buffer.byteLength(JSON.stringify(key)) + 1 + (Object.keys(result).length > 0 ? 1 : 0);
-    if (budget.remaining <= fieldBytes + 64) { budget.truncated = true; result._nna_truncated = '[truncated:record-budget]'; break; }
+    if (budget.remaining <= fieldBytes + 64) {
+      budget.truncated = true;
+      result._nna_truncated = '[truncated:record-budget]';
+      break;
+    }
     budget.remaining -= fieldBytes;
     Object.defineProperty(result, key, { value: boundValue(child, budget, depth + 1), enumerable: true, configurable: true, writable: true });
-    if (budget.remaining <= 64) { budget.truncated = true; break; }
+    if (budget.remaining <= 64) {
+      budget.truncated = true;
+      break;
+    }
   }
   return result;
 }
@@ -395,5 +422,13 @@ function rediscoveryDetail(control, content) {
     rediscovery_estimated_tokens: Math.ceil(bytes / 4),
   };
 }
-function safeJson(value) { try { return JSON.stringify(value) ?? ''; } catch { return ''; } }
-function invalid(name) { throw new ContractError('tool_schema_invalid', `${name} received invalid arguments`); }
+function safeJson(value) {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
+}
+function invalid(name) {
+  throw new ContractError('tool_schema_invalid', `${name} received invalid arguments`);
+}

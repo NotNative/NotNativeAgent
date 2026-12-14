@@ -32,7 +32,8 @@ export function diagnoseDreamEvidence(rows) {
     // from the producer must not silently count as a healthy, learnable turn.
     if (!row || typeof row !== 'object' || typeof row.turn_id !== 'string' || !row.turn_id
       || typeof row.status !== 'string' || !row.status || !TERMINAL_STATUSES.has(row.status)) {
-      invalidRows += 1; continue;
+      invalidRows += 1;
+      continue;
     }
     if (!turns.has(row.turn_id)) turns.set(row.turn_id, new Set());
     turns.get(row.turn_id).add(row.status);

@@ -169,8 +169,13 @@ export async function listDurableSessions(context, limit = DEFAULT_SESSION_LIMIT
   if (!context?.sessionsRoot) throw new ContractError('diagnostics_unavailable', 'the runtime session catalog is unavailable');
   const bounded = Number.isInteger(limit) ? Math.max(1, Math.min(MAX_SESSION_LIMIT, limit)) : DEFAULT_SESSION_LIMIT;
   let entries;
-  try { entries = await readdir(context.sessionsRoot, { withFileTypes: true }); }
-  catch (error) { if (error.code === 'ENOENT') return Object.freeze([]); throw error; }
+  try {
+    entries = await readdir(context.sessionsRoot, { withFileTypes: true });
+  }
+  catch (error) {
+    if (error.code === 'ENOENT') return Object.freeze([]);
+    throw error;
+  }
   throwIfCancelled(signal);
   const candidates = await Promise.all(entries.filter((entry) => entry.isFile() && entry.name.endsWith('.journal.ndjson'))
     .slice(0, MAX_SESSION_CANDIDATES).map(async (entry) => {
@@ -250,10 +255,16 @@ async function readTabLabelSource(source, signal) {
     // not turn a completed diagnostic query into an execution failure.
     if (!metadata.isFile() || metadata.size > TAB_LABEL_MAX_BYTES) return [];
     sourceText = await readFile(source.path, 'utf8');
-  } catch { return []; }
+  } catch {
+    return [];
+  }
   throwIfCancelled(signal);
   let value;
-  try { value = JSON.parse(sourceText); } catch { return []; }
+  try {
+    value = JSON.parse(sourceText);
+  } catch {
+    return [];
+  }
   if (source.kind === 'tab_pool') return tabPoolLabels(value, source.consoleId);
   if (source.kind === 'desktop_catalog') return integrationCatalogLabels(value);
   return [];
@@ -324,7 +335,9 @@ function optionalTabLabel(value) {
 }
 
 async function readDiagnosticPage(path, limit = 2_000) {
-  try { return await readJournalPage(path, { limit }); }
+  try {
+    return await readJournalPage(path, { limit });
+  }
   catch (error) {
     if (error.code === 'ENOENT') throw new ContractError('diagnostics_session_not_found', 'the requested durable session was not found');
     throw error;
@@ -394,7 +407,10 @@ function recordTurnId(record) {
 }
 
 function summarize(sessionId, turnId, records, state) {
-  const providerAttempts = []; const recoveries = []; const tools = []; const compactions = [];
+  const providerAttempts = [];
+  const recoveries = [];
+  const tools = [];
+  const compactions = [];
   let terminal = null;
   for (const record of records) {
     const payload = record.payload ?? {};

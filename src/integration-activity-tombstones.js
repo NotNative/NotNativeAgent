@@ -42,7 +42,11 @@ function requireContextCatalog(contexts) {
 
 function validEntry(entry, owner) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
-  try { requireExternalId(entry.sessionId, 'session_id'); } catch { return false; }
+  try {
+    requireExternalId(entry.sessionId, 'session_id');
+  } catch {
+    return false;
+  }
   const keys = Object.keys(entry).sort().join(',');
   const scoped = keys === 'createdAt,deletedAt,sequence,sessionId,state,workspaceIds';
   return (scoped || keys === 'createdAt,deletedAt,sequence,sessionId,state')
@@ -62,7 +66,8 @@ async function readJournal(path, owner) {
     try {
       const metadata = await handle.stat();
       if (!metadata.isFile() || metadata.size > FILE_LIMIT) throw invalid();
-      const bytes = Buffer.alloc(metadata.size + 1); let size = 0;
+      const bytes = Buffer.alloc(metadata.size + 1);
+      let size = 0;
       while (size < bytes.length) {
         const { bytesRead } = await handle.read(bytes, size, bytes.length - size, size);
         if (bytesRead === 0) break;
@@ -70,7 +75,9 @@ async function readJournal(path, owner) {
       }
       if (size === bytes.length) throw invalid();
       source = bytes.subarray(0, size).toString('utf8');
-    } finally { await handle.close(); }
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
     if (error.code === 'ENOENT') return { version: 1, subjectId: owner.subjectId,
       workspaceIds: owner.workspaceIds, nextSequence: 1, floor: 0, entries: [] };
@@ -78,7 +85,11 @@ async function readJournal(path, owner) {
     throw new ContractError('desktop_activity_tombstones_unavailable', 'integration Activity tombstones are unavailable', { cause: error });
   }
   let journal;
-  try { journal = JSON.parse(source); } catch { throw invalid(); }
+  try {
+    journal = JSON.parse(source);
+  } catch {
+    throw invalid();
+  }
   if (!journal || journal.version !== 1 || journal.subjectId !== owner.subjectId
     || JSON.stringify(journal.workspaceIds) !== JSON.stringify(owner.workspaceIds)
     || !Number.isSafeInteger(journal.nextSequence) || journal.nextSequence < 1
@@ -112,11 +123,14 @@ function contextScope(context, owner) {
 /** Write an intent before deleting the authoritative session catalog entry. */
 export class IntegrationActivityTombstones {
   constructor(catalogPath, writer = persistAtomicJson) {
-    this.catalogPath = catalogPath; this.writer = writer; this.pending = Promise.resolve();
+    this.catalogPath = catalogPath;
+    this.writer = writer;
+    this.pending = Promise.resolve();
   }
   async #mutate(principal, change) {
     const task = this.pending.catch(() => undefined).then(async () => {
-      const owner = ownerKey(principal); const path = journalPath(this.catalogPath, principal);
+      const owner = ownerKey(principal);
+      const path = journalPath(this.catalogPath, principal);
       const journal = await readJournal(path, owner);
       const result = change(journal);
       if (result.changed) await this.writer(path, journal);
@@ -132,7 +146,10 @@ export class IntegrationActivityTombstones {
       const workspaceIds = contextScope(context, journal);
       let reconciled = false;
       if (contexts) for (const entry of journal.entries) {
-        if (entry.state === 'intent' && !currentPair(contexts, entry, journal)) { entry.state = 'deleted'; reconciled = true; }
+        if (entry.state === 'intent' && !currentPair(contexts, entry, journal)) {
+          entry.state = 'deleted';
+          reconciled = true;
+        }
       }
       const existing = journal.entries.find((entry) => entry.sessionId === context.sessionId
         && entry.createdAt === context.createdAt && entry.state === 'intent'
@@ -141,7 +158,8 @@ export class IntegrationActivityTombstones {
       if (journal.entries.length >= TOMBSTONE_LIMIT) {
         const oldest = journal.entries[0];
         if (oldest.state !== 'deleted') throw new ContractError('desktop_activity_tombstones_capacity', 'integration Activity tombstone retention is full');
-        journal.entries.shift(); journal.floor = oldest.sequence;
+        journal.entries.shift();
+        journal.floor = oldest.sequence;
       }
       const sequence = journal.nextSequence++;
       journal.entries.push({ sequence, sessionId: context.sessionId, createdAt: context.createdAt,
@@ -182,7 +200,8 @@ export class IntegrationActivityTombstones {
         for (const entry of entries) {
           if (entry.state !== 'intent') continue;
           if (currentPair(contexts, entry, journal)) throw new ContractError('desktop_session_exists', 'integration session context already exists');
-          entry.state = 'deleted'; changed = true;
+          entry.state = 'deleted';
+          changed = true;
         }
         return { changed };
       });
@@ -195,7 +214,8 @@ export class IntegrationActivityTombstones {
       for (const entry of journal.entries) {
         if (entry.sessionId !== sessionId || entry.state !== 'intent') continue;
         if (currentPair(contexts, entry, journal)) throw new ContractError('desktop_session_exists', 'integration session context already exists');
-        entry.state = 'deleted'; changed = true;
+        entry.state = 'deleted';
+        changed = true;
       }
       return { changed };
     });
@@ -213,7 +233,8 @@ export class IntegrationActivityTombstones {
     }
     requireContextCatalog(contexts);
     await this.pending.catch(() => undefined);
-    const owner = ownerKey(principal); const journal = await readJournal(journalPath(this.catalogPath, principal), owner);
+    const owner = ownerKey(principal);
+    const journal = await readJournal(journalPath(this.catalogPath, principal), owner);
     if (after < journal.floor || after >= journal.nextSequence) return { status: 'gap', floor: journal.floor, nextCursor: null,
       records: [], historyComplete: false };
     const candidates = journal.entries.filter((entry) => entry.sequence > after);

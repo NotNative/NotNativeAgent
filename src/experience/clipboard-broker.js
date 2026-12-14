@@ -26,7 +26,10 @@ export class WindowsClipboardBroker {
     this.timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   }
 
-  async initialize() { await this.#ensureChild(); return this; }
+  async initialize() {
+    await this.#ensureChild();
+    return this;
+  }
 
   async read() {
     const response = await this.#enqueue('read_text');
@@ -48,7 +51,8 @@ export class WindowsClipboardBroker {
     try {
       const response = await this.#enqueue('read_content', { path: temporary, max_bytes: maxBytes });
       if (response.kind !== 'image') {
-        const text = decodeText(response.content); assertTextBound(text);
+        const text = decodeText(response.content);
+        assertTextBound(text);
         return { kind: 'text', text };
       }
       return { kind: 'image', ...await publishImage(temporary, path, maxBytes) };
@@ -64,7 +68,9 @@ export class WindowsClipboardBroker {
       const response = await this.#enqueue('read_image', { path: temporary, max_bytes: maxBytes });
       if (response.kind !== 'image') throw new ContractError('clipboard_image_unavailable', 'the clipboard does not contain an image');
       return await publishImage(temporary, path, maxBytes);
-    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+    } finally {
+      await rm(temporary, { force: true }).catch(() => undefined);
+    }
   }
 
   async close() {
@@ -73,7 +79,9 @@ export class WindowsClipboardBroker {
     // Why: a start already in flight must settle before teardown — otherwise close()
     // returns while a child is still spawning and leaks the process.
     if (this.#starting) {
-      try { await this.#starting; } catch { /* a failed start needs no teardown */ }
+      try {
+        await this.#starting;
+      } catch { /* a failed start needs no teardown */ }
     }
     const child = this.#child;
     if (!child) return;
@@ -84,7 +92,9 @@ export class WindowsClipboardBroker {
       await Promise.race([closed, new Promise((resolve) => {
         timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
       })]);
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+    }
     if (this.#child === child) child.kill();
   }
 
@@ -103,7 +113,11 @@ export class WindowsClipboardBroker {
         child.kill();
         // Why: the killed child is poisoned — drop it so a queued request starts a
         // fresh broker instead of writing into a dying process's stdin.
-        if (this.#child === child) { this.#child = null; this.#bufferChunks = []; this.#bufferBytes = 0; }
+        if (this.#child === child) {
+          this.#child = null;
+          this.#bufferChunks = [];
+          this.#bufferBytes = 0;
+        }
       }, this.timeoutMs);
       this.#pending = { id, resolve, reject, timer };
       child.stdin.write(`${JSON.stringify({ id, operation, ...payload })}\n`, 'utf8', (error) => {
@@ -117,7 +131,11 @@ export class WindowsClipboardBroker {
     if (this.#starting) return this.#starting;
     if (this.#child) return this.#child;
     this.#starting ??= this.#start();
-    try { return await this.#starting; } finally { this.#starting = null; }
+    try {
+      return await this.#starting;
+    } finally {
+      this.#starting = null;
+    }
   }
 
   #start() {
@@ -154,7 +172,8 @@ export class WindowsClipboardBroker {
     this.#bufferBytes += value.length;
     if (this.#bufferBytes > MAX_BROKER_RESPONSE_BYTES) {
       this.#settlePending(new ContractError('clipboard_protocol_invalid', 'the clipboard broker response exceeds its bound'));
-      this.#child?.kill(); return;
+      this.#child?.kill();
+      return;
     }
     // Why: bytes accumulate undecoded — a multi-byte UTF-8 sequence straddling a
     // chunk boundary must not be decoded as a replacement character mid-line.
@@ -167,8 +186,16 @@ export class WindowsClipboardBroker {
       this.#bufferBytes = accumulated.length;
       if (!line) continue;
       let response;
-      try { response = JSON.parse(line); } catch { this.#settlePending(new ContractError('clipboard_protocol_invalid', 'the clipboard broker returned invalid data')); continue; }
-      if (response.id === 0 && response.kind === 'ready') { this.#settleReady(); continue; }
+      try {
+        response = JSON.parse(line);
+      } catch {
+        this.#settlePending(new ContractError('clipboard_protocol_invalid', 'the clipboard broker returned invalid data'));
+        continue;
+      }
+      if (response.id === 0 && response.kind === 'ready') {
+        this.#settleReady();
+        continue;
+      }
       if (!this.#pending || response.id !== this.#pending.id) {
         this.#settlePending(new ContractError('clipboard_protocol_invalid', 'the clipboard broker returned an unexpected response'));
       } else if (response.ok !== true) {
@@ -180,20 +207,26 @@ export class WindowsClipboardBroker {
   #settlePending(error, value) {
     const pending = this.#pending;
     if (!pending) return;
-    this.#pending = null; clearTimeout(pending.timer);
-    if (error) pending.reject(error); else pending.resolve(value);
+    this.#pending = null;
+    clearTimeout(pending.timer);
+    if (error) pending.reject(error);
+    else pending.resolve(value);
   }
 
   #settleReady(error = null) {
     const ready = this.#ready;
     if (!ready) return;
-    this.#ready = null; clearTimeout(ready.timer);
-    if (error) ready.reject(error); else ready.resolve();
+    this.#ready = null;
+    clearTimeout(ready.timer);
+    if (error) ready.reject(error);
+    else ready.resolve();
   }
 
   #disconnect(child, error = null) {
     if (this.#child !== child) return;
-    this.#child = null; this.#bufferChunks = []; this.#bufferBytes = 0;
+    this.#child = null;
+    this.#bufferChunks = [];
+    this.#bufferBytes = 0;
     this.#settleReady(new ContractError('clipboard_unavailable', 'the clipboard broker stopped', { cause: error }));
     this.#settlePending(new ContractError('clipboard_unavailable', 'the clipboard broker stopped', { cause: error }));
   }
@@ -234,7 +267,9 @@ async function validateImage(path, maxBytes) {
 
 async function publishImage(temporary, path, maxBytes) {
   const image = await validateImage(temporary, maxBytes);
-  try { await link(temporary, path); }
+  try {
+    await link(temporary, path);
+  }
   catch (error) {
     if (error?.code === 'EEXIST') {
       throw new ContractError('clipboard_image_path_invalid', 'clipboard image destination already exists', { cause: error });
@@ -244,7 +279,9 @@ async function publishImage(temporary, path, maxBytes) {
   return { path, mime_type: image.mime_type, size: image.size };
 }
 
-function ownedImagePath(path) { return `${path}.nna-clipboard-${randomUUID()}.tmp`; }
+function ownedImagePath(path) {
+  return `${path}.nna-clipboard-${randomUUID()}.tmp`;
+}
 // Finding #4 basis for no extra precondition: the elevated PowerShell writes only the
 // unique `${path}.nna-clipboard-<uuid>.tmp` temporary, and publishImage's hard link
 // fails closed on an existing destination (pinned by clipboard.test.js
@@ -255,7 +292,11 @@ function ownedImagePath(path) { return `${path}.nna-clipboard-${randomUUID()}.tm
 // existing path, so a caller-supplied target cannot clobber arbitrary content
 // (the hard link below also fails closed on an existing destination).
 async function assertDestinationFree(path) {
-  try { await lstat(path); } catch { return; }
+  try {
+    await lstat(path);
+  } catch {
+    return;
+  }
   throw new ContractError('clipboard_image_path_invalid', 'clipboard image destination already exists');
 }
 

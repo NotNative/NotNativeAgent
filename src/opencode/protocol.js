@@ -18,7 +18,10 @@ export function sendEmpty(res, status) {
   // Why: a late handler failure reaches this writer after its headers went out.
   // A second writeHead would throw on a real ServerResponse, so end the
   // response instead and keep the status already delivered.
-  if (res.headersSent) { res.end(); return; }
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
   res.writeHead(status, { 'content-length': '0' });
   res.end();
 }
@@ -57,7 +60,11 @@ export async function readJsonBody(req, maximumBytes = MAX_REQUEST_BODY_BYTES) {
   }
   const text = Buffer.concat(chunks).toString('utf8');
   if (text.length === 0) return { value: {} };
-  try { return { value: JSON.parse(text) }; } catch { return { error: 'malformed_json' }; }
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return { error: 'malformed_json' };
+  }
 }
 
 export function matchesBasicAuthorization(header, username, password) {
@@ -67,7 +74,9 @@ export function matchesBasicAuthorization(header, username, password) {
     const token = header.slice('Basic '.length);
     if (/[^A-Za-z0-9+/_=]/u.test(token)) return false;
     decoded = Buffer.from(token, 'base64').toString('utf8');
-  } catch { return false; }
+  } catch {
+    return false;
+  }
   const separator = decoded.indexOf(':');
   if (separator < 0) return false;
   return decoded.slice(0, separator) === username && decoded.slice(separator + 1) === password;
@@ -91,8 +100,12 @@ export function sseFrame(res, frame = {}) {
   if (frame.id !== undefined) lines.push(`id: ${frame.id}`);
   if (frame.event !== undefined) lines.push(`event: ${frame.event}`);
   for (const dataLine of String(frame.data ?? '').split('\n')) lines.push(`data: ${dataLine}`);
-  try { return res.write(`${lines.join('\n')}\n\n`) !== false; }
-  catch { return false; }
+  try {
+    return res.write(`${lines.join('\n')}\n\n`) !== false;
+  }
+  catch {
+    return false;
+  }
 }
 
 export function sseClose(res) {

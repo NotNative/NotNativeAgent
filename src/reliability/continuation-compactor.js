@@ -16,8 +16,12 @@ export class ContinuationCompactor {
     this.captureTokenReceiptOwner = options.captureTokenReceiptOwner;
   }
 
-  setTokenReceiptRecorder(recorder) { this.recordTokenReceipt = recorder; }
-  setTokenReceiptOwner(capture) { this.captureTokenReceiptOwner = capture; }
+  setTokenReceiptRecorder(recorder) {
+    this.recordTokenReceipt = recorder;
+  }
+  setTokenReceiptOwner(capture) {
+    this.captureTokenReceiptOwner = capture;
+  }
 
   async refine(fact, router, route, runtime, parentSignal, options = {}) {
     return this.#run(fact, router, route, runtime, parentSignal, 'compaction', options);
@@ -35,7 +39,8 @@ export class ContinuationCompactor {
     parentSignal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => controller.abort(), route.deadlineMs == null
       ? this.timeoutMs : Math.min(this.timeoutMs, route.deadlineMs));
-    let release = null; let alignment = null;
+    let release = null;
+    let alignment = null;
     let request = null;
     const accounting = { dispatched: false, usage: null, outputBytes: 0, outcome: 'failed', reasonCode: null };
     const attemptId = newId(`semantic_${mode}`);
@@ -79,7 +84,8 @@ export class ContinuationCompactor {
           outcome: accounting.outcome, reasonCode: accounting.reasonCode, usage: accounting.usage, outputBytes: accounting.outputBytes,
         });
       } finally {
-        release?.(); clearTimeout(timer);
+        release?.();
+        clearTimeout(timer);
         parentSignal?.removeEventListener('abort', cancel);
       }
     }
@@ -183,7 +189,9 @@ function converges(fact) {
 }
 
 async function collect(stream, accounting) {
-  let text = ''; let bytes = 0; let terminal = false;
+  let text = '';
+  let bytes = 0;
+  let terminal = false;
   for await (const item of stream) {
     if (item.type === 'text') {
       bytes += Buffer.byteLength(item.text, 'utf8');
@@ -202,7 +210,11 @@ function parseJson(text) {
   const source = text.trim();
   const fenced = /^```(?:json)?\s*\n([\s\S]*)\n```$/u.exec(source);
   const trimmed = fenced ? fenced[1].trim() : source;
-  try { return JSON.parse(trimmed); } catch { throw codeError('semantic_compaction_invalid_json'); }
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    throw codeError('semantic_compaction_invalid_json');
+  }
 }
 
 function validateSemantic(value) {
@@ -297,10 +309,18 @@ function boundedArray(value) {
   return Object.freeze(value.map((item) => item.slice(0, 2048)));
 }
 
-function toCamel(value) { return value.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase()); }
+function toCamel(value) {
+  return value.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
+}
 
-function codeError(code) { const error = new Error(code); error.code = code; return error; }
+function codeError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
 
 function recordTelemetry(telemetry, event, status, fields) {
-  try { telemetry?.record(event, status, fields); } catch { /* telemetry cannot change compaction outcome */ }
+  try {
+    telemetry?.record(event, status, fields);
+  } catch { /* telemetry cannot change compaction outcome */ }
 }

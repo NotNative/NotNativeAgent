@@ -50,7 +50,11 @@ export class CanonicalIngress {
     const operation = this.#route(command, principal);
     const entry = { operation, type: command.type, settled: false };
     this.#seen.set(command.request_id, entry);
-    operation.then(() => { entry.settled = true; }, () => { entry.settled = true; });
+    operation.then(() => {
+      entry.settled = true;
+    }, () => {
+      entry.settled = true;
+    });
     return { duplicate: false, operation };
   }
 

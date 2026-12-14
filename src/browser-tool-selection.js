@@ -70,7 +70,10 @@ export function installBrowserTool({ install, browserRoot, sessionId, surface, h
     return 'desktop';
   }
   // With no surface of its own, NNA's managed browser is the only way to a page.
-  if (playwright) { install(webBrowseDefinition(playwright)); return 'playwright'; }
+  if (playwright) {
+    install(webBrowseDefinition(playwright));
+    return 'playwright';
+  }
   return null;
 }
 

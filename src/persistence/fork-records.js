@@ -25,7 +25,10 @@ export function forkPrefixRecords(records, turnId) {
   }
   let cut = -1;
   for (let i = 0; i < records.length; i += 1) {
-    if (records[i]?.type === 'turn_outcome' && turnIdOf(records[i].payload) === turnId) { cut = i; break; }
+    if (records[i]?.type === 'turn_outcome' && turnIdOf(records[i].payload) === turnId) {
+      cut = i;
+      break;
+    }
   }
   if (cut < 0) {
     throw new ContractError('desktop_fork_boundary_unsettled', 'integration fork requires a boundary turn that has completed');

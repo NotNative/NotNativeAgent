@@ -105,7 +105,9 @@ export class ProviderProfileStore {
     }, consumer);
   }
 
-  async config() { return this.#read(); }
+  async config() {
+    return this.#read();
+  }
 
   // Why: the connection and selection records are the stored shape, so the contract that serves them
   // reads the stored document rather than re-deriving rows. A secret value never leaves this layer.
@@ -163,7 +165,9 @@ export class ProviderProfileStore {
       const profile = result.config.connectionRecords[options.profileId] ?? null;
       return profile ? publicProfile(profile, result.config.routes.primary.providerId === profile.id) : null;
     }));
-    this.#tail = task.catch((error) => { this.lastMutationFailure = error?.code ?? 'provider_mutation_failed'; });
+    this.#tail = task.catch((error) => {
+      this.lastMutationFailure = error?.code ?? 'provider_mutation_failed';
+    });
     return task;
   }
 }
@@ -249,7 +253,9 @@ function validateInputValues(input, creating) {
   }
 }
 
-function assign(target, key, value) { if (value !== undefined) target[key] = value; }
+function assign(target, key, value) {
+  if (value !== undefined) target[key] = value;
+}
 function validateRoute(providerId, model) {
   if (typeof providerId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/u.test(providerId)
     || typeof model !== 'string' || !model.trim() || model.length > 4096) {

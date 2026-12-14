@@ -27,7 +27,8 @@ export class ModelRuntimeRegistry {
     ]);
     const cached = this.#cache.get(key);
     if (cached && Date.now() - cached.measuredAt < this.ttlMs) {
-      this.#cache.delete(key); this.#cache.set(key, cached);
+      this.#cache.delete(key);
+      this.#cache.set(key, cached);
       return cached;
     }
     const fallback = declaredSnapshot(route, 'declared');
@@ -35,7 +36,9 @@ export class ModelRuntimeRegistry {
     if (!pending) {
       const generation = this.#generation;
       pending = this.#discover(router, route, key, fallback, generation)
-        .finally(() => { if (this.#pending.get(key) === pending) this.#pending.delete(key); });
+        .finally(() => {
+          if (this.#pending.get(key) === pending) this.#pending.delete(key);
+        });
       this.#pending.set(key, pending);
     }
     return waitForCaller(pending, signal, fallback);
@@ -70,7 +73,11 @@ export class ModelRuntimeRegistry {
     }
   }
 
-  invalidate() { this.#generation += 1; this.#cache.clear(); this.#pending.clear(); }
+  invalidate() {
+    this.#generation += 1;
+    this.#cache.clear();
+    this.#pending.clear();
+  }
 
   #remember(key, snapshot, generation = this.#generation) {
     const stored = Object.freeze({ ...snapshot, measuredAt: Date.now() });
@@ -120,9 +127,18 @@ function waitForCaller(operation, signal, fallback) {
   const cancelled = Object.freeze({ ...fallback, measuredAt: Date.now() });
   if (signal.aborted) return Promise.resolve(cancelled);
   return new Promise((resolve) => {
-    const abort = () => { cleanup(); resolve(cancelled); };
+    const abort = () => {
+      cleanup();
+      resolve(cancelled);
+    };
     const cleanup = () => signal.removeEventListener('abort', abort);
     signal.addEventListener('abort', abort, { once: true });
-    operation.then((value) => { cleanup(); resolve(value); }, () => { cleanup(); resolve(cancelled); });
+    operation.then((value) => {
+      cleanup();
+      resolve(value);
+    }, () => {
+      cleanup();
+      resolve(cancelled);
+    });
   });
 }

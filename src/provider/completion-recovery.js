@@ -57,16 +57,25 @@ export function startProviderHealthMonitor({ provider, active, signal, telemetry
     || !Number.isFinite(intervalMs) || intervalMs <= 0 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     return { stop: async () => undefined };
   }
-  let stopped = false; let timer = null; let pending = null; let probeController = null; let sequence = 0;
+  let stopped = false;
+  let timer = null;
+  let pending = null;
+  let probeController = null;
+  let sequence = 0;
   const schedule = (delayMs = intervalMs) => {
     if (stopped) return;
-    timer = setTimeout(() => { pending = run().catch(() => undefined); }, delayMs);
+    timer = setTimeout(() => {
+      pending = run().catch(() => undefined);
+    }, delayMs);
     timer.unref?.();
   };
   const run = async () => {
     if (stopped || signal.aborted) return;
     const silenceMs = Date.now() - (active.lastProviderActivityAt ?? Date.now());
-    if (silenceMs < intervalMs) { schedule(Math.max(1, intervalMs - silenceMs)); return; }
+    if (silenceMs < intervalMs) {
+      schedule(Math.max(1, intervalMs - silenceMs));
+      return;
+    }
     sequence += 1;
     const controller = new AbortController();
     probeController = controller;
@@ -91,13 +100,19 @@ export function startProviderHealthMonitor({ provider, active, signal, telemetry
         failure: { code: error?.code ?? 'provider_health_unavailable', retryable: true },
       }, { ...correlation, outcome: 'failed', reasonCode: error?.code });
     } finally {
-      clearTimeout(deadline); signal.removeEventListener('abort', cancel);
-      probeController = null; pending = null; schedule();
+      clearTimeout(deadline);
+      signal.removeEventListener('abort', cancel);
+      probeController = null;
+      pending = null;
+      schedule();
     }
   };
   schedule();
   return { stop: async () => {
-    stopped = true; clearTimeout(timer); probeController?.abort(); await pending?.catch(() => undefined);
+    stopped = true;
+    clearTimeout(timer);
+    probeController?.abort();
+    await pending?.catch(() => undefined);
   } };
 }
 
@@ -106,11 +121,14 @@ function hasUsableProviderOutput(active) {
 }
 
 function providerRecoveryWaiter(signal) {
-  let resolve; let settled = false;
+  let resolve;
+  let settled = false;
   const promise = new Promise((yes) => {
     resolve = (reason) => {
       if (settled) return false;
-      settled = true; yes(reason); return true;
+      settled = true;
+      yes(reason);
+      return true;
     };
   });
   const abort = () => resolve('cancelled');
@@ -133,7 +151,10 @@ async function recoveryDelay(milliseconds, signal, waiter) {
     let settled = false;
     const finish = (value) => {
       if (settled) return;
-      settled = true; clearTimeout(timer); signal.removeEventListener('abort', cancel); resolve(value);
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      resolve(value);
     };
     const timer = setTimeout(() => finish('completed'), milliseconds);
     const cancel = () => finish('cancelled');
@@ -163,7 +184,8 @@ async function probeProviderHealth(provider, active, telemetry, timeoutMs, seque
     });
     return false;
   } finally {
-    clearTimeout(deadline); active.controller.signal.removeEventListener('abort', cancel);
+    clearTimeout(deadline);
+    active.controller.signal.removeEventListener('abort', cancel);
   }
 }
 
@@ -172,7 +194,9 @@ function recoveryTiming(value, fallback) {
 }
 
 function observeHealth(telemetry, ...args) {
-  try { telemetry?.record(...args); }
+  try {
+    telemetry?.record(...args);
+  }
   catch { /* Invariant: observational telemetry cannot stop recovery or retain probe resources. */ }
 }
 

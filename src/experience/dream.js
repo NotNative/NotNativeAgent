@@ -21,7 +21,9 @@ export async function initializeWorkspaceDream(workspace) {
       workspace.dream = coordinator;
       return ready;
     } catch (error) {
-      try { coordinator.close(); }
+      try {
+        coordinator.close();
+      }
       catch (cleanupError) {
         throw new ContractError('dream_store_unavailable', 'dream startup and cleanup both failed', {
           cause: new AggregateError([error, cleanupError], 'dream startup cleanup failed'),

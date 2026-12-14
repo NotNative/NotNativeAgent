@@ -122,7 +122,9 @@ export class JournalStore {
       try {
         await replacement.writeFile(lines.length ? `${lines.join('\n')}\n` : '', 'utf8');
         await replacement.sync();
-      } finally { await replacement.close(); }
+      } finally {
+        await replacement.close();
+      }
       await rename(temporary, this.path);
       await syncDirectory(this.root);
     } catch (error) {
@@ -149,24 +151,35 @@ export class JournalStore {
         'persistence_flush_timeout', 'persistence flush exceeded its deadline', true,
       )), this.persistenceDeadlineMs);
     });
-    try { return await Promise.race([work, timeout]); }
+    try {
+      return await Promise.race([work, timeout]);
+    }
     catch (error) {
       this.persistenceFailed = true;
       throw error;
-    } finally { clearTimeout(timer); work.catch(() => undefined); }
+    } finally {
+      clearTimeout(timer);
+      work.catch(() => undefined);
+    }
   }
 }
 
 async function syncDirectory(path) {
   if (process.platform === 'win32') return;
   const directory = await open(path, 'r');
-  try { await directory.sync(); } finally { await directory.close(); }
+  try {
+    await directory.sync();
+  } finally {
+    await directory.close();
+  }
 }
 
 export async function recoverJournal(path, options = {}) {
   if (options.tailLimit !== undefined) return recoverJournalTail(path, options.tailLimit);
   let details;
-  try { details = await stat(path); } catch (error) {
+  try {
+    details = await stat(path);
+  } catch (error) {
     if (error.code === 'ENOENT') return emptyRecovery();
     throw error;
   }
@@ -210,10 +223,14 @@ export async function rewriteJournal(path, records) {
       const lines = encodeRecords(records);
       await replacement.writeFile(lines.length ? `${lines.join('\n')}\n` : '', 'utf8');
       await replacement.sync();
-    } finally { await replacement.close(); }
+    } finally {
+      await replacement.close();
+    }
     await rename(temporary, path);
     await syncDirectory(dirname(path));
-  } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
 }
 
 export async function restoreJournalFromVerifiedPrefix(path, prefixPath, options = {}) {
@@ -223,12 +240,23 @@ export async function restoreJournalFromVerifiedPrefix(path, prefixPath, options
   try {
     await copyFile(prefixPath, temporary, constants.COPYFILE_EXCL);
     const handle = await open(temporary, 'r+');
-    try { await handle.sync(); } finally { await handle.close(); }
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(path, evidencePath);
-    try { await rename(temporary, path); }
-    catch (error) { await rename(evidencePath, path).catch(() => undefined); throw error; }
+    try {
+      await rename(temporary, path);
+    }
+    catch (error) {
+      await rename(evidencePath, path).catch(() => undefined);
+      throw error;
+    }
     await syncDirectory(dirname(path));
-  } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
   return Object.freeze({ records: recovered.records.length, evidence_path: evidencePath, prefix_path: prefixPath });
 }
 
@@ -257,7 +285,9 @@ export async function readJournalPage(path, options = {}) {
       if (page.records.length >= limit || bytes === size) return page;
       bytes = Math.min(size, bytes * 2);
     }
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function readJournalPrefix(path, limit, options = {}) {
@@ -272,7 +302,9 @@ export async function readJournalPrefix(path, limit, options = {}) {
       if (lines.length >= limit || bytes === size) return verifyPrefix(lines.slice(0, limit));
       bytes = Math.min(size, bytes * 2);
     }
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 function verifyPrefix(lines) {
@@ -293,7 +325,9 @@ function verifyPrefix(lines) {
 async function recoverJournalTail(path, tailLimit) {
   const limit = boundedLimit(tailLimit, 10_000);
   let handle;
-  try { handle = await open(path, 'r'); } catch (error) {
+  try {
+    handle = await open(path, 'r');
+  } catch (error) {
     if (error.code === 'ENOENT') return emptyRecovery();
     throw error;
   }
@@ -308,7 +342,9 @@ async function recoverJournalTail(path, tailLimit) {
     }
     const truncated = bytes < size || lines.length > limit;
     return verifyTail(lines.slice(-limit), truncated);
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 // Security: the control scan verifies the whole hash chain from genesis because a
@@ -318,7 +354,9 @@ export async function recoverControlRecords(path, options = {}) {
   const maxBytes = options.maxBytes ?? MAX_FULL_JOURNAL_SCAN_BYTES;
   const maxRecords = options.maxControlRecords ?? MAX_CONTROL_RECORDS;
   let size;
-  try { size = (await stat(path)).size; } catch (error) {
+  try {
+    size = (await stat(path)).size;
+  } catch (error) {
     if (error.code === 'ENOENT') {
       // Security: a vanished journal can only attest completeness when the caller has
       // nothing to anchor it against; a missing file under an expected tip is a loss.
@@ -339,7 +377,12 @@ export async function recoverControlRecords(path, options = {}) {
       if (line.length === 0) continue;
       const record = parseRecord(line);
       let format;
-      try { format = journalFormat(record); } catch { complete = false; break; }
+      try {
+        format = journalFormat(record);
+      } catch {
+        complete = false;
+        break;
+      }
       if (!record || format !== 1 || record.sequence !== sequence + 1
         || record.previous !== previous || record.hash !== digestWithoutHash(record)) {
         complete = false;
@@ -347,7 +390,10 @@ export async function recoverControlRecords(path, options = {}) {
       }
       sequence += 1;
       if (AUTHORITY_CONTROL_TYPES.has(record.type)) {
-        if (records.length >= maxRecords) { complete = false; break; }
+        if (records.length >= maxRecords) {
+          complete = false;
+          break;
+        }
         records.push(record);
       }
       if (record.type === 'work_state' || record.type === 'conversation_cleared') workBoundary = record;

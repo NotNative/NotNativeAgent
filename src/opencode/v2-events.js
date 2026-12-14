@@ -7,7 +7,9 @@ import { createV2Consumers } from './v2-consumers.js';
 export function createV2Events(options = {}) {
   const consumers = createV2Consumers(options);
   return {
-    subscribe(res) { return consumers.add(res); },
+    subscribe(res) {
+      return consumers.add(res);
+    },
     emit(state, type, data, durable = true, version = 1) {
       const event = { id: newId('evt'), created: Date.now(), type, location: state.info.location, data };
       // Compatibility: the durable envelope carries the schema version the client
@@ -17,7 +19,11 @@ export function createV2Events(options = {}) {
       consumers.publish(event);
       return event;
     },
-    close() { consumers.close(); },
-    subscriberCount() { return consumers.size(); },
+    close() {
+      consumers.close();
+    },
+    subscriberCount() {
+      return consumers.size();
+    },
   };
 }

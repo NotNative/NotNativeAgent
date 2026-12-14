@@ -80,21 +80,32 @@ export function applyIntentChanges(raw, changes) {
   // them; the connection and selection records are the only persisted form.
   delete result.providers;
   for (const change of changes) {
-    if (!Object.hasOwn(change, 'id')) { set(result, change.path, change.value); continue; }
+    if (!Object.hasOwn(change, 'id')) {
+      set(result, change.path, change.value);
+      continue;
+    }
     const values = result[change.path] ?? [];
     const index = values.findIndex((value) => value.id === change.id);
     // Why: only undefined/null removes a row — a legitimately falsy stored value must update, not delete.
-    if (change.value === undefined || change.value === null) { if (index >= 0) values.splice(index, 1); }
+    if (change.value === undefined || change.value === null) {
+      if (index >= 0) values.splice(index, 1);
+    }
     else if (change.before || index >= 0) {
       if (index < 0) throw new ContractError('configuration_source_required', `edit ${change.path} in its owning source`);
       // Why: a row created since the snapshot carries no before — replace the row whole
       // instead of appending a second row with the same id.
-      if (!change.before) { values[index] = structuredClone(change.value); }
+      if (!change.before) {
+        values[index] = structuredClone(change.value);
+      }
       else {
-        const edits = []; differences(change.before, change.value, '', edits);
+        const edits = [];
+        differences(change.before, change.value, '', edits);
         for (const edit of edits) {
           // Why: a root-level type change has no nested path — replace the row whole.
-          if (!edit.path.replace(/^\./u, '')) { values[index] = structuredClone(edit.value); continue; }
+          if (!edit.path.replace(/^\./u, '')) {
+            values[index] = structuredClone(edit.value);
+            continue;
+          }
           set(values[index], edit.path.replace(/^\./u, ''), edit.value);
         }
       }
@@ -104,16 +115,22 @@ export function applyIntentChanges(raw, changes) {
   return result;
 }
 
-export function at(object, path) { return path.split('.').reduce((value, key) => value?.[key], object); }
+export function at(object, path) {
+  return path.split('.').reduce((value, key) => value?.[key], object);
+}
 function set(object, path, value) {
   const keys = path.split('.');
   let cursor = object;
   for (const key of keys.slice(0, -1)) {
     // Why: a deletion into missing intermediates is a no-op — materialising empty
     // stubs would inject settings the operator never had.
-    if (!isRecord(cursor[key])) { if (value === undefined) return; cursor[key] = {}; }
+    if (!isRecord(cursor[key])) {
+      if (value === undefined) return;
+      cursor[key] = {};
+    }
     cursor = cursor[key];
   }
   const key = keys.at(-1);
-  if (value === undefined) delete cursor[key]; else cursor[key] = structuredClone(value);
+  if (value === undefined) delete cursor[key];
+  else cursor[key] = structuredClone(value);
 }

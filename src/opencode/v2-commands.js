@@ -61,7 +61,10 @@ export function createCommandSurface(options) {
     roots,
     commands() {
       if (!catalog) {
-        catalog = discover().then(commandEntries).catch((error) => { catalog = null; throw error; });
+        catalog = discover().then(commandEntries).catch((error) => {
+          catalog = null;
+          throw error;
+        });
       }
       return catalog;
     },
@@ -142,12 +145,22 @@ export function commandApi(context, requireState, admit, surface) {
       // Why queue before admit: the engine promotes queued user skills at turn
       // start, so queueing first binds the workflow to the turn its own command
       // text opens instead of a turn that was already scheduled.
-      try { operations.queueCommand(id, name); } catch (error) { throw commandError(error); }
-      try { return await admit(context, state, prompt); }
+      try {
+        operations.queueCommand(id, name);
+      } catch (error) {
+        throw commandError(error);
+      }
+      try {
+        return await admit(context, state, prompt);
+      }
       // Why the undo: a refused admission (a full queue, a rejected delivery)
       // means no turn ever opened, and a skill left pending would bind its
       // workflow to some later, unrelated turn.
-      catch (error) { try { operations.unqueueCommand(id, name); } catch { /* the refusal stands */ } throw error; }
+      catch (error) {
+        try {
+          operations.unqueueCommand(id, name);
+        } catch { /* the refusal stands */ } throw error;
+      }
     },
     // Compatibility: the SDK declares this experimental route and no GUI calls it.
     // It stages the skill exactly as a command does and starts no turn of its own.
@@ -158,8 +171,12 @@ export function commandApi(context, requireState, admit, surface) {
       if (body.resume === true) throw invalid('Starting a turn from the skill route is not supported; run the command with text instead');
       refuseBusy(state);
       const skill = body.id.trim();
-      try { operations.queueCommand(id, skill); }
-      catch (error) { throw commandError(error, 'SkillNotFoundError', 'Skill was not found'); }
+      try {
+        operations.queueCommand(id, skill);
+      }
+      catch (error) {
+        throw commandError(error, 'SkillNotFoundError', 'Skill was not found');
+      }
     },
   };
 }

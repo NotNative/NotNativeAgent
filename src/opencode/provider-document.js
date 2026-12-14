@@ -35,8 +35,12 @@ export async function readProviderDocument(paths) {
           document[field] = entry[field];
         }
       }
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    finally { await handle?.close(); }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    finally {
+      await handle?.close();
+    }
   }
   if (Object.keys(document.providers).length > 16) throw invalid('At most sixteen OpenCode providers are supported');
   return document;
@@ -64,7 +68,9 @@ export function normalizeProvider(id, input, { allowUnsupported = false } = {}) 
     const url = new URL(input.settings?.baseURL);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('endpoint');
     endpoint = url.href.replace(/\/$/u, '');
-  } catch { throw invalid('Provider settings.baseURL must be an HTTP endpoint without credentials'); }
+  } catch {
+    throw invalid('Provider settings.baseURL must be an HTTP endpoint without credentials');
+  }
   const models = input.models ?? {};
   if (!models || typeof models !== 'object' || Array.isArray(models) || Object.keys(models).length > 128) throw invalid('Invalid model catalog');
   const normalized = Object.fromEntries(Object.entries(models).map(([key, value]) => {
@@ -100,31 +106,63 @@ function normalizeModel(input) {
 }
 
 export function parseJsonc(source) {
-  let output = ''; let quoted = false; let escaped = false; let comment = null;
+  let output = '';
+  let quoted = false;
+  let escaped = false;
+  let comment = null;
   for (let index = 0; index < source.length; index += 1) {
-    const char = source[index]; const next = source[index + 1];
-    if (comment === 'line') { if (char === '\n') { comment = null; output += char; } continue; }
-    if (comment === 'block') { if (char === '*' && next === '/') { comment = null; index += 1; } continue; }
+    const char = source[index];
+    const next = source[index + 1];
+    if (comment === 'line') {
+      if (char === '\n') {
+        comment = null;
+        output += char;
+      }
+      continue;
+    }
+    if (comment === 'block') {
+      if (char === '*' && next === '/') {
+        comment = null;
+        index += 1;
+      }
+      continue;
+    }
     if (quoted) {
       output += char;
-      if (escaped) escaped = false; else if (char === '\\') escaped = true; else if (char === '"') quoted = false;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
       continue;
     }
     if (char === '"') quoted = true;
-    if (char === '/' && ['/', '*'].includes(next)) { comment = next === '/' ? 'line' : 'block'; output += ' '; index += 1; continue; }
+    if (char === '/' && ['/', '*'].includes(next)) {
+      comment = next === '/' ? 'line' : 'block';
+      output += ' ';
+      index += 1;
+      continue;
+    }
     output += char;
   }
-  try { if (comment === 'block') throw new Error('comment'); return JSON.parse(removeTrailingCommas(output)); }
-  catch { throw invalid('Malformed OpenCode JSON configuration'); }
+  try {
+    if (comment === 'block') throw new Error('comment');
+    return JSON.parse(removeTrailingCommas(output));
+  }
+  catch {
+    throw invalid('Malformed OpenCode JSON configuration');
+  }
 }
 
 function removeTrailingCommas(source) {
-  let output = ''; let quoted = false; let escaped = false;
+  let output = '';
+  let quoted = false;
+  let escaped = false;
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
     if (quoted) {
       output += char;
-      if (escaped) escaped = false; else if (char === '\\') escaped = true; else if (char === '"') quoted = false;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
       continue;
     }
     if (char === '"') quoted = true;

@@ -57,14 +57,27 @@ export function tombstoneCatalogContexts(contexts, quarantined) {
 
 export function validCatalogRecord(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
-  try { requireExternalId(record.sessionId, 'session_id'); requirePrincipal(record); }
-  catch { return false; }
+  try {
+    requireExternalId(record.sessionId, 'session_id');
+    requirePrincipal(record);
+  }
+  catch {
+    return false;
+  }
   if (record.creationFingerprint !== undefined && !/^[a-f0-9]{64}$/u.test(record.creationFingerprint)) return false;
   if (record.modelRoute !== undefined) {
-    try { if (!modelRouteFromBody({ providerID: record.modelRoute?.providerId, model: record.modelRoute?.model })) return false; } catch { return false; }
+    try {
+      if (!modelRouteFromBody({ providerID: record.modelRoute?.providerId, model: record.modelRoute?.model })) return false;
+    } catch {
+      return false;
+    }
   }
   if (record.goal !== undefined) {
-    try { validatedIntegrationGoal(record.goal); } catch { return false; }
+    try {
+      validatedIntegrationGoal(record.goal);
+    } catch {
+      return false;
+    }
   }
   if (record.goalRevision !== undefined && (!Number.isSafeInteger(record.goalRevision) || record.goalRevision < 0)) return false;
   if (record.contextUsage !== undefined && !validIntegrationContextObservation(record.contextUsage)) return false;
@@ -78,7 +91,9 @@ export function validCatalogRecord(record) {
 
 export async function shutdownAfterFailedCreate(engine, initializationFailure) {
   if (!engine || typeof engine.shutdown !== 'function') return;
-  try { await engine.shutdown({ version: '1.0', type: 'shutdown', request_id: newId('desktop_initialize_failed') }); }
+  try {
+    await engine.shutdown({ version: '1.0', type: 'shutdown', request_id: newId('desktop_initialize_failed') });
+  }
   catch (cleanupFailure) {
     const cause = new AggregateError([initializationFailure, cleanupFailure], 'integration engine initialization and cleanup failed.');
     throw new ContractError('desktop_setup_cleanup_failed', 'integration engine cleanup failed. Restart the native process before retrying.', { cause });

@@ -104,8 +104,11 @@ export class SessionDataManager {
       try {
         const safeCategory = item.category.replaceAll(/[^A-Za-z0-9_.-]/gu, '_');
         const target = join(trash, `${safeCategory}-${basename(item.path)}`);
-        await rename(item.path, target); moved.push({ category: item.category, target });
-      } catch (error) { incomplete.push({ category: item.category, code: error.code ?? 'move_failed' }); }
+        await rename(item.path, target);
+        moved.push({ category: item.category, target });
+      } catch (error) {
+        incomplete.push({ category: item.category, code: error.code ?? 'move_failed' });
+      }
     }
     for (const item of preview.categories.filter((entry) => entry.exists && !entry.deletable)) {
       incomplete.push({ category: item.category, code: item.disposition ?? 'shared_data_retained' });
@@ -178,18 +181,34 @@ export class SessionDataManager {
     let repairable = false;
     let blocked = false;
     if (lock.status === 'live') reasons.push('active_lock');
-    else if (lock.status === 'unknown') { reasons.push('lock_owner_unverifiable'); blocked = true; }
-    else if (lock.status !== 'missing') { reasons.push(`stale_lock:${lock.status}`); repairable = true; }
+    else if (lock.status === 'unknown') {
+      reasons.push('lock_owner_unverifiable');
+      blocked = true;
+    }
+    else if (lock.status !== 'missing') {
+      reasons.push(`stale_lock:${lock.status}`);
+      repairable = true;
+    }
 
     if (journalDetails) {
       try {
         const journal = await recoverJournal(journalPath);
         if (journal.corruptTail) {
           const prefix = await latestVerifiedPrefix(this.sessionRoot, `${sessionId}.journal.ndjson`);
-          if (!prefix) { reasons.push('corrupt_journal_without_verified_prefix'); blocked = true; }
+          if (!prefix) {
+            reasons.push('corrupt_journal_without_verified_prefix');
+            blocked = true;
+          }
           else {
-            try { await inspectJournalRepairPrefix(prefix); reasons.push('corrupt_journal_with_verified_prefix'); repairable = true; }
-            catch { reasons.push('corrupt_journal_with_invalid_verified_prefix'); blocked = true; }
+            try {
+              await inspectJournalRepairPrefix(prefix);
+              reasons.push('corrupt_journal_with_verified_prefix');
+              repairable = true;
+            }
+            catch {
+              reasons.push('corrupt_journal_with_invalid_verified_prefix');
+              blocked = true;
+            }
           }
         }
       } catch (error) {
@@ -243,7 +262,12 @@ async function discoverSessionIds(sessionRoot, reviewerRoot) {
     throw new ContractError('session_list_too_large', `session list exceeds the ${MAX_LISTED_SESSIONS} entry bound`);
   }
   return [...ids].filter((id) => {
-    try { requireExternalId(id, 'session_id'); return true; } catch { return false; }
+    try {
+      requireExternalId(id, 'session_id');
+      return true;
+    } catch {
+      return false;
+    }
   });
 }
 
@@ -253,7 +277,12 @@ function statusRank(status) {
 
 async function latestVerifiedPrefix(root, base) {
   let names;
-  try { names = await readdir(root); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  try {
+    names = await readdir(root);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
   const prefix = `${base}.verified-prefix.`;
   const candidates = names.filter((name) => name.startsWith(prefix)).sort().reverse();
   return candidates[0] ? join(root, candidates[0]) : null;
@@ -262,7 +291,10 @@ async function latestVerifiedPrefix(root, base) {
 function physicalCompactionPlan(records) {
   let boundary = -1;
   for (let index = records.length - 1; index >= 0; index -= 1) {
-    if (records[index].type === 'compaction_snapshot') { boundary = index; break; }
+    if (records[index].type === 'compaction_snapshot') {
+      boundary = index;
+      break;
+    }
   }
   if (boundary < 0) throw new ContractError('journal_compaction_snapshot_missing', 'journal has no durable compaction snapshot');
   const superseded = new Set(['message', 'tool_request', 'tool_result', 'compaction', 'compaction_snapshot']);
@@ -292,13 +324,20 @@ async function candidatePaths(manager, id) {
 
 async function derivedPaths(root, base, category) {
   let names;
-  try { names = await readdir(root); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  try {
+    names = await readdir(root);
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
   return names.filter((name) => name.startsWith(`${base}.`) && name !== `${base}.lock`)
     .map((name) => ({ category: `${category}:${name.slice(base.length + 1)}`, path: join(root, name) }));
 }
 
 async function safeStat(path) {
-  try { return await stat(path); } catch (error) {
+  try {
+    return await stat(path);
+  } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
   }
@@ -313,7 +352,9 @@ async function readBounded(path, limit) {
 async function redactedRecords(path) {
   if (!path) return [];
   let journal;
-  try { journal = await readBounded(path, 104_857_600); } catch (error) {
+  try {
+    journal = await readBounded(path, 104_857_600);
+  } catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
@@ -322,7 +363,12 @@ async function redactedRecords(path) {
 
 function redactLine(line) {
   let record;
-  try { record = JSON.parse(line); } catch { return { omitted: true, reason: 'malformed_record' }; }
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return { omitted: true,
+    reason: 'malformed_record' };
+  }
   return redactExtensionData(redactContent(record));
 }
 

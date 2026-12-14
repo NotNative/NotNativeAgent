@@ -73,9 +73,13 @@ export class InteractivePermissionBroker {
     })));
   }
 
-  grants() { return this.preauthorizations.snapshot(); }
+  grants() {
+    return this.preauthorizations.snapshot();
+  }
 
-  revoke(id, principal) { return this.preauthorizations.revoke(id, principal); }
+  revoke(id, principal) {
+    return this.preauthorizations.revoke(id, principal);
+  }
 
   #resolveDenied(pending, reason) {
     this.#settle(pending, operatorDecision('cancel', pending.request, 'engine', reason, this.timeoutMs));
@@ -124,6 +128,8 @@ function operatorDecision(choice, request, principal, forcedReason = null, ttlMs
 
 function createDeferred() {
   let resolve;
-  const promise = new Promise((yes) => { resolve = yes; });
+  const promise = new Promise((yes) => {
+    resolve = yes;
+  });
   return { promise, resolve };
 }

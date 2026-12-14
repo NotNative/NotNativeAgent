@@ -10,7 +10,9 @@ export class FileChangeLedger {
   #root;
   #entries = new Map();
 
-  constructor(root) { this.#root = root; }
+  constructor(root) {
+    this.#root = root;
+  }
 
   rebase(root) {
     this.#root = resolve(root);

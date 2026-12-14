@@ -14,7 +14,9 @@ const DEADLINE_MS = 45_000;
 // an unbounded selection can never reach the provider request.
 const MAX_MODEL_CHARS = 256;
 
-function invalid() { throw new ContractError('desktop_walkthrough_invalid', 'integration walkthrough request is invalid'); }
+function invalid() {
+  throw new ContractError('desktop_walkthrough_invalid', 'integration walkthrough request is invalid');
+}
 
 function validateDigest(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)
@@ -59,7 +61,9 @@ export async function runIntegrationWalkthrough(context, body) {
       throw new ContractError('desktop_walkthrough_busy', 'integration session became busy during walkthrough');
     }
     return { ...result, revision: body.revision };
-  } finally { if (context.walkthroughInFlight === pending) context.walkthroughInFlight = null; }
+  } finally {
+    if (context.walkthroughInFlight === pending) context.walkthroughInFlight = null;
+  }
 }
 
 async function generate(engine, digest, model) {
@@ -67,8 +71,12 @@ async function generate(engine, digest, model) {
     throw new ContractError('desktop_walkthrough_unavailable', 'integration model route is unavailable');
   }
   let route;
-  try { route = engine.router.resolve('primary'); }
-  catch { throw new ContractError('desktop_walkthrough_unavailable', 'integration primary model route is unavailable'); }
+  try {
+    route = engine.router.resolve('primary');
+  }
+  catch {
+    throw new ContractError('desktop_walkthrough_unavailable', 'integration primary model route is unavailable');
+  }
   if (!route?.profile?.id || !route.model) {
     throw new ContractError('desktop_walkthrough_unavailable', 'integration primary model route is incomplete');
   }
@@ -107,7 +115,11 @@ async function generate(engine, digest, model) {
       throw new ContractError('desktop_walkthrough_timeout', 'integration walkthrough timed out');
     }
     throw error;
-  } finally { clearTimeout(timer); controller.abort(); release?.(); }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    release?.();
+  }
 }
 
 function policy() {

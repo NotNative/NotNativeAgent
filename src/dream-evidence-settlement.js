@@ -40,7 +40,9 @@ export function settleUnavailableEvidence(store, context) {
       store.finish(run.id, FAILED_STATE, {
         resultCode: SETTLEMENT_FAILED_CODE, durationMs: Math.max(0, performance.now() - started),
       });
-    } catch (failed) { releaseError = failed; }
+    } catch (failed) {
+      releaseError = failed;
+    }
     if (releaseError) throw settlementFailed(new AggregateError([settlementError, releaseError], 'settlement and run release failed'));
     throw settlementFailed(settlementError);
   }

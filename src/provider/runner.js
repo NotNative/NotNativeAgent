@@ -89,7 +89,10 @@ export class ProviderRunner {
           outcome: attemptOutcome, reasonCode: attemptReason, attemptId,
           usage: active.attemptUsage, outputBytes: active.attemptOutputBytes,
           durationMs: elapsedMs(requestStarted), eventShape: active.attemptEventShape,
-        }); } finally { release(); }
+        });
+        } finally {
+          release();
+        }
       }
       await cancellableDelay(retryDelay, active.controller.signal);
     }
@@ -132,10 +135,12 @@ export class ProviderRunner {
 
   #accountAttemptUsage(active) {
     if (active.attemptUsageAccounted) return;
-    active.usage = mergeUsage(active.usage, active.attemptUsage); active.attemptUsageAccounted = true;
+    active.usage = mergeUsage(active.usage, active.attemptUsage);
+    active.attemptUsageAccounted = true;
   }
   async #settleRetryableAttempt(active) {
-    await this.settleAttempt(active, 'failed'); active.toolAssembler.reset();
+    await this.settleAttempt(active, 'failed');
+    active.toolAssembler.reset();
   }
 
   #recordSucceeded(active, requestSpan, requestStarted) {
@@ -237,7 +242,10 @@ export class ProviderRunner {
     const cancel = () => controller.abort();
     active.controller.signal.addEventListener('abort', cancel, { once: true });
     const timer = Number.isFinite(deadlines.overallMs)
-      ? setTimeout(() => { timedOut = true; controller.abort(); }, deadlines.overallMs) : null;
+      ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, deadlines.overallMs) : null;
     try {
       active.providerDispatched = true;
       return await this.#consume(provider, request, active, controller.signal, deadlines);
@@ -274,8 +282,11 @@ export class ProviderRunner {
         active.lastProviderActivityAt = Date.now();
         if (active.controller.signal.aborted) throw new ContractError('provider_cancelled', 'provider was cancelled');
         if (lateToolFragment(item, active)) {
-          if (!opened) { this.state.transition('streaming_model', { trigger: 'stream_opened', turnId: active.turnId }); }
-          opened = true; continue;
+          if (!opened) {
+            this.state.transition('streaming_model', { trigger: 'stream_opened', turnId: active.turnId });
+          }
+          opened = true;
+          continue;
         }
         assertProviderEvent(item, active.providerTerminal);
         if (!opened) {
@@ -436,9 +447,15 @@ function assertProviderEvent(item, terminalSeen) {
 async function closeIterator(iterator) {
   if (typeof iterator.return !== 'function') return;
   let timer;
-  const deadline = new Promise((resolve) => { timer = setTimeout(resolve, ITERATOR_CLOSE_TIMEOUT_MS); });
-  try { await Promise.race([iterator.return().catch(() => undefined), deadline]); }
-  finally { clearTimeout(timer); }
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(resolve, ITERATOR_CLOSE_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([iterator.return().catch(() => undefined), deadline]);
+  }
+  finally {
+    clearTimeout(timer);
+  }
 }
 
 function lateToolFragment(item, active) {

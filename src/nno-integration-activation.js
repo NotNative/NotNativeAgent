@@ -46,7 +46,9 @@ export async function validateNnoIntegrationActivation(installRoot) {
     throw new ContractError('nno_integration_activation_invalid', 'installed NNO integration manifest is invalid');
   }
   let manifest;
-  try { manifest = JSON.parse(await readFile(manifestPath, 'utf8')); }
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  }
   catch (error) {
     throw new ContractError('nno_integration_activation_invalid', 'installed NNO integration manifest is invalid', { cause: error });
   }

@@ -49,7 +49,9 @@ export class ElevationBroker {
         return pendingLaunch;
       };
       let status;
-      try { status = await this.interactive.run(launch, elevationNotice(request)); }
+      try {
+        status = await this.interactive.run(launch, elevationNotice(request));
+      }
       catch (error) {
         if (!launched) throw error;
         // Invariant: once the launcher was invoked, a failed UI handoff cannot prove the command had no effect.
@@ -57,7 +59,9 @@ export class ElevationBroker {
       }
       status ??= { exitCode: null };
       let exists;
-      try { exists = await resultExists(operation.resultPath); }
+      try {
+        exists = await resultExists(operation.resultPath);
+      }
       catch (error) {
         return degradeForResultError(error, status);
       }
@@ -69,7 +73,9 @@ export class ElevationBroker {
           metadata: { elevated: false, exitCode: status.exitCode ?? null },
         };
       }
-      try { return await readResult(operation.resultPath, operation); }
+      try {
+        return await readResult(operation.resultPath, operation);
+      }
       catch (error) {
         return degradeForResultError(error, status);
       }
@@ -225,7 +231,9 @@ function windowsLauncherScript(nodePath, helperPath, envelope) {
   ].join('\r\n');
 }
 
-function psLiteral(value) { return `'${String(value).replaceAll("'", "''")}'`; }
+function psLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`;
+}
 
 function windowsCommandLineArgument(value) {
   const text = String(value);

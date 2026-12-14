@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { readProviderDocument } from './provider-document.js';
 
 export function watchProviderSettings(settings, events, directory, logger) {
-  let signature = null; let checking = false; let failure = null; let closed = false;
+  let signature = null;
+  let checking = false;
+  let failure = null;
+  let closed = false;
   const check = async () => {
     if (checking || closed) return;
     checking = true;
@@ -15,13 +18,23 @@ export function watchProviderSettings(settings, events, directory, logger) {
           events.emit({ info: { location: { directory } } }, type, {}, false);
         }
       }
-      signature = next; failure = null;
+      signature = next;
+      failure = null;
     } catch (error) {
       const code = error.code ?? error.body?._tag ?? 'opencode_configuration_read_failed';
       if (failure !== code) logger?.record({ type: 'opencode_configuration_read_failed', code });
       failure = code;
-    } finally { checking = false; }
+    } finally {
+      checking = false;
+    }
   };
-  const timer = setInterval(() => { void check(); }, 500); timer.unref(); void check();
-  return () => { closed = true; clearInterval(timer); };
+  const timer = setInterval(() => {
+    void check();
+  }, 500);
+  timer.unref();
+  void check();
+  return () => {
+    closed = true;
+    clearInterval(timer);
+  };
 }

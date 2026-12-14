@@ -38,7 +38,9 @@ export class DiagnosticBundle {
     });
   }
 
-  defaultPath() { return join(this.supportRoot, supportFileName()); }
+  defaultPath() {
+    return join(this.supportRoot, supportFileName());
+  }
 
   async create(path = null) {
     const outputPath = path || this.defaultPath();
@@ -125,7 +127,10 @@ async function bundleSessionEvidence(bundle, session, index, createdAt, logSnaps
 }
 
 async function safeSnapshot(read, fallback, reason, logger) {
-  try { return { value: await read(), coverage: { complete: true } }; }
+  try {
+    return { value: await read(),
+    coverage: { complete: true } };
+  }
   catch (error) {
     logSnapshotFailure(logger, reason, error);
     return { value: fallback, coverage: { complete: false, reason } };
@@ -222,7 +227,9 @@ export async function atomicWrite(path, content, operations = {}) {
   await withExclusiveTemporaryFile(path, async (temporary) => {
     const handle = await openFile(temporary, 'wx', 0o600);
     try {
-      await handle.writeFile(content); await handle.sync(); await handle.close();
+      await handle.writeFile(content);
+      await handle.sync();
+      await handle.close();
     } catch (error) {
       await handle.close().catch(() => undefined);
       throw error;

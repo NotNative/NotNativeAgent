@@ -69,7 +69,9 @@ async function markdownFiles(root) {
   while (pending.length > 0) {
     const directory = pending.shift();
     let entries;
-    try { entries = await readdir(directory, { withFileTypes: true }); }
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    }
     catch (error) {
       if (directory === root) throw new ContractError('guidance_missing', 'packaged NNA guidance cannot be read', { cause: error });
       continue;

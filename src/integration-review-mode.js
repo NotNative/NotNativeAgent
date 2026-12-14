@@ -16,7 +16,8 @@ export async function commitReviewMode(context, body, commitCatalog, publish) {
   }
   context.reviewArming = (context.reviewArming ?? 0) + 1;
   try {
-    let revision; let updatedAt;
+    let revision;
+    let updatedAt;
     await commitCatalog((contexts) => {
       if (context.closing || contexts.get(context.sessionId) !== context
         || context.liveTurn || context.engine.active && !context.engine.active.finalized) {
@@ -36,5 +37,7 @@ export async function commitReviewMode(context, body, commitCatalog, publish) {
     });
     publish();
     return reviewModeSnapshot(context);
-  } finally { context.reviewArming -= 1; }
+  } finally {
+    context.reviewArming -= 1;
+  }
 }

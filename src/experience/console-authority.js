@@ -33,8 +33,15 @@ export class ConsoleAuthority {
 
   async #acquire() {
     if (this.#owned) return true;
-    if (!this.#lock) { this.#owned = true; return true; }
-    try { await this.#lock.acquire(); this.#owned = true; return true; }
+    if (!this.#lock) {
+      this.#owned = true;
+      return true;
+    }
+    try {
+      await this.#lock.acquire();
+      this.#owned = true;
+      return true;
+    }
     catch (error) {
       if (!CONTENTION_CODES.has(error?.code)) throw error;
       this.#owned = false;
@@ -44,8 +51,12 @@ export class ConsoleAuthority {
 
   async #release() {
     if (!this.#owned) return undefined;
-    try { return await this.#lock?.release(); }
-    finally { this.#owned = false; }
+    try {
+      return await this.#lock?.release();
+    }
+    finally {
+      this.#owned = false;
+    }
   }
 
   #enqueue(operation) {

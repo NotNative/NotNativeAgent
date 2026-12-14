@@ -93,5 +93,7 @@ async function closeAfterInitializationFailure(engine) {
   ].map((operation) => Promise.resolve().then(operation)));
   // Why: a synchronous throw from release() must not replace the original
   // initialization error the caller needs for diagnosis.
-  try { await engine.lock?.release(); } catch { /* teardown remains best-effort */ }
+  try {
+    await engine.lock?.release();
+  } catch { /* teardown remains best-effort */ }
 }

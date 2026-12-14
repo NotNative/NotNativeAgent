@@ -33,54 +33,98 @@ function archivedHistory(archive, id) {
 }
 
 export function createV2Workspace(operations, options) {
-  const states = new Map(); const creating = new Set();
-  const events = createV2Events(); const model = modelReference(options.config);
+  const states = new Map();
+  const creating = new Set();
+  const events = createV2Events();
+  const model = modelReference(options.config);
   // Why the archive refusal inside requireState: an archived id is unknown to the live map,
   // so every mutating route refuses with the same typed conflict, not a 404. Why demand
   // re-attach in ensureLive: an evicted conversation is listed but has no live state; an
   // arriving envelope re-attaches it through the boot-restore path first.
   const requireState = (id) => states.get(id) ?? requireArchivedOrMissing(options.archive, id);
-  const ensureLive = async (id) => { if (options.reattachEvicted) await options.reattachEvicted(id); return requireState(id); };
+  const ensureLive = async (id) => {
+    if (options.reattachEvicted) await options.reattachEvicted(id);
+    return requireState(id);
+  };
   const context = { states, creating, events, model, requireState, operations, options };
   const api = {
     events, model, states, requireState, ensureLive,
-    attach(info, metadata, reference) { attachState(states, info, reference ?? model, events, options.wiredVersion, metadata); },
-    inherit(id, inherited) { inheritState(requireState(id), inherited); },
+    attach(info, metadata, reference) {
+      attachState(states, info, reference ?? model, events, options.wiredVersion, metadata);
+    },
+    inherit(id, inherited) {
+      inheritState(requireState(id), inherited);
+    },
     // Compatibility: a restored session's replayed turns enter the same projection
     // live turns use, so a reload renders them like any other turn.
-    seed(id, turns) { return seedState(requireState(id), turns, events, options.wiredVersion); },
-    observe(event) { observeEvent(states, event, events); },
-    captureFailure(id, code) { const state = states.get(id); if (state) state.failureCode = code; },
-    create(body, directory) { return createSession(context, body, directory); },
+    seed(id, turns) {
+      return seedState(requireState(id), turns, events, options.wiredVersion);
+    },
+    observe(event) {
+      observeEvent(states, event, events);
+    },
+    captureFailure(id, code) {
+      const state = states.get(id);
+      if (state) state.failureCode = code;
+    },
+    create(body, directory) {
+      return createSession(context, body, directory);
+    },
     // Why merged at the page level: archived conversations list alongside live ones but are marked archived.
     list(query) {
       const page = listSessions(states, query);
       return { ...page, data: [...page.data, ...archiveList(options.archive)] };
     },
-    read(id) { return requireState(id) && sessionView(requireState(id)); },
+    read(id) {
+      return requireState(id) && sessionView(requireState(id));
+    },
     // Why the archive check comes first: an archived conversation is unknown to the live map; history serves read-only.
     messages(id, query) {
       if (!states.has(id) && isArchived(options.archive, id)) return archiveMessages(options.archive, id);
       return historyPage(requireState(id), id, query);
     },
-    async prompt(id, body) { return admitWithModel(context, requireState(id), body); },
+    async prompt(id, body) {
+      return admitWithModel(context, requireState(id), body);
+    },
     // Compatibility: OpenCode 2 continues an interrupted turn with a synthetic
     // prompt. It is the same admission path, tagged so the transcript can tell
     // it from operator speech; the text is never treated as operator authority.
-    async synthetic(id, body) { return admitWithModel(context, requireState(id), { ...body, synthetic: true }); },
+    async synthetic(id, body) {
+      return admitWithModel(context, requireState(id), { ...body, synthetic: true });
+    },
     ...commandApi(context, requireState, admitWithModel, createCommandSurface(options)),
     ...revertApi(requireState, operations),
     ...forkApi(requireState, operations),
     ...compactApi(requireState, operations),
-    select(id, reference) { return selectModel(context, requireState(id), reference); },
-    async interrupt(id) { return interruptSession(requireState(id), operations, events); },
-    async wait(id) { await Promise.all([...requireState(id).pending]); },
-    async remove(id) { return removeWorkspaceSession(operations, states, events, id, () => requireState(id)); },
-    async update(id, body) { await updateSession(requireState(id), body, events, options); },
-    forms(id) { return pendingForms(requireState(id)); },
-    form(id, formID) { const form = getForm(requireState(id), formID); return { ...form.info, state: form.state }; },
-    settleForm(id, formID, body, cancel) { return settleForm(requireState(id), formID, body, operations, cancel); },
-    close() { events.close(); },
+    select(id, reference) {
+      return selectModel(context, requireState(id), reference);
+    },
+    async interrupt(id) {
+      return interruptSession(requireState(id), operations, events);
+    },
+    async wait(id) {
+      await Promise.all([...requireState(id).pending]);
+    },
+    async remove(id) {
+      return removeWorkspaceSession(operations, states, events, id, () => requireState(id));
+    },
+    async update(id, body) {
+      await updateSession(requireState(id), body, events, options);
+    },
+    forms(id) {
+      return pendingForms(requireState(id));
+    },
+    form(id, formID) {
+      const form = getForm(requireState(id), formID);
+      return { ...form.info,
+      state: form.state };
+    },
+    settleForm(id, formID, body, cancel) {
+      return settleForm(requireState(id), formID, body, operations, cancel);
+    },
+    close() {
+      events.close();
+    },
   };
   return api;
 }
@@ -89,8 +133,12 @@ export function createV2Workspace(operations, options) {
  *  what the engine reported, so the live limit and every listing reflect only
  *  sessions that still exist. */
 async function removeWorkspaceSession(operations, states, events, id, require) {
-  const state = require(); state.closing = true; cancelQueued(state, events);
-  try { await operations.remove(id); }
+  const state = require();
+  state.closing = true;
+  cancelQueued(state, events);
+  try {
+    await operations.remove(id);
+  }
   finally {
     states.delete(id);
     events.emit(state, 'session.deleted', { sessionID: id });
@@ -111,7 +159,9 @@ async function interruptSession(state, operations, events) {
 function observeEvent(states, event, events) {  const state = states.get(event.properties?.sessionID);
   if (!state) return;
   if (event.type === 'session.deleted') {
-    events.emit(state, 'session.deleted', { sessionID: state.info.id }); states.delete(state.info.id); return;
+    events.emit(state, 'session.deleted', { sessionID: state.info.id });
+    states.delete(state.info.id);
+    return;
   }
   observeV1Event(state, event, events);
 }
@@ -134,7 +184,9 @@ async function createSession(context, body, directory) {
     const info = await operations.create({ ocId: id, title: body.title, directory: location, runtimeDirectory: location, metadata: body.metadata,
       runtimeConfig: selected?.config, runtimeRef: selected?.reference });
     return requireState(info.id).info;
-  } finally { creating.delete(id); }
+  } finally {
+    creating.delete(id);
+  }
 }
 
 function attachState(states, info, model, events, version, metadata) {
@@ -170,7 +222,11 @@ async function admitWithModel(context, state, body) {
     const rebind = previous.catch(() => undefined).then(
       () => (options.providerSettings && !state.pending.size ? selectModel(context, state, state.info.model, true) : undefined));
     state.rebinding = rebind;
-    try { await rebind; } finally { if (state.rebinding === rebind) state.rebinding = null; }
+    try {
+      await rebind;
+    } finally {
+      if (state.rebinding === rebind) state.rebinding = null;
+    }
   }
   return admitPrompt(state, body, operations, options);
 }
@@ -193,7 +249,10 @@ function admitPrompt(state, body, operations, options) {
     }).finally(() => state.pending.delete(settled));
     state.pending.add(settled);
     return { ...receipt, ...(synthetic ? { type: 'synthetic' } : {}) };
-  } catch (error) { state.inputs.delete(id); throw error; }
+  } catch (error) {
+    state.inputs.delete(id);
+    throw error;
+  }
 }
 
 /** Why built here instead of read back from the inbox projection: a held
@@ -244,8 +303,12 @@ function forkApi(requireState, operations) {
  *  journal-backed, so reverted turns are hidden rather than destroyed. */
 function revertApi(requireState, operations) {
   return {
-    revert(id, body) { return runRevert(requireState(id), 'stage', () => stageRevert(operations, id, body)); },
-    unrevert(id) { return runRevert(requireState(id), 'clear', () => operations.unrevert(id)); },
+    revert(id, body) {
+      return runRevert(requireState(id), 'stage', () => stageRevert(operations, id, body));
+    },
+    unrevert(id) {
+      return runRevert(requireState(id), 'clear', () => operations.unrevert(id));
+    },
     commitRevert(id) {
       const state = requireState(id);
       return runRevert(state, 'commit', () => operations.commitRevert(id, state.revertBoundary));
@@ -364,7 +427,9 @@ async function selectModel(context, state, reference, requireCredential = false)
       // switch rather than a silent gap between turns.
       recordModelSwitch(state, next, previous);
     }
-  } finally { state.selecting = false; }
+  } finally {
+    state.selecting = false;
+  }
 }
 
 function refuseMissingCredential(selected, requireCredential) {
@@ -438,7 +503,8 @@ async function updateSession(state, body, events, options) {
   if (body.archived !== undefined) {
     if (body.archived !== null && body.archived !== true && body.archived !== false) throw invalid('archived must be true, false, or null');
     const archivedAt = body.archived === false || body.archived === null ? null : Date.now();
-    if (archivedAt === null) delete state.info.time.archived; else state.info.time.archived = archivedAt;
+    if (archivedAt === null) delete state.info.time.archived;
+    else state.info.time.archived = archivedAt;
     state.archived = archivedAt !== null;
     patch.time = { archived: archivedAt };
     // Why the index write: the archive decision is operator intent about the
@@ -466,7 +532,9 @@ async function validateLocation(value, config) {
   try {
     directory = await realpath(value);
     if (!(await stat(directory)).isDirectory()) throw new Error('not_directory');
-  } catch { throw invalid('location.directory must name an existing directory'); }
+  } catch {
+    throw invalid('location.directory must name an existing directory');
+  }
   // Security: an authenticated execution manifest has an immutable workspace scope.
   if (config.executionManifest != null && resolve(directory) !== resolve(config.workspaceRoot)) throw invalid('The authenticated workspace scope cannot be changed');
   return directory;
@@ -474,7 +542,8 @@ async function validateLocation(value, config) {
 
 function cancelQueued(state, events) {
   for (const id of state.inbox.keys()) {
-    state.cancelled.add(id); state.messages.delete(id);
+    state.cancelled.add(id);
+    state.messages.delete(id);
     events.emit(state, 'session.inbox.cancelled', { sessionID: state.info.id, inboxID: id });
   }
   state.inbox.clear();

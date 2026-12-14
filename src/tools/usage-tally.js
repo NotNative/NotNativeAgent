@@ -59,7 +59,9 @@ export class ToolUsageTally {
     if (detail.status === 'succeeded') entry.succeeded += 1;
     else if (detail.status && detail.status !== 'succeeded') entry.failed += 1;
     this.#counts.set(name, entry);
-    try { this.#countConsumer?.(name, detail); } catch { /* a consumer cannot break settlement */ }
+    try {
+      this.#countConsumer?.(name, detail);
+    } catch { /* a consumer cannot break settlement */ }
     await this.#flush();
   }
 
@@ -73,7 +75,9 @@ export class ToolUsageTally {
 
   async #load() {
     let parsed = null;
-    try { parsed = JSON.parse(await this.#readText(this.#path)); } catch { /* first use or corrupt: start at zero */ }
+    try {
+      parsed = JSON.parse(await this.#readText(this.#path));
+    } catch { /* first use or corrupt: start at zero */ }
     this.#counts = new Map();
     if (parsed && parsed.schema === SCHEMA && typeof parsed.counts === 'object' && parsed.counts !== null) {
       for (const [name, entry] of Object.entries(parsed.counts).slice(0, MAX_TOOLS)) {
@@ -104,5 +108,7 @@ export class ToolUsageTally {
   }
 
   /** Force a write; used at turn end so the coalesce window does not outlive the process. */
-  async flushNow() { if (this.#counts !== null) await this.#write(); }
+  async flushNow() {
+    if (this.#counts !== null) await this.#write();
+  }
 }

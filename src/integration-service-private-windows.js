@@ -70,7 +70,9 @@ function Create-PrivateDirectory([string] $path) {
     [void] [IO.Directory]::CreateDirectory($path, $acl)
 }
 `;
-function failure(code) { return new ContractError(code, 'integration private runtime storage could not be verified'); }
+function failure(code) {
+  return new ContractError(code, 'integration private runtime storage could not be verified');
+}
 export function runPrivateWindowsProgram(program, request, signal) {
   if (signal?.aborted) return Promise.reject(failure('desktop_lock_lost'));
   const input = JSON.stringify(request);
@@ -85,8 +87,11 @@ export function runPrivateWindowsProgram(program, request, signal) {
     let bytes = 0, settled = false, stopError = null;
     const finish = (error, value) => {
       if (settled) return;
-      settled = true; clearTimeout(timer); signal?.removeEventListener('abort', abort);
-      if (error) reject(error); else resolve(value);
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      if (error) reject(error);
+      else resolve(value);
     };
     const stop = (error) => {
       if (settled || stopError) return;
@@ -111,7 +116,11 @@ export function runPrivateWindowsProgram(program, request, signal) {
     child.once('close', (code) => {
       if (stopError) return finish(stopError);
       let result;
-      try { result = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return finish(failure('desktop_private_storage_unavailable')); }
+      try {
+        result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        return finish(failure('desktop_private_storage_unavailable'));
+      }
       const allowed = ['desktop_private_path_invalid', 'desktop_private_namespace_unsafe', 'desktop_private_acl_unsafe',
         'desktop_discovery_conflict', 'desktop_discovery_invalid', 'desktop_discovery_busy', 'desktop_discovery_capacity'];
       if (code !== 0) {

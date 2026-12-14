@@ -244,7 +244,10 @@ function policySection(title, rules) {
 export function activeContextRecords(transcript) {
   let latest = -1;
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
-    if (transcript[index]?.type === 'compaction') { latest = index; break; }
+    if (transcript[index]?.type === 'compaction') {
+      latest = index;
+      break;
+    }
   }
   if (latest < 0) return transcript;
   const checkpoint = transcript[latest];

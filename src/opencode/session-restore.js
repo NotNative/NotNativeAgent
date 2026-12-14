@@ -27,12 +27,18 @@ export async function restorePersistedSessions(workspace, options) {
   if (!storeRoot) return { restored: [], skipped: [] };
   const skipped = [];
   let index = [];
-  try { index = await readSessionIndex(storeRoot); }
-  catch (error) { skipped.push({ sessionId: null, code: error.code ?? 'index_unreadable' }); }
+  try {
+    index = await readSessionIndex(storeRoot);
+  }
+  catch (error) {
+    skipped.push({ sessionId: null, code: error.code ?? 'index_unreadable' });
+  }
   let discovered = [];
   try {
     discovered = await discoverUnindexedSessions(storeRoot, index.map((entry) => entry.sessionId));
-  } catch (error) { skipped.push({ sessionId: null, code: error.code ?? 'discovery_failed' }); }
+  } catch (error) {
+    skipped.push({ sessionId: null, code: error.code ?? 'discovery_failed' });
+  }
   const candidates = [...index.map((entry) => ({
     ocId: entry.ocId, sessionId: entry.sessionId, title: entry.title ?? 'Restored session',
     directory: entry.directory ?? '', createdAt: entry.createdAt ?? null, parentID: entry.parentID ?? null,

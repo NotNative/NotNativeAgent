@@ -44,7 +44,9 @@ export function recordIntegrationGoalTurn(context, record) {
   }
 }
 
-function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
+function count(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
 
 /** Journal-backed restored receipts plus live completions, de-duplicated by request id. */
 export function integrationGoalEvidence(sessionId, transcript, liveReceipts = [], liveTruncated = false) {

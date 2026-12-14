@@ -27,8 +27,12 @@ export class StateAuthority {
   #transitions = [];
   observer = null;
 
-  get state() { return this.#state; }
-  get transitions() { return Object.freeze([...this.#transitions]); }
+  get state() {
+    return this.#state;
+  }
+  get transitions() {
+    return Object.freeze([...this.#transitions]);
+  }
 
   setObserver(observer) {
     this.observer = observer ?? null;
@@ -117,7 +121,9 @@ export class LifecycleRegistry {
 }
 
 function observe(observer, method, ...args) {
-  try { observer?.[method]?.(...args); } catch { /* observability cannot affect execution */ }
+  try {
+    observer?.[method]?.(...args);
+  } catch { /* observability cannot affect execution */ }
 }
 
 const TOOL_TRANSITIONS = Object.freeze({
@@ -132,7 +138,9 @@ const TOOL_TRANSITIONS = Object.freeze({
 export class ToolChildState {
   #state = 'proposed';
 
-  get state() { return this.#state; }
+  get state() {
+    return this.#state;
+  }
 
   move(next) {
     if (!TOOL_TRANSITIONS[this.#state]?.includes(next)) {

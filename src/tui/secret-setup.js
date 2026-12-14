@@ -6,7 +6,9 @@ import { createConfirmationOverlay, createDetailOverlay, createMenuOverlay } fro
 
 const KINDS = new Set(['secret-kind', 'secret-detail', 'secret-form', 'secret-delete-confirm']);
 
-export function isSecretSetupOverlay(overlay) { return KINDS.has(overlay?.kind); }
+export function isSecretSetupOverlay(overlay) {
+  return KINDS.has(overlay?.kind);
+}
 
 export async function beginSecretManagementSelection(selected, workspace, overlay) {
   if (overlay?.kind !== 'secrets' || !selected) return false;
@@ -25,10 +27,17 @@ export async function handleSecretSetupAction(action, workspace) {
   if (!isSecretSetupOverlay(overlay)) return false;
   if (overlay.kind === 'secret-form') return handleForm(action, workspace, overlay);
   if (['history_up', 'history_down'].includes(action.action)) {
-    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1); return true;
+    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1);
+    return true;
   }
-  if (action.action === 'back') { await goBack(workspace, overlay); return true; }
-  if (['cancel', 'help'].includes(action.action)) { workspace.projection.closeOverlay(); return true; }
+  if (action.action === 'back') {
+    await goBack(workspace, overlay);
+    return true;
+  }
+  if (['cancel', 'help'].includes(action.action)) {
+    workspace.projection.closeOverlay();
+    return true;
+  }
   if (action.action !== 'submit') return true;
   const selected = overlay.items?.[overlay.selected];
   if (!selected) return true;
@@ -65,10 +74,17 @@ async function handleForm(action, workspace, overlay) {
     else await goBack(workspace, overlay);
     return true;
   }
-  if (['cancel', 'help'].includes(action.action)) { workspace.projection.closeOverlay(); return true; }
+  if (['cancel', 'help'].includes(action.action)) {
+    workspace.projection.closeOverlay();
+    return true;
+  }
   if (action.action === 'submit') {
-    try { await submitStep(workspace, overlay); }
-    catch (error) { workspace.projection.openOverlay(formOverlay({ ...overlay.form, error: error.message }, overlay.editor)); }
+    try {
+      await submitStep(workspace, overlay);
+    }
+    catch (error) {
+      workspace.projection.openOverlay(formOverlay({ ...overlay.form, error: error.message }, overlay.editor));
+    }
     return true;
   } else if (handleFormEditing(action, overlay.editor)) { /* edited */ }
   else return true;
@@ -117,9 +133,13 @@ function valueSteps(kind) {
   return [field(key, kind === 'api_key' ? 'API key' : kind === 'token' ? 'Token' : 'Secret value', 'Write-only value. It will be masked while entered.', true)];
 }
 
-function field(key, label, description, secret) { return formField(key, label, description, { secret }); }
+function field(key, label, description, secret) {
+  return formField(key, label, description, { secret });
+}
 
-function openForm(workspace, form) { workspace.projection.openOverlay(formOverlay(form)); }
+function openForm(workspace, form) {
+  workspace.projection.openOverlay(formOverlay(form));
+}
 
 function formOverlay(form, editor) {
   return createFormOverlay(form, {
@@ -171,7 +191,9 @@ function secretKindItem(id) {
   return { id, ...values[id] };
 }
 
-function secretKindLabel(id) { return secretKindItem(id).label; }
+function secretKindLabel(id) {
+  return secretKindItem(id).label;
+}
 
 async function goBack(workspace, overlay) {
   if (overlay.kind === 'secret-form') {

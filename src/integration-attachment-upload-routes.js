@@ -16,8 +16,13 @@ export async function dispatchIntegrationAttachmentUploadRequest(request, respon
     { error: { code: 'method_not_allowed', message: 'method is not supported for this endpoint' } });
   requireIntegrationPermission(context.principal, 'desktop.session.submit');
   let sessionId;
-  try { sessionId = decodeURIComponent(match[1]); requireExternalId(sessionId, 'session_id'); }
-  catch { throw new ContractError('session_id_invalid', 'session id is invalid'); }
+  try {
+    sessionId = decodeURIComponent(match[1]);
+    requireExternalId(sessionId, 'session_id');
+  }
+  catch {
+    throw new ContractError('session_id_invalid', 'session id is invalid');
+  }
   const host = context.integrationEngineHost;
   if (!host?.uploadAttachment) throw new ContractError('desktop_engine_unavailable', 'integration upload host is unavailable');
   const body = await readJsonBody(request, BODY_BYTES);

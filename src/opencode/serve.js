@@ -19,7 +19,9 @@ import {
 } from './version.js';
 
 const NON_INTERACTIVE_INPUT = Object.freeze({
-  async *[Symbol.asyncIterator]() { throw Object.assign(new Error('non_interactive'), { code: 'opencode_manifest_required' }); },
+  async *[Symbol.asyncIterator]() {
+    throw Object.assign(new Error('non_interactive'), { code: 'opencode_manifest_required' });
+  },
 });
 
 export async function startOpencodeServe(options = {}) {
@@ -62,7 +64,8 @@ export async function startOpencodeServe(options = {}) {
   // launcher hands the URL over. A skipped session never blocks boot.
   const { restored, skipped } = await restorePersistedSessions(workspace, options);
   const stopWatching = providerSettings ? watchProviderSettings(providerSettings, workspace.v2.events,
-    options.directory ?? config.workspaceRoot, options.logger) : () => {};  const url = bindUrl({ hostname: options.hostname ?? DEFAULT_SERVE_HOSTNAME, port: bound.port });
+    options.directory ?? config.workspaceRoot, options.logger) : () => {};
+    const url = bindUrl({ hostname: options.hostname ?? DEFAULT_SERVE_HOSTNAME, port: bound.port });
   const line = `${HANDSHAKE_LINE_PREFIX}${url}`;
   (options.stdout ?? process.stdout).write(`${line}\n`);
   if (options.handshakeSink) await options.handshakeSink(line);
@@ -132,7 +135,9 @@ export class OpencodeServeRuntime {
     this.closed = false;
   }
 
-  diagnostics() { return this.server.diagnostics(); }
+  diagnostics() {
+    return this.server.diagnostics();
+  }
 
   async stop() {
     if (this.closed) return;
@@ -146,7 +151,9 @@ export class OpencodeServeRuntime {
       // Why `close` and not `remove`: stopping the process says nothing about
       // the conversation; removal would also erase the durable identity and
       // the next boot would not restore the session the GUI still lists.
-      try { await this.workspace.operations.close(record.ocId ?? record.id); } catch { /* stop is best-effort */ }
+      try {
+        await this.workspace.operations.close(record.ocId ?? record.id);
+      } catch { /* stop is best-effort */ }
     }
     await this.server.stop();
     this.workspace.bus.close();

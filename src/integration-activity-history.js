@@ -56,7 +56,11 @@ function parseCursor(value, sessionId) {
   const source = Buffer.from(value, 'base64url');
   if (source.toString('base64url') !== value) throw invalidCursor();
   let parsed;
-  try { parsed = JSON.parse(source.toString('utf8')); } catch { throw invalidCursor(); }
+  try {
+    parsed = JSON.parse(source.toString('utf8'));
+  } catch {
+    throw invalidCursor();
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
     || Object.keys(parsed).length !== 5 || parsed.version !== 1 || parsed.sessionId !== sessionId
     || !Number.isSafeInteger(parsed.createdAt) || parsed.createdAt < 1

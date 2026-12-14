@@ -162,7 +162,9 @@ function inspectDefinition(store) {
 }
 
 async function canonicalPath(paths, value) {
-  try { return (await paths.resolveMetadata(value)).path; }
+  try {
+    return (await paths.resolveMetadata(value)).path;
+  }
   catch (error) {
     if (!['ENOENT', 'tool_target_invalid'].includes(error.code)) throw error;
     return (await paths.resolveWrite(value)).path;
@@ -171,8 +173,14 @@ async function canonicalPath(paths, value) {
 
 function encodeValue(value) {
   if (typeof value === 'string') return value;
-  try { return JSON.stringify(value); }
-  catch { throw new ContractError('reference_value_invalid', 'reference value must be serializable'); }
+  try {
+    return JSON.stringify(value);
+  }
+  catch {
+    throw new ContractError('reference_value_invalid', 'reference value must be serializable');
+  }
 }
 
-function invalid() { return new ContractError('tool_schema_invalid', 'reference requires kind and value strings'); }
+function invalid() {
+  return new ContractError('tool_schema_invalid', 'reference requires kind and value strings');
+}

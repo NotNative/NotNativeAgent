@@ -16,12 +16,18 @@ export class OpenCodeSessionRegistry {
     return stored;
   }
 
-  get(ocId) { return this.#sessions.get(ocId) ?? null; }
+  get(ocId) {
+    return this.#sessions.get(ocId) ?? null;
+  }
   list() {
     return [...this.#sessions.values()].slice().sort((left, right) => right.updatedAt - left.updatedAt);
   }
-  remove(ocId) { return this.#sessions.delete(ocId); }
-  count() { return this.#sessions.size; }
+  remove(ocId) {
+    return this.#sessions.delete(ocId);
+  }
+  count() {
+    return this.#sessions.size;
+  }
 
   /** Mark a session evicted: its engine is gone but its identity and history
    *  remain listed. Why a flag rather than removal: the client still lists and
@@ -34,7 +40,9 @@ export class OpenCodeSessionRegistry {
     return dormant;
   }
 
-  isEvicted(ocId) { return this.#sessions.get(ocId)?.evicted === true; }
+  isEvicted(ocId) {
+    return this.#sessions.get(ocId)?.evicted === true;
+  }
 
   describe(record, wiredVersion) {
     return {

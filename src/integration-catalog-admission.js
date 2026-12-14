@@ -8,7 +8,9 @@ export async function partitionIntegrationCatalog(records, resolver, validRecord
   const restorable = [], quarantined = [];
   for (const record of records) {
     if (!validRecord(record)) throw new ContractError('desktop_catalog_invalid', 'integration session catalog is invalid');
-    try { await preflightIntegrationWorkspaceCatalog([record], resolver, validRecord); }
+    try {
+      await preflightIntegrationWorkspaceCatalog([record], resolver, validRecord);
+    }
     catch (error) {
       if (error?.code !== 'desktop_workspace_binding_invalid' || !resolver) throw error;
       const primary = await resolver();

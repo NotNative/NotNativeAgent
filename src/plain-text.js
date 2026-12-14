@@ -41,12 +41,20 @@ export async function runPlainText(prompt, output, diagnostics, options) {
   } finally {
     unregisterFatalCleanup();
     if (engine) {
-      try { await engine.shutdown({ request_id: newId('text_shutdown'), type: 'shutdown' }); }
-      catch (error) { writeDiagnostic(diagnostics, 'cleanup', error); }
+      try {
+        await engine.shutdown({ request_id: newId('text_shutdown'), type: 'shutdown' });
+      }
+      catch (error) {
+        writeDiagnostic(diagnostics, 'cleanup', error);
+      }
     }
     if (logger) {
-      try { await logger.flush(); }
-      catch (error) { writeDiagnostic(diagnostics, 'log_flush', error); }
+      try {
+        await logger.flush();
+      }
+      catch (error) {
+        writeDiagnostic(diagnostics, 'log_flush', error);
+      }
     }
   }
 }
@@ -70,7 +78,9 @@ export function plainTextCompactionNotice(record) {
 async function initializeLogger(options, diagnostics) {
   if (!options.logger && !options.logPath) return null;
   const logger = options.logger ?? new StructuredLog({ path: options.logPath });
-  try { return await logger.initialize(); }
+  try {
+    return await logger.initialize();
+  }
   catch {
     diagnostics.write('nna text: structured_log_unavailable\n');
     return null;

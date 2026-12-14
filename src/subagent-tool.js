@@ -40,7 +40,9 @@ export function subagentDefinition(control) {
     },
     executor: async (request, signal) => {
       let result;
-      try { result = await control.run(request.args, signal, { toolRequestId: request.id ?? null }); }
+      try {
+        result = await control.run(request.args, signal, { toolRequestId: request.id ?? null });
+      }
       catch (error) {
         if (error instanceof ContractError) throw error;
         throw new ContractError('subagent_execution_failed', 'sub-agent execution failed', { cause: error });
@@ -124,7 +126,9 @@ function failureRecord(value) {
   });
 }
 
-function boundedString(value) { return typeof value === 'string' && value.length <= 128 ? value : null; }
+function boundedString(value) {
+  return typeof value === 'string' && value.length <= 128 ? value : null;
+}
 function plainRecord(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);

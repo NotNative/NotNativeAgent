@@ -40,10 +40,17 @@ export async function handleProviderRouteSettingsAction(action, workspace) {
   if (overlay?.kind === 'provider-route-setting-options') return handleSettingOptions(action, workspace, overlay);
   if (!['provider-route-settings', 'provider-route-setting-form'].includes(overlay?.kind)) return false;
   if (overlay.kind === 'provider-route-setting-form') return handleForm(action, workspace, overlay);
-  if (['cancel', 'help'].includes(action.action)) { workspace.projection.closeOverlay(); return true; }
-  if (action.action === 'back') { workspace.projection.openOverlay(overlay.parentProvider); return true; }
+  if (['cancel', 'help'].includes(action.action)) {
+    workspace.projection.closeOverlay();
+    return true;
+  }
+  if (action.action === 'back') {
+    workspace.projection.openOverlay(overlay.parentProvider);
+    return true;
+  }
   if (['history_up', 'history_down'].includes(action.action)) {
-    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1); return true;
+    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1);
+    return true;
   }
   if (action.action !== 'submit' || !overlay.editable) return true;
   const selected = overlay.items?.[overlay.selected];
@@ -68,10 +75,17 @@ export async function handleProviderRouteSettingsAction(action, workspace) {
 }
 
 async function handleSettingOptions(action, workspace, overlay) {
-  if (['cancel', 'help'].includes(action.action)) { workspace.projection.closeOverlay(); return true; }
-  if (action.action === 'back') { workspace.projection.openOverlay(overlay.parentSettings); return true; }
+  if (['cancel', 'help'].includes(action.action)) {
+    workspace.projection.closeOverlay();
+    return true;
+  }
+  if (action.action === 'back') {
+    workspace.projection.openOverlay(overlay.parentSettings);
+    return true;
+  }
   if (['history_up', 'history_down'].includes(action.action)) {
-    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1); return true;
+    workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1);
+    return true;
   }
   if (action.action !== 'submit') return true;
   const selected = overlay.items?.[overlay.selected];
@@ -141,8 +155,14 @@ export function routeSettingsOverlay(config, role, options = {}) {
 }
 
 async function handleForm(action, workspace, overlay) {
-  if (action.action === 'back') { workspace.projection.openOverlay(overlay.parentSettings); return true; }
-  if (['cancel', 'help'].includes(action.action)) { workspace.projection.closeOverlay(); return true; }
+  if (action.action === 'back') {
+    workspace.projection.openOverlay(overlay.parentSettings);
+    return true;
+  }
+  if (['cancel', 'help'].includes(action.action)) {
+    workspace.projection.closeOverlay();
+    return true;
+  }
   if (action.action === 'submit') {
     try {
       const value = parseSetting(overlay.setting, overlay.editor.text);
@@ -174,7 +194,8 @@ function settingFormOverlay(parentSettings, setting, existingEditor = null, erro
 
 function reopenSettings(workspace, prior, notice) {
   const next = routeSettingsOverlay(routeConfig(workspace, prior.role), prior.role, prior);
-  workspace.projection.openOverlay(next); workspace.projection.showNotice('provider', notice);
+  workspace.projection.openOverlay(next);
+  workspace.projection.showNotice('provider', notice);
 }
 
 function routeConfig(workspace, role) {

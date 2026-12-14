@@ -64,7 +64,11 @@ export class LegacyArchive {
     ).all(ocId);
     return rows.map((row) => {
       let text = '';
-      try { text = String(JSON.parse(row.data)?.text ?? ''); } catch { text = ''; }
+      try {
+        text = String(JSON.parse(row.data)?.text ?? '');
+      } catch {
+        text = '';
+      }
       return { id: row.id, type: row.type, seq: row.seq, createdAt: row.time_created, text };
     });
   }
@@ -98,7 +102,9 @@ export async function adoptArchivedSession(archive, ocId, construct) {
  *  does not exist, and they belong beside the archive they read instead of at the
  *  top of the workspace that calls them. */
 export function archiveList(archive) {
-  try { return archive?.list?.() ?? []; }
+  try {
+    return archive?.list?.() ?? [];
+  }
   catch (error) {
     if (error?.code === 'legacy_store_missing') return [];
     throw error;
@@ -106,7 +112,9 @@ export function archiveList(archive) {
 }
 
 export function isArchived(archive, id) {
-  try { return archive?.get?.(id)?.archived === true; }
+  try {
+    return archive?.get?.(id)?.archived === true;
+  }
   catch (error) {
     if (error?.code === 'legacy_store_missing') return false;
     throw error;

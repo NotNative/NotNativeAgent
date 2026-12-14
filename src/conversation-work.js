@@ -36,7 +36,9 @@ export class ConversationWork {
     this.state = emptyState();
   }
 
-  snapshot() { return deepFreeze(structuredClone(this.state)); }
+  snapshot() {
+    return deepFreeze(structuredClone(this.state));
+  }
 
   restore(records = []) {
     const boundary = records.findLast((record) => record.type === 'work_state'
@@ -412,7 +414,9 @@ function boundedText(value, label, maximum) {
   return value.trim();
 }
 
-function optionalText(value) { return value === null || value === undefined ? null : boundedText(value, 'work detail', MAX_DETAIL); }
+function optionalText(value) {
+  return value === null || value === undefined ? null : boundedText(value, 'work detail', MAX_DETAIL);
+}
 function normalizeTaskId(value) {
   const id = String(value ?? '').toUpperCase();
   const match = TASK_ID_GRAMMAR.exec(id);
@@ -438,7 +442,9 @@ function normalizePlan(value, state) {
   const goalBlockedReason = goalStatus === 'blocked'
     ? boundedText(value.goal_blocked_reason, 'goal blocking reason', MAX_DETAIL) : null;
   const known = new Set(state.tasks.map((task) => task.id));
-  const ids = new Set(); let inProgress = 0; let nextTaskNumber = state.nextTaskNumber;
+  const ids = new Set();
+  let inProgress = 0;
+  let nextTaskNumber = state.nextTaskNumber;
   const tasks = value.tasks.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new ContractError('work_plan_invalid', 'each work-plan task must be an object');
     const suppliedId = item.id === undefined ? null : normalizeTaskId(item.id);

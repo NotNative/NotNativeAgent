@@ -37,7 +37,8 @@ function accumulateCache(current, update) {
 }
 
 function mergeRoles(left = {}, right = {}) {
-  left = roleRecord(left); right = roleRecord(right);
+  left = roleRecord(left);
+  right = roleRecord(right);
   const roles = {};
   for (const role of new Set([...Object.keys(left), ...Object.keys(right)])) {
     const measured = addCounts(left[role]?.measured_total_tokens, right[role]?.measured_total_tokens);

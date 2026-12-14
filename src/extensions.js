@@ -83,9 +83,13 @@ export class ExtensionRegistry {
     });
   }
 
-  inspect(id) { return present(this.#required(id)); }
+  inspect(id) {
+    return present(this.#required(id));
+  }
 
-  list() { return Object.freeze([...this.#extensions.values()].map(present)); }
+  list() {
+    return Object.freeze([...this.#extensions.values()].map(present));
+  }
 
   capabilities() {
     return Object.freeze([...this.#extensions.values()]
@@ -95,7 +99,9 @@ export class ExtensionRegistry {
       }))));
   }
 
-  diagnostics() { return Object.freeze(this.#diagnostics.map((item) => Object.freeze({ ...item }))); }
+  diagnostics() {
+    return Object.freeze(this.#diagnostics.map((item) => Object.freeze({ ...item })));
+  }
 
   async close() {
     const active = [...this.#extensions.values()]
@@ -189,8 +195,12 @@ async function closeBounded(extension) {
       }),
     ]);
     return null;
-  } catch (error) { return safeFailure(error); }
-  finally { clearTimeout(timer); }
+  } catch (error) {
+    return safeFailure(error);
+  }
+  finally {
+    clearTimeout(timer);
+  }
 }
 
 function boundedNames(values, label) {
@@ -205,14 +215,28 @@ function cloneJson(value, label) {
     const encoded = JSON.stringify(value);
     if (Buffer.byteLength(encoded) > MAX_JSON_BYTES) throw new Error(`${label} is too large`);
     return deepFreeze(JSON.parse(encoded));
-  } catch (error) { throw new ContractError('invalid_extension_manifest', `${label} must be bounded JSON: ${safeFailure(error)}`); }
+  } catch (error) {
+    throw new ContractError('invalid_extension_manifest', `${label} must be bounded JSON: ${safeFailure(error)}`);
+  }
 }
 
 function safeDetails(value) {
-  try { return cloneJson(value, 'diagnostic details'); }
-  catch { return Object.freeze({ message: 'diagnostic details rejected' }); }
+  try {
+    return cloneJson(value, 'diagnostic details');
+  }
+  catch {
+    return Object.freeze({ message: 'diagnostic details rejected' });
+  }
 }
-function safeFailure(error) { return boundedText(error?.message ?? 'extension operation failed'); }
-function boundedText(value) { return String(value).replace(/[\r\n\t]/gu, ' ').slice(0, MAX_TEXT_LENGTH); }
-function bounded(value) { return typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT_LENGTH; }
-function plainObject(value) { return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype; }
+function safeFailure(error) {
+  return boundedText(error?.message ?? 'extension operation failed');
+}
+function boundedText(value) {
+  return String(value).replace(/[\r\n\t]/gu, ' ').slice(0, MAX_TEXT_LENGTH);
+}
+function bounded(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT_LENGTH;
+}
+function plainObject(value) {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}

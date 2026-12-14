@@ -33,7 +33,9 @@ async function writeResult(path, result) {
     await handle.writeFile(`${JSON.stringify(result)}\n`, 'utf8');
     await handle.chmod(0o600);
     if (owner) await handle.chown(owner.uid, owner.gid);
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 export function resultOwnerForDirectory(directory, effectiveUid, environment) {
@@ -44,7 +46,8 @@ export function resultOwnerForDirectory(directory, effectiveUid, environment) {
   // directory — a half-populated sudo environment must not pin an arbitrary group.
   const hasSudoOwner = environment.SUDO_UID !== undefined && environment.SUDO_GID !== undefined;
   if (!hasSudoOwner) return { uid: directory.uid, gid: directory.gid };
-  const uid = Number(environment.SUDO_UID); const gid = Number(environment.SUDO_GID);
+  const uid = Number(environment.SUDO_UID);
+  const gid = Number(environment.SUDO_GID);
   if (!Number.isSafeInteger(uid) || uid < 0 || !Number.isSafeInteger(gid) || gid < 0
     || uid !== directory.uid || gid !== directory.gid) throw new Error('invalid_result_owner');
   return { uid, gid };
@@ -145,16 +148,24 @@ export function runExact(request, cancelPath, options = {}) {
     const stderr = [];
     let bytes = 0;
     let settled = false;
-    const settle = () => { settled = true; cleanup(); };
+    const settle = () => {
+      settled = true;
+      cleanup();
+    };
     const consume = (kind, chunk) => {
       if (settled) return;
       const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       bytes += value.byteLength;
-      if (bytes > MAX_OUTPUT_BYTES) { rejectOnce(new Error('output_too_large')); return; }
-      if (kind === 'stdout') stdout.push(value); else stderr.push(value);
+      if (bytes > MAX_OUTPUT_BYTES) {
+        rejectOnce(new Error('output_too_large'));
+        return;
+      }
+      if (kind === 'stdout') stdout.push(value);
+      else stderr.push(value);
     };
     const rejectOnce = (error) => {
-      if (settled) return; settle();
+      if (settled) return;
+      settle();
       Promise.resolve().then(() => terminate(child)).then(
         () => reject(error),
         () => reject(error),
@@ -162,7 +173,10 @@ export function runExact(request, cancelPath, options = {}) {
     };
     const timer = setTimeout(() => rejectOnce(new Error('timeout')), request.timeout_ms);
     const cancellation = setInterval(async () => {
-      try { await checkAccess(cancelPath); rejectOnce(new Error('cancelled')); } catch { /* not cancelled */ }
+      try {
+        await checkAccess(cancelPath);
+        rejectOnce(new Error('cancelled'));
+      } catch { /* not cancelled */ }
     }, CANCEL_POLL_INTERVAL_MS);
     cancellation.unref?.();
     const onStdout = (chunk) => consume('stdout', chunk);
@@ -171,7 +185,8 @@ export function runExact(request, cancelPath, options = {}) {
     // Contract: 'close' not 'exit' — exit can fire while stdio pipes still hold
     // buffered output; resolving on close keeps the reported stdout/stderr complete.
     const onExit = (code, signal) => {
-      if (settled) return; settle();
+      if (settled) return;
+      settle();
       resolveRun({
         exit_code: code,
         signal,
@@ -213,14 +228,28 @@ async function terminateTree(child) {
       const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], {
         windowsHide: true, stdio: 'ignore', shell: false,
       });
-      const timer = setTimeout(() => { killer.kill('SIGKILL'); resolveKill(); }, TREE_KILL_GRACE_MS);
-      killer.once('error', () => { clearTimeout(timer); child.kill('SIGKILL'); resolveKill(); });
-      killer.once('exit', () => { clearTimeout(timer); resolveKill(); });
+      const timer = setTimeout(() => {
+        killer.kill('SIGKILL');
+        resolveKill();
+      }, TREE_KILL_GRACE_MS);
+      killer.once('error', () => {
+        clearTimeout(timer);
+        child.kill('SIGKILL');
+        resolveKill();
+      });
+      killer.once('exit', () => {
+        clearTimeout(timer);
+        resolveKill();
+      });
     });
     if (child.exitCode === null) child.kill('SIGKILL');
     return;
   }
-  try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
 }
 
 function safeEnvironment(environment) {

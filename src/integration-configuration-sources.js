@@ -57,8 +57,13 @@ function sameWorkspace(value, expected) {
 }
 
 async function readOptionalSource(path, signal) {
-  try { return await readSource(path, signal); }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  try {
+    return await readSource(path, signal);
+  }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
 async function readSource(path, signal) {
@@ -80,15 +85,25 @@ async function readSource(path, signal) {
     if (count > MAX_MANIFEST_BYTES) throw invalid();
     const bytes = buffer.subarray(0, count);
     let manifest;
-    try { manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-    catch { throw invalid(); }
+    try {
+      manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    }
+    catch {
+      throw invalid();
+    }
     if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw invalid();
     return { path, manifest, revision: digest(bytes) };
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
-function digest(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
-function invalid() { return new ContractError('desktop_setup_configuration_invalid', 'integration requires bounded valid configuration with an explicit absolute workspace.'); }
+function digest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+function invalid() {
+  return new ContractError('desktop_setup_configuration_invalid', 'integration requires bounded valid configuration with an explicit absolute workspace.');
+}
 
 function freezeTree(value) {
   const pending = [value], seen = new Set();

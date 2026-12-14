@@ -21,7 +21,12 @@ export class IdleArbiter {
     this.paused = false;
     this.closed = false;
   }
-  start() { if (!this.started && !this.closed) { this.started = true; this.#schedule(this.idleMs); } }
+  start() {
+    if (!this.started && !this.closed) {
+      this.started = true;
+      this.#schedule(this.idleMs);
+    }
+  }
   activity(reason = 'activity') {
     if (this.closed) return;
     if (this.controller) this.controller.abort(reason);
@@ -43,7 +48,11 @@ export class IdleArbiter {
     this.onState({ state: 'waiting', reason: 'resumed' });
     if (!this.controller) this.#schedule(this.idleMs);
   }
-  async runNow() { if (this.closed || this.paused || this.controller) return { state: 'skipped', reason: 'unavailable' }; return this.#run('manual'); }
+  async runNow() {
+    if (this.closed || this.paused || this.controller) return { state: 'skipped',
+    reason: 'unavailable' };
+    return this.#run('manual');
+  }
   close() {
     this.closed = true;
     this.#clear();
@@ -51,15 +60,25 @@ export class IdleArbiter {
     this.controller = null;
     this.onState({ state: 'closed' });
   }
-  #schedule(delay) { this.#clear(); this.timer = this.setTimer(() => { this.timer = null; void this.#run('idle'); }, delay); }
-  #clear() { if (this.timer !== null) this.clearTimer(this.timer); this.timer = null; }
+  #schedule(delay) {
+    this.#clear();
+    this.timer = this.setTimer(() => {
+      this.timer = null;
+      void this.#run('idle');
+    }, delay);
+  }
+  #clear() {
+    if (this.timer !== null) this.clearTimer(this.timer);
+    this.timer = null;
+  }
   async #run(trigger) {
     if (this.closed || this.paused) return { state: 'skipped', reason: 'unavailable' };
     if (this.controller) {
       if (trigger === 'idle') this.#schedule(this.idleMs);
       return { state: 'skipped', reason: 'unavailable' };
     }
-    const controller = new AbortController(); this.controller = controller;
+    const controller = new AbortController();
+    this.controller = controller;
     try {
       const eligible = await this.eligible();
       if (controller.signal.aborted || this.controller !== controller || this.closed || this.paused) return { state: 'skipped', reason: 'stale' };
@@ -85,6 +104,8 @@ export class IdleArbiter {
         stageOutcome: cancelled ? 'cancelled' : 'failed', trigger, code: error?.code ?? null });
       if (!stale) this.#schedule(this.idleMs);
       return { state: cancelled ? 'cancelled' : 'failed', error };
-    } finally { if (this.controller === controller) this.controller = null; }
+    } finally {
+      if (this.controller === controller) this.controller = null;
+    }
   }
 }

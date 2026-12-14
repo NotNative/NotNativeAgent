@@ -59,7 +59,9 @@ export async function settleForm(state, id, body, operations, cancel = false) {
     return values;
   });
   form.answer = body.answer;
-  try { return await operations.questionReply(form.token, { answers }); }
+  try {
+    return await operations.questionReply(form.token, { answers });
+  }
   catch (error) {
     delete form.answer;
     if (error?.code === 'question_request_invalid') throw invalid(error.message);

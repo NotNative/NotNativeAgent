@@ -22,7 +22,9 @@ export async function readBoundedReceiptJournal(path) {
     }
     if (length > MAX_BYTES) throw receiptJournalTooLarge();
     return Buffer.concat(chunks, length).toString('utf8');
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 export function assertBoundedReceiptContent(content) {

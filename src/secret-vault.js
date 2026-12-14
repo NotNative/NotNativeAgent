@@ -30,7 +30,9 @@ export class SecretVault {
     this.keyPath = resolve(options.keyPath);
   }
 
-  read() { return this.#serialized(() => this.#readUnlocked()); }
+  read() {
+    return this.#serialized(() => this.#readUnlocked());
+  }
 
   update(mutator) {
     return this.#serialized(async () => {
@@ -130,13 +132,19 @@ export class SecretVault {
     const identity = process.platform === 'win32' ? root.toLowerCase() : root;
     const prior = PATH_TAILS.get(identity) ?? Promise.resolve();
     let releaseTurn;
-    const turn = new Promise((resolve) => { releaseTurn = resolve; });
+    const turn = new Promise((resolve) => {
+      releaseTurn = resolve;
+    });
     PATH_TAILS.set(identity, turn);
     await prior;
     try {
       const lock = new SessionLock(root, 'secret-vault');
       await acquireVaultLock(lock);
-      try { return await operation(); } finally { await lock.release(); }
+      try {
+        return await operation();
+      } finally {
+        await lock.release();
+      }
     } finally {
       releaseTurn();
       if (PATH_TAILS.get(identity) === turn) PATH_TAILS.delete(identity);
@@ -148,7 +156,10 @@ async function acquireVaultLock(lock) {
   const deadline = performance.now() + VAULT_LOCK_WAIT_MS;
   let delay = 25;
   for (;;) {
-    try { await lock.acquire(); return; }
+    try {
+      await lock.acquire();
+      return;
+    }
     catch (error) {
       if (error?.code !== 'session_locked' || performance.now() >= deadline) throw error;
     }

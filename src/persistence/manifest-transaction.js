@@ -17,21 +17,34 @@ export async function readLockedManifestSnapshot(lease) {
   return exclusiveLeaseWork(lease, async () => {
     const target = assertManifestLease(lease);
     const database = await openManifestReceipts(lease);
-    try { await reconcileManifestReceipts(lease, database); return await readTargetSnapshot(target); }
-    finally { database.close(); }
+    try {
+      await reconcileManifestReceipts(lease, database);
+      return await readTargetSnapshot(target);
+    }
+    finally {
+      database.close();
+    }
   });
 }
 async function exclusiveLeaseWork(lease, operation) {
   assertManifestLease(lease);
   if (MUTATING.has(lease)) throw manifestFailure('manifest_lock_busy');
   MUTATING.add(lease);
-  try { return await runManifestLeaseWork(lease,operation); } finally { MUTATING.delete(lease); }
+  try {
+    return await runManifestLeaseWork(lease,operation);
+  } finally {
+    MUTATING.delete(lease);
+  }
 }
 function serializedRequest(input) {
   if (!Object.hasOwn(input, 'expectedRevision') || typeof input.expectedRevision !== 'string' || !/^(absent|[a-f0-9]{64})$/u.test(input.expectedRevision)
     || typeof input.operationId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(input.operationId)) throw manifestFailure('manifest_request_invalid');
   let serialized;
-  try { serialized = JSON.stringify(input.payload); } catch { throw manifestFailure('manifest_request_invalid'); }
+  try {
+    serialized = JSON.stringify(input.payload);
+  } catch {
+    throw manifestFailure('manifest_request_invalid');
+  }
   if (typeof serialized !== 'string' || Buffer.byteLength(serialized) > MANIFEST_LIMIT) throw manifestFailure('manifest_request_invalid');
   return serialized;
 }
@@ -77,7 +90,9 @@ async function transactOwned(lease, input, payloadHash, produceBytes) {
     if (prior) return receiptOutcome(prior, true);
     await reserveManifestReceipt(lease, database);
     return await commit(lease, database, input, payloadHash, produceBytes);
-  } finally { database.close(); }
+  } finally {
+    database.close();
+  }
 }
 async function commit(lease, database, input, payloadHash, produceBytes) {
   const target = assertManifestLease(lease);
@@ -89,7 +104,9 @@ async function commit(lease, database, input, payloadHash, produceBytes) {
   input.signal?.throwIfAborted();
   if (database.prepare('SELECT COUNT(*) AS count FROM operations').get().count >= 128) throw manifestFailure('manifest_receipt_capacity');
   const staged = bytes === null ? null : await stageManifest(target, bytes);
-  let prepared = false; let persistence = 'unpublished'; let backup = null;
+  let prepared = false;
+  let persistence = 'unpublished';
+  let backup = null;
   try {
     backup = snapshot.rawBytes ? `backup-${randomUUID()}.bin` : null;
     if (backup) await writePrivateFile(join(target.storage, backup), snapshot.rawBytes);
@@ -112,12 +129,15 @@ async function commit(lease, database, input, payloadHash, produceBytes) {
       const result = receiptOutcome(manifestReceipt(database, input.operationId, payloadHash));
       persistence = result.persistence;
       if (result.persistence === 'saved') return result;
-      const failure = manifestFailure('manifest_publication_failed'); failure.operationId = input.operationId; throw failure;
+      const failure = manifestFailure('manifest_publication_failed');
+      failure.operationId = input.operationId;
+      throw failure;
     } catch (failure) {
       if (failure.code === 'manifest_publication_failed') throw failure;
       persistence = error.manifestPublished || persistence === 'saved' ? 'saved' : 'unknown';
       const unknown = manifestFailure('manifest_publication_unknown', persistence);
-      unknown.operationId = input.operationId; throw unknown;
+      unknown.operationId = input.operationId;
+      throw unknown;
     }
   } finally {
     if (staged !== null) await cleanupArtifact(staged, persistence);
@@ -132,7 +152,9 @@ export async function readManifestOperation(path, operationId, options = {}) {
       await reconcileManifestReceipts(lease, database);
       const row = database.prepare('SELECT * FROM operations WHERE id=?').get(operationId);
       return row ? receiptOutcome(row, true) : null;
-    } finally { database.close(); }
+    } finally {
+      database.close();
+    }
   });
 }
 
@@ -146,12 +168,16 @@ export async function readLockedManifestOperation(lease, operationId) {
       await reconcileManifestReceipts(lease, database);
       const row = database.prepare('SELECT * FROM operations WHERE id=?').get(operationId);
       return row ? receiptOutcome(row, true) : null;
-    } finally { database.close(); }
+    } finally {
+      database.close();
+    }
   });
 }
 
 async function cleanupArtifact(path, persistence) {
-  try { await unlink(path); } catch (error) {
+  try {
+    await unlink(path);
+  } catch (error) {
     if (error.code !== 'ENOENT') throw manifestFailure('manifest_cleanup_failed', persistence);
   }
 }
@@ -162,6 +188,8 @@ async function validatedDocument(input,snapshot) {
   try {
     next = await input.transform(structuredClone(snapshot.rawManifest), { state: snapshot.state, revision: snapshot.revision });
     await input.validate(structuredClone(next));
-  } catch { throw manifestFailure('manifest_validation_failed'); }
+  } catch {
+    throw manifestFailure('manifest_validation_failed');
+  }
   return serializeManifestBytes(next);
 }

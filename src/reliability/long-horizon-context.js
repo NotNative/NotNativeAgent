@@ -31,9 +31,13 @@ export function longHorizonCompressionTrigger(records, options = {}) {
 
 export function retainedRecordsFingerprint(records) {
   if (!Array.isArray(records)) throw invalidRecords();
-  try { return createHash('sha256').update(JSON.stringify(records)).digest('hex'); }
+  try {
+    return createHash('sha256').update(JSON.stringify(records)).digest('hex');
+  }
   catch (error) {
-    const failure = invalidRecords(); failure.cause = error; throw failure;
+    const failure = invalidRecords();
+    failure.cause = error;
+    throw failure;
   }
 }
 
@@ -57,7 +61,10 @@ function countCompletedTurns(records, activeTurnId) {
     if (record.type !== 'message' || record.role !== 'user') continue;
     const turnId = record.turnId ?? record.turn_id;
     if (turnId && (!hasActiveTurn || turnId !== activeTurnId)) turns.add(turnId);
-    else if (!turnId) { legacy += 1; turns.add(`legacy:${legacy}`); }
+    else if (!turnId) {
+      legacy += 1;
+      turns.add(`legacy:${legacy}`);
+    }
   }
   return turns.size;
 }

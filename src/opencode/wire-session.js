@@ -55,24 +55,46 @@ export function createWireSession({ record, bus, info, version, publishV2 = null
     requestIdByMessage: new Map(),
   };
   return {
-    setModelRef(next) { applyModelRef(state, next); },
-    observe(record) { observeEngineRecord(state, record); },
+    setModelRef(next) {
+      applyModelRef(state, next);
+    },
+    observe(record) {
+      observeEngineRecord(state, record);
+    },
     // Resolve the engine request id a wire message id was admitted under.
-    requestIdFor(messageID) { return state.requestIdByMessage.get(messageID) ?? null; },
+    requestIdFor(messageID) {
+      return state.requestIdByMessage.get(messageID) ?? null;
+    },
     // Why: timeline mutations happen outside a turn, so they cannot ride the
     // per-turn cadence. They still have to reach the v2 event stream the client
     // renders revert state from, which is a separate stream from the v1 bus.
-    publishV2(type, properties) { publishV2?.(state, type, properties); },
-    prompt(parts) { return admit(state, parts).response; },
-    admit(parts, input = {}) { return admit(state, parts, input); },
-    abort() { return abortPending(state); },
+    publishV2(type, properties) {
+      publishV2?.(state, type, properties);
+    },
+    prompt(parts) {
+      return admit(state, parts).response;
+    },
+    admit(parts, input = {}) {
+      return admit(state, parts, input);
+    },
+    abort() {
+      return abortPending(state);
+    },
     // Why a per-entry withdraw: a revert targeting a pending turn removes it from the
     // queue before the marker lands, so the journal never records a taken-back turn.
-    withdrawPending(requestId) { return withdrawPending(state, requestId); },
-    messages() { return messagesFromLedger(state); }, pendingCount() { return pendingCount(state); },
+    withdrawPending(requestId) {
+      return withdrawPending(state, requestId);
+    },
+    messages() {
+      return messagesFromLedger(state);
+    }, pendingCount() {
+      return pendingCount(state);
+    },
     // Compatibility: a restored session's replayed turns enter the same ledger
     // live turns use, so history, revert joins, and eviction stay uniform.
-    seedHistory(turns) { return seedHistory(state, turns); },
+    seedHistory(turns) {
+      return seedHistory(state, turns);
+    },
   };
 }
 
@@ -191,7 +213,8 @@ function observeToolStatus(state, record) {
   const status = record.status;
   const terminal = status === 'succeeded' ? 'completed' : RUNNING_TOOL_STATES.has(status) ? null : 'error';
   part.state = toolPartState(record, terminal);
-  if (part.state.status === 'running') part.time.ran = nowMs; else part.time.completed = nowMs;
+  if (part.state.status === 'running') part.time.ran = nowMs;
+  else part.time.completed = nowMs;
   // Why publish the part: a surface projecting the transcript from events learns
   // about a tool call only from a part update; returning the part in the final
   // response is not enough — the v2 workspace listens to the bus.
@@ -201,7 +224,8 @@ function observeToolStatus(state, record) {
   // rebuilding the transcript from parts renders the call in place.
   const assistant = state.active.assistantParts ?? [];
   const existing = assistant.findIndex((item) => item.id === part.id);
-  if (existing >= 0) assistant[existing] = part; else assistant.push(part);
+  if (existing >= 0) assistant[existing] = part;
+  else assistant.push(part);
 }
 
 /** Announce one tool transition in the vocabulary the live transcript reads.

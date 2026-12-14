@@ -84,7 +84,8 @@ export class OpenCodeProviderSettings {
     if (base.executionManifest) throw invalid('OpenCode provider changes are unavailable under an authenticated execution manifest');
     const selected = await this.selection(reference);
     const manifest = manifestFromConfig(base);
-    const profile = selected.provider; const limits = selected.model.limit ?? {};
+    const profile = selected.provider;
+    const limits = selected.model.limit ?? {};
     assignProviders(manifest, [{
       id: profile.id, displayName: profile.name, endpoint: profile.endpoint,
       model: selected.model.modelID ?? selected.reference.id, trustZone: trustZone(profile.endpoint),
@@ -120,12 +121,15 @@ export class OpenCodeProviderSettings {
     if (this.#pending >= 32) throw apiError(503, 'ServiceUnavailableError', 'OpenCode settings are busy');
     this.#pending += 1;
     const result = this.#tail.then(operation);
-    this.#tail = result.catch(() => {}).finally(() => { this.#pending -= 1; });
+    this.#tail = result.catch(() => {}).finally(() => {
+      this.#pending -= 1;
+    });
     return result;
   }
 
   connect(providerID, input) {
-    objectInput(input, ['key', 'label', 'answer']); textInput(input.key, 'key', 20_000);
+    objectInput(input, ['key', 'label', 'answer']);
+    textInput(input.key, 'key', 20_000);
     if (!input.key || input.answer != null) throw invalid('An API key without additional form answers is required');
     if (input.label != null && !textInput(input.label, 'label', 96).trim()) throw invalid('Credential label must not be empty');
     return this.mutate(async () => {
@@ -135,7 +139,11 @@ export class OpenCodeProviderSettings {
       if (provider.protocolError) throw invalid(provider.protocolError);
       const label = input.label ?? provider.name;
       const existing = secrets.find((secret) => secret.metadata.providerID === providerID && secret.metadata.label === label && secret.metadata.endpoint === provider.endpoint);
-      if (existing) { await this.broker.rotate(existing.id, { key: input.key }); await this.activateSecret(existing.id); return; }
+      if (existing) {
+        await this.broker.rotate(existing.id, { key: input.key });
+        await this.activateSecret(existing.id);
+        return;
+      }
       if (secrets.length >= 128) throw invalid('OpenCode credential limit reached');
       const secret = await this.broker.create({ label: `opencode-${randomUUID()}`, kind: 'api_key', fields: { key: input.key },
         scope: { kind: 'user', id: 'opencode' }, metadata: { providerID, endpoint: provider.endpoint, label } });
@@ -144,7 +152,8 @@ export class OpenCodeProviderSettings {
   }
 
   async activateSecret(id) {
-    const secrets = await this.broker.list(); const selected = secrets.find((secret) => secret.id === id);
+    const secrets = await this.broker.list();
+    const selected = secrets.find((secret) => secret.id === id);
     if (!selected) throw invalid('OpenCode credential was not found');
     await this.broker.setEnabled(id, true);
     for (const secret of secrets) if (secret.id !== id && secret.metadata.providerID === selected.metadata.providerID && secret.enabled) await this.broker.setEnabled(secret.id, false);
@@ -181,9 +190,13 @@ export class OpenCodeProviderSettings {
     });
   }
 
-  source(id) { return providerSource(this, id); }
+  source(id) {
+    return providerSource(this, id);
+  }
 
-  remove(id, scope) { return this.mutate(() => removeProvider(this, id, scope)); }
+  remove(id, scope) {
+    return this.mutate(() => removeProvider(this, id, scope));
+  }
 
   async credentialList() {
     const { providers, secrets } = await this.snapshot();

@@ -45,33 +45,46 @@ export async function providerCatalog(settings, path, directory) {
 }
 
 export async function providerMutation(ctx, readBody) {
-  const { req, res, target, options } = ctx; const settings = options.providerSettings;
+  const { req, res, target, options } = ctx;
+  const settings = options.providerSettings;
   if (!settings) return false;
   const segments = target.pathname.split('/').slice(2).map(decodeURIComponent);
   if (req.method === 'GET' && target.pathname === '/api/credential') {
-    sendJson(res, 200, { data: await settings.credentialList() }); return true;
+    sendJson(res, 200, { data: await settings.credentialList() });
+    return true;
   }
   if (segments[0] === 'provider' && segments.length === 3) {
     if (req.method === 'GET' && segments[2] === 'source') {
-      sendJson(res, 200, await settings.source(segments[1])); return true;
+      sendJson(res, 200, await settings.source(segments[1]));
+      return true;
     }
     if (req.method === 'DELETE' && segments[2] === 'auth') {
       const result = await settings.remove(segments[1], target.query.scope ?? 'auth');
-      announce(ctx, 'config.updated'); sendJson(res, 200, result); return true;
+      announce(ctx, 'config.updated');
+      sendJson(res, 200, result);
+      return true;
     }
   }
   if (req.method === 'PUT' && target.pathname === '/api/provider') {
-    await settings.upsert(await readBody(ctx)); announce(ctx, 'config.updated'); sendJson(res, 200, { ok: true }); return true;
+    await settings.upsert(await readBody(ctx));
+    announce(ctx, 'config.updated');
+    sendJson(res, 200, { ok: true });
+    return true;
   }
   if (req.method === 'POST' && segments[0] === 'integration' && segments.length === 4 && segments[2] === 'connect' && segments[3] === 'key') {
-    await settings.connect(segments[1], await readBody(ctx)); announce(ctx, 'credential.updated'); sendNoContent(res); return true;
+    await settings.connect(segments[1], await readBody(ctx));
+    announce(ctx, 'credential.updated');
+    sendNoContent(res);
+    return true;
   }
   if (segments[0] === 'credential' && segments.length >= 2 && segments.length <= 3) {
     if (req.method === 'PATCH' && segments.length === 2) await settings.credential(segments[1], 'update', await readBody(ctx));
     else if (req.method === 'DELETE' && segments.length === 2) await settings.credential(segments[1], 'remove');
     else if (req.method === 'POST' && segments.length === 3 && segments[2] === 'activate') await settings.credential(segments[1], 'activate');
     else throw invalid('Unsupported credential operation');
-    announce(ctx, 'credential.updated'); sendNoContent(res); return true;
+    announce(ctx, 'credential.updated');
+    sendNoContent(res);
+    return true;
   }
   return false;
 }

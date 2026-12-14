@@ -90,8 +90,13 @@ export class RoutedSemanticReviewer {
       accounting.dispatched = true;
       const output = await collectReviewerOutput(provider, request, signal, accounting);
       let decision;
-      try { decision = parseDecision(output.text); }
-      catch (error) { error.reviewerOutput = output.text; throw error; }
+      try {
+        decision = parseDecision(output.text);
+      }
+      catch (error) {
+        error.reviewerOutput = output.text;
+        throw error;
+      }
       this.telemetry?.record('provider.request', 'succeeded', {
         role: 'reviewer', model: route.model, provider_profile: profileId, usage: output.usage,
       }, { ...correlation, spanId, providerRequestId: attemptId, logicalRequestId, durationMs: elapsedMs(started), outcome: 'completed' });
@@ -195,7 +200,10 @@ async function collectReviewerOutput(provider, request, signal, accounting) {
       accounting.outputBytes += itemBytes;
     } else if (item.type === 'tool_fragment') {
       throw new ContractError('reviewer_role_violation', 'reviewer attempted a tool call');
-    } else if (item.type === 'usage') { usage = item.usage; accounting.usage = usage; }
+    } else if (item.type === 'usage') {
+      usage = item.usage;
+      accounting.usage = usage;
+    }
     else if (item.type === 'terminal') terminal = true;
   }
   if (signal?.aborted) throw new ContractError('reviewer_cancelled', 'reviewer request was cancelled');

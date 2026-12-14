@@ -9,7 +9,9 @@ export class IntegrationHostLifecycle {
   #shutdown = null;
   #pending = new Set();
 
-  get stopping() { return this.#stopping; }
+  get stopping() {
+    return this.#stopping;
+  }
 
   assertOpen(code = 'desktop_session_unavailable', message = 'integration session host is shutting down') {
     if (this.#stopping) throw new ContractError(code, message);
@@ -32,7 +34,9 @@ export class IntegrationHostLifecycle {
         timer = setTimeout(() => reject(new ContractError('desktop_shutdown_busy',
           'integration session operations did not settle before shutdown')), waitMs);
       })]);
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   shutdown(work) {

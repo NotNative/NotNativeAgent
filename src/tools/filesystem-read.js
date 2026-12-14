@@ -94,7 +94,9 @@ function receiptRequired() {
   );
 }
 
-function snapshotBytes(value) { return typeof value === 'string' ? Buffer.byteLength(value, 'utf8') : 0; }
+function snapshotBytes(value) {
+  return typeof value === 'string' ? Buffer.byteLength(value, 'utf8') : 0;
+}
 
 function readDefinition(paths, receipts, references) {
   return {
@@ -251,7 +253,9 @@ function mergeRanges(ranges) {
 }
 
 async function readTextFile(path) {
-  try { return await readFile(path, 'utf8'); } catch (error) {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
     const failure = new ContractError('tool_target_unavailable', 'file could not be read',
       ['EBUSY', 'EMFILE', 'ENFILE', 'EIO'].includes(error.code));
     failure.cause = error;

@@ -87,8 +87,12 @@ function merge(base, incoming, prefix, source, winners, ancestors = new Set()) {
       // flows rely on that acceptance; the copy stays, but a non-copyable leaf (a
       // function, a private-field instance) now fails inside the ContractError contract
       // instead of escaping as a raw DataCloneError the caller cannot classify.
-      try { result[key] = structuredClone(value); }
-      catch { throw new ContractError('configuration_source_invalid', 'configuration source contains a value that cannot be copied'); }
+      try {
+        result[key] = structuredClone(value);
+      }
+      catch {
+        throw new ContractError('configuration_source_invalid', 'configuration source contains a value that cannot be copied');
+      }
       winners[path] = source;
     }
   }
@@ -165,7 +169,9 @@ function winningSource(path, winners) {
   return null;
 }
 
-function joinPath(base, key) { return base ? `${base}.${key}` : String(key); }
+function joinPath(base, key) {
+  return base ? `${base}.${key}` : String(key);
+}
 
 function isRecord(value) {
   if (value === null || typeof value !== 'object') return false;

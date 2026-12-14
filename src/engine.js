@@ -41,7 +41,8 @@ import { continueAfterExactToolBoundary } from './engine/tool-recovery.js';
 import { updateToolFailures } from './engine/tool-failures.js';
 import { continueAfterTerminalDeclaration, persistSupervisedResponse } from './engine/terminal-declaration.js';
 import { completionEvidence, completionEvidenceHint } from './engine/completion-evidence.js';
-import { validateSessionLineage, SESSION_LINEAGE_SCHEMA } from './session-lineage.js'; import { forkIngestContract } from './persistence/fork-records.js';
+import { validateSessionLineage, SESSION_LINEAGE_SCHEMA } from './session-lineage.js';
+import { forkIngestContract } from './persistence/fork-records.js';
 import { supportConfiguration } from './support-configuration.js';
 import { initializeReviewerCarry, refreshReviewerCompletion, reviewerCompletionHint } from './engine/reviewer-completion.js';
 import { steerEngineTurn } from './engine/steering.js';
@@ -51,24 +52,66 @@ import { preparePrimaryRoutes } from './engine/primary-routes.js';
 export class SessionEngine {
   #conversations = null;
   #conversation = null;
-  get conversations() { return this.#conversations; }
-  get state() { return this.#conversation.state; } get lifecycles() { return this.#conversation.lifecycles; } get authority() { return this.#conversation.authority; }
-  get transcript() { return this.#conversation.transcript; } set transcript(v) { this.#conversation.transcript = v; }  get steering() { return this.#conversation.steering; } set steering(v) { this.#conversation.steering = v; }
-  get latestTurnOutcome() { return this.#conversation.latestTurnOutcome; } set latestTurnOutcome(v) { this.#conversation.latestTurnOutcome = v; }
-  get recoveryNotices() { return this.#conversation.recoveryNotices; } set recoveryNotices(v) { this.#conversation.recoveryNotices = v; }
-  get active() { return this.#conversation.active; } set active(v) { this.#conversation.active = v; }
+  get conversations() {
+    return this.#conversations;
+  }
+  get state() {
+    return this.#conversation.state;
+  }
+  get lifecycles() {
+    return this.#conversation.lifecycles;
+  }
+  get authority() {
+    return this.#conversation.authority;
+  }
+  get transcript() {
+    return this.#conversation.transcript;
+  }
+  set transcript(v) {
+    this.#conversation.transcript = v;
+  }
+  get steering() {
+    return this.#conversation.steering;
+  }
+  set steering(v) {
+    this.#conversation.steering = v;
+  }
+  get latestTurnOutcome() {
+    return this.#conversation.latestTurnOutcome;
+  }
+  set latestTurnOutcome(v) {
+    this.#conversation.latestTurnOutcome = v;
+  }
+  get recoveryNotices() {
+    return this.#conversation.recoveryNotices;
+  }
+  set recoveryNotices(v) {
+    this.#conversation.recoveryNotices = v;
+  }
+  get active() {
+    return this.#conversation.active;
+  }
+  set active(v) {
+    this.#conversation.active = v;
+  }
   constructor(options) {
     // Why the engine attaches its own conversation: the registry is the session-id
     // to state seam; a hosted child joins its parent's registry — one family, one map.
     const sessionId = options.sessionId ?? newId('session');
     this.#conversations = options.conversationRegistry ?? new ConversationRegistry();
-    this.#conversation = this.#conversations.attach(sessionId); this.hostedConversation = options.conversationRegistry != null;
+    this.#conversation = this.#conversations.attach(sessionId);
+    this.hostedConversation = options.conversationRegistry != null;
     this.config = options.config;
-    this.reviewPosture = options.reviewPosture ?? 'auto-review'; this.runtimeId = options.runtimeId ?? newId('runtime');
+    this.reviewPosture = options.reviewPosture ?? 'auto-review';
+    this.runtimeId = options.runtimeId ?? newId('runtime');
     this.sessionId = sessionId;
-    this.sessionLineage = validateSessionLineage(options.sessionLineage, this.sessionId); this.forkIngest = forkIngestContract(options.forkIngest); this.consoleId = options.consoleId || null;
+    this.sessionLineage = validateSessionLineage(options.sessionLineage, this.sessionId);
+    this.forkIngest = forkIngestContract(options.forkIngest);
+    this.consoleId = options.consoleId || null;
     // Compatibility: hosted, gateway, and headless surfaces pass no Console identity; they claim no tab-pool labels.
-    this.integrationSessionRegistry = options.integrationSessionRegistry ?? null; this.dataPaths = resolveUserDataPaths(options.dataPaths); this.subagentDepth = options.subagentDepth ?? 0;
+    this.integrationSessionRegistry = options.integrationSessionRegistry ?? null;
+    this.dataPaths = resolveUserDataPaths(options.dataPaths);
+    this.subagentDepth = options.subagentDepth ?? 0;
     this.subagentOptions = {
       providerFactory: options.providerFactory, semanticReviewer: options.semanticReviewer, secretBroker: options.secretBroker,
       memoryAdapter: options.memoryAdapter, mcpTransportFactory: options.mcpTransportFactory,
@@ -107,7 +150,8 @@ export class SessionEngine {
       queueStatus: (active, position) => this.output({ version: '1.0', type: 'queue_status',
         session_id: this.sessionId, turn_id: active.turnId, position }),
     });
-  } async initialize(options = {}) {
+  }
+  async initialize(options = {}) {
     return initializeEngine(this, {
       restore: (records, truncated, recovery) => this.#restore(records, truncated, recovery),
       repairInterruptedTools: (repairs) => this.#repairInterruptedTools(repairs),
@@ -126,10 +170,12 @@ export class SessionEngine {
       turn = this.lifecycles.start('turn');
       this.active = createActiveTurn(turn.id, command.request_id, this.config.recovery, this.reliability);
       active = this.active;
-      initializeReviewerCarry(active, this.latestTurnOutcome); active.principal = principal;
+      initializeReviewerCarry(active, this.latestTurnOutcome);
+      active.principal = principal;
       active.enrichment.skills = this.skills.beginTurn();
       this.state.transition('preparing_turn', { trigger: 'submission_accepted', turnId: turn.id });
-      active.prompt = command.content; setInitialCapabilityPhase(active, command.content);
+      active.prompt = command.content;
+      setInitialCapabilityPhase(active, command.content);
       await persistAuthenticatedIntent(this.authority, command.content, principal, (intent) => this.#persist('authority_intent', intent), { turnId: turn.id });
       active.authority = this.authority.snapshot(this.config);
       active.authority = await authorizeAndPersistTurn(this.authority, this.config, (record) => this.#persist('mission_turn_authorized', record));
@@ -196,7 +242,9 @@ export class SessionEngine {
     return updateEngineConfiguration(this, command, principal);
   }
 
-  async steer(command, principal) { return steerEngineTurn(this, command, principal); }
+  async steer(command, principal) {
+    return steerEngineTurn(this, command, principal);
+  }
   // Why detach after shutdown: a hosted conversation's registry entry is the host's fact about a live engine; shutdown ends that liveness, so the id can re-attach.
   async shutdown(command) {
     return boundedShutdown(this, async () => {
@@ -205,27 +253,66 @@ export class SessionEngine {
       return result;
     });
   }
-  reviewerAudit(limit = 100) { return this.ledger.audit(limit); } governanceAudit(limit = 100) { return this.governance.audit(limit); }
+  reviewerAudit(limit = 100) {
+    return this.ledger.audit(limit);
+  }
+  governanceAudit(limit = 100) {
+    return this.governance.audit(limit);
+  }
   health() {
     return new HealthInspector(this).inspect();
   }
   saveMemory(content, options) {
     return this.memory.saveExplicit(content, this.config.workspaceRoot, options);
   }
-  inspectMemory() { return this.memory.inspect(this.config.workspaceRoot); }
-  workStatus() { return this.work.snapshot(); } setGoal(objective) { return this.work.setGoal(objective); }
-  completeGoal(evidence) { return this.work.completeGoal(evidence); }
-  blockGoal(reason) { return this.work.blockGoal(reason); }
-  reopenGoal() { return this.work.reopenGoal(); }
-  addTask(title) { return this.work.addTask(title); } updateTask(id, status, detail) { return this.work.updateTask(id, status, detail); }
-  clearWork() { return this.work.clear(); }
-  deleteMemory(id, expectedVersion) { return this.memory.delete(id, this.config.workspaceRoot, expectedVersion); }
-  async compactConversation() { return compactEngineConversation(this); }
-  async handoffConversation() { return handoffEngineConversation(this); }
-  async clearConversation() { return clearEngineConversation(this); }
-  async runSubagent(input, signal, launch) { return runEngineSubagent(this, input, signal, (options) => new SessionEngine(options), launch); }
-  async changeWorkspace(target) { return changeEngineWorkspace(this, target, { persist: (type, payload) => this.#persist(type, payload) }); }
-  subagentParallelLimit(group, signal) { return subagentParallelLimit(this, group, signal); }
+  inspectMemory() {
+    return this.memory.inspect(this.config.workspaceRoot);
+  }
+  workStatus() {
+    return this.work.snapshot();
+  }
+  setGoal(objective) {
+    return this.work.setGoal(objective);
+  }
+  completeGoal(evidence) {
+    return this.work.completeGoal(evidence);
+  }
+  blockGoal(reason) {
+    return this.work.blockGoal(reason);
+  }
+  reopenGoal() {
+    return this.work.reopenGoal();
+  }
+  addTask(title) {
+    return this.work.addTask(title);
+  }
+  updateTask(id, status, detail) {
+    return this.work.updateTask(id, status, detail);
+  }
+  clearWork() {
+    return this.work.clear();
+  }
+  deleteMemory(id, expectedVersion) {
+    return this.memory.delete(id, this.config.workspaceRoot, expectedVersion);
+  }
+  async compactConversation() {
+    return compactEngineConversation(this);
+  }
+  async handoffConversation() {
+    return handoffEngineConversation(this);
+  }
+  async clearConversation() {
+    return clearEngineConversation(this);
+  }
+  async runSubagent(input, signal, launch) {
+    return runEngineSubagent(this, input, signal, (options) => new SessionEngine(options), launch);
+  }
+  async changeWorkspace(target) {
+    return changeEngineWorkspace(this, target, { persist: (type, payload) => this.#persist(type, payload) });
+  }
+  subagentParallelLimit(group, signal) {
+    return subagentParallelLimit(this, group, signal);
+  }
   async #runTurn(content, attachmentInputs, retryAttachmentId) {
     const active = this.active;
     try {
@@ -254,7 +341,8 @@ export class SessionEngine {
       const prior = this.transcript.filter((item) => !(item.type === 'message'
         && item.role === 'user' && item.turnId === active.turnId));
       applyPendingConfiguration(this, active);
-      let context = await this.#prepareContext(prior, content, active); context = appendRecoveryHint(context, reviewerCompletionHint(refreshReviewerCompletion(this, active)));
+      let context = await this.#prepareContext(prior, content, active);
+      context = appendRecoveryHint(context, reviewerCompletionHint(refreshReviewerCompletion(this, active)));
       return await runModelStepLoop(this, active, context, {
         finalize: (...args) => this.#finalize(...args),
         prepareContext: (...args) => this.#prepareContext(...args),
@@ -271,7 +359,8 @@ export class SessionEngine {
   }
   async #runModelStep(context, active) {
     assertTurnActive(active);
-    assertMissionBudget(active); advanceWorkCadence(active);
+    assertMissionBudget(active);
+    advanceWorkCadence(active);
     const reasoningMode = resetStep(active);
     const step = this.lifecycles.start('model_step', active.turnId);
     active.stepId = step.id;
@@ -295,20 +384,28 @@ export class SessionEngine {
       this.reliability.providerOutputObserved(active);
     }
     if (calls.length === 0) return this.#afterTextStep(active);
-    await this.#settleAttempt(active, 'completed'); groundCapabilityPhase(active); this.reliability.captureReasoningContinuation(active, calls); suppressPostToolReasoningReplay(active);
+    await this.#settleAttempt(active, 'completed');
+    groundCapabilityPhase(active);
+    this.reliability.captureReasoningContinuation(active, calls);
+    suppressPostToolReasoningReplay(active);
     // Why: provider whitespace beside tool calls must not persist as an assistant message.
     if (active.stepText.trim().length > 0) {
       await this.#persist('message', assistantMessage(active.turnId, active.stepText, { stepId: active.stepId }));
       active.committedStepText = active.stepText;
     }
-    const items = await this.toolLoop.process(calls, active); const trustedHandoff = prepareTrustedToolHandoff(this, items); active.toolCallsInTurn = (active.toolCallsInTurn ?? 0) + items.length;
+    const items = await this.toolLoop.process(calls, active);
+    const trustedHandoff = prepareTrustedToolHandoff(this, items);
+    active.toolCallsInTurn = (active.toolCallsInTurn ?? 0) + items.length;
     const delegatedAccounting = items.map((item) => item.result?.metadata?.token_accounting).filter(Boolean);
     if (delegatedAccounting.length > 0) active.delegatedTokenAccounting = this.reliability.combineTokenAccounting([
       active.delegatedTokenAccounting, ...delegatedAccounting,
-    ]); observeToolContracts(this, active, items);
+    ]);
+    observeToolContracts(this, active, items);
     active.toolConstraints = mergeToolConstraints(active.toolConstraints, items, { workspaceRoot: this.config.workspaceRoot });
     this.tools.grantWorkflowLease(active.toolConstraints.map((constraint) => constraint.required_tool).filter(Boolean), { source: 'tool_constraint' });
-    updateToolFailures(active, items); refreshReviewerCompletion(this, active); active.completionEvidence = completionEvidence(this.transcript, active.turnId);
+    updateToolFailures(active, items);
+    refreshReviewerCompletion(this, active);
+    active.completionEvidence = completionEvidence(this.transcript, active.turnId);
     const steeringApplied = await this.#consumeSteering(active);
     const declaration = await continueAfterTerminalDeclaration(this, active, items, trustedHandoff, (outcome) => this.#settleStep(active, outcome), (action) => this.#recordRecovery(action, active));
     if (declaration) return declaration;
@@ -324,12 +421,15 @@ export class SessionEngine {
     await this.#settleStep(active, 'continued');
     if (!progress.continue) return continueAfterExactToolBoundary(this, active, items, progress, (action) => this.#recordRecovery(action, active));
     this.state.transition('preparing_continuation', { trigger: 'tool_results_committed', turnId: active.turnId });
-    const supervisorHint = this.reliability.hint(behavioralAction) ?? this.reliability.hint(progress.action); const outcomeHint = reviewerCompletionHint(active.reviewerCompletion); return { continue: true,
+    const supervisorHint = this.reliability.hint(behavioralAction) ?? this.reliability.hint(progress.action);
+    const outcomeHint = reviewerCompletionHint(active.reviewerCompletion);
+    return { continue: true,
       hint: [composeToolContinuationHint(items, trustedHandoff, supervisorHint, this.tools), outcomeHint, completionEvidenceHint(active.completionEvidence)].filter(Boolean).join('\n\n'),
       forceCompact: progress.action?.action === 'compact' || behavioralAction?.action === 'compact' };
   }
   async #afterTextStep(active) {
-    const retry = await recoverReasoningOnly(this, active); if (retry) return retry;
+    const retry = await recoverReasoningOnly(this, active);
+    if (retry) return retry;
     if (active.stepText.length === 0) {
       return recoverContentFreeCompletion(this, active, {
         settleAttempt: (outcome) => this.#settleAttempt(active, outcome),
@@ -349,7 +449,8 @@ export class SessionEngine {
     const advisories = this.reliability.completionAdvisories(active.stepText);
     if (advisories.length > 0) this.telemetry?.record('completion.language_advisory', 'observed', {
       signals: advisories, declaration_present: Boolean(active.terminalDeclaration),
-    }, { turnId: active.turnId, stepId: active.stepId }); refreshReviewerCompletion(this, active);
+    }, { turnId: active.turnId, stepId: active.stepId });
+    refreshReviewerCompletion(this, active);
     active.completionEvidence = completionEvidence(this.transcript, active.turnId);
     const supervised = this.reliability.evaluateCompletion(active, active.stepText, this.work?.snapshot());
     if (supervised.disposition !== 'continue') return { continue: false, text: active.stepText, outcome: supervised.disposition };
@@ -407,7 +508,8 @@ export class SessionEngine {
         active.authority = this.authority.snapshot(this.config);
         // Why: a terminal declaration was made against the pre-steering intent. Authenticated
         // steering changes that intent, so the model must explicitly declare the new outcome.
-        active.terminalDeclaration = null; active.provisionalFinal = null;
+        active.terminalDeclaration = null;
+        active.provisionalFinal = null;
         active.conversationIntent = projectConversationIntent(active.authority, { anchor: active.prompt });
         active.approvedProposal = resolveApprovedAssistantProposal(this.transcript, steering.content)
           || active.approvedProposal;
@@ -440,7 +542,9 @@ export class SessionEngine {
     return finalizeEngineTurn(this, outcome, text, failureDetail, options, {
       persist: (type, payload) => this.#persist(type, payload),
       publish: (...args) => this.#publish(...args),
-      rejectDuplicate: () => { throw new ContractError('duplicate_finalization', 'turn already finalized'); },
+      rejectDuplicate: () => {
+        throw new ContractError('duplicate_finalization', 'turn already finalized');
+      },
     });
   }
   #settleAttempt(active, outcome) {
@@ -492,6 +596,8 @@ export class SessionEngine {
     await this.output({ type: 'accepted', request_id: command.request_id, accepted: false, reason: 'busy' });
     return { accepted: false, reason: 'busy' };
   }
-  #restore(records, truncated = false, recovery = {}) { return restoreEngineState(this, records, truncated, recovery); }
+  #restore(records, truncated = false, recovery = {}) {
+    return restoreEngineState(this, records, truncated, recovery);
+  }
 
 }

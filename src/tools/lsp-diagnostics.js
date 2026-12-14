@@ -115,7 +115,9 @@ export async function runLspDiagnostics(options) {
 
 function observeTransport(child, uri) {
   const responses = new Map();
-  let diagnostics = null; let buffer = Buffer.alloc(0); let stderrBytes = 0;
+  let diagnostics = null;
+  let buffer = Buffer.alloc(0);
+  let stderrBytes = 0;
   const done = deferred();
   const fail = (error) => done.reject(error instanceof ContractError ? error
     : new ContractError('lsp_transport_failed', 'language server transport failed', true));
@@ -125,21 +127,28 @@ function observeTransport(child, uri) {
   };
   const onStdout = (chunk) => {
     if (chunk.length > MAX_BUFFER_BYTES || buffer.length > MAX_BUFFER_BYTES - chunk.length) {
-      fail(new ContractError('lsp_output_too_large', 'language server output exceeded its bound')); return;
+      fail(new ContractError('lsp_output_too_large', 'language server output exceeded its bound'));
+      return;
     }
     buffer = Buffer.concat([buffer, chunk], buffer.length + chunk.length);
     try {
-      const parsed = parseFrames(buffer); buffer = parsed.rest;
+      const parsed = parseFrames(buffer);
+      buffer = parsed.rest;
       for (const message of parsed.messages) {
         if (message.id !== undefined) responses.set(message.id, message);
         if (message.method === 'textDocument/publishDiagnostics' && message.params?.uri === uri) {
-          diagnostics = normalizeDiagnostics(message.params.diagnostics); done.resolve(diagnostics);
+          diagnostics = normalizeDiagnostics(message.params.diagnostics);
+          done.resolve(diagnostics);
         }
       }
-    } catch (error) { fail(error); }
+    } catch (error) {
+      fail(error);
+    }
   };
-  child.on('error', fail); child.stdin.on('error', fail);
-  child.stderr.on('data', onStderr); child.stdout.on('data', onStdout);
+  child.on('error', fail);
+  child.stdin.on('error', fail);
+  child.stderr.on('data', onStderr);
+  child.stdout.on('data', onStdout);
   return { responses, done, fail, onStderr, onStdout, diagnostics: () => diagnostics };
 }
 
@@ -147,10 +156,13 @@ function closeTransport(child, transport) {
   child.stderr.removeListener('data', transport.onStderr);
   child.stdout.removeListener('data', transport.onStdout);
   const removeErrorListeners = () => {
-    child.removeListener('error', transport.fail); child.stdin.removeListener('error', transport.fail);
+    child.removeListener('error', transport.fail);
+    child.stdin.removeListener('error', transport.fail);
   };
   child.once('exit', removeErrorListeners);
-  try { send(child, { jsonrpc: '2.0', id: 2, method: 'shutdown', params: null }, transport.fail); }
+  try {
+    send(child, { jsonrpc: '2.0', id: 2, method: 'shutdown', params: null }, transport.fail);
+  }
   catch { /* already closed */ }
   terminateChild(child);
   if (child.exitCode !== null || child.signalCode !== null) removeErrorListeners();
@@ -158,14 +170,18 @@ function closeTransport(child, transport) {
 
 async function matchingServer(path, extension) {
   let source;
-  try { source = await readFile(path, 'utf8'); } catch (error) {
+  try {
+    source = await readFile(path, 'utf8');
+  } catch (error) {
     if (error.code === 'ENOENT') throw new ContractError('lsp_not_configured', 'configure a local language server before requesting diagnostics');
     const failure = new ContractError('lsp_config_unreadable', 'language server configuration could not be read');
     failure.cause = error;
     throw failure;
   }
   let value;
-  try { value = JSON.parse(source); } catch (error) {
+  try {
+    value = JSON.parse(source);
+  } catch (error) {
     const failure = new ContractError('lsp_config_invalid', 'language server configuration is invalid');
     failure.cause = error;
     throw failure;
@@ -193,7 +209,9 @@ function send(child, message, onError = null) {
   }
   const body = Buffer.from(JSON.stringify(message));
   const frame = Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]);
-  child.stdin.write(frame, (error) => { if (error) onError?.(error); });
+  child.stdin.write(frame, (error) => {
+    if (error) onError?.(error);
+  });
 }
 
 function terminateChild(child) {
@@ -207,7 +225,8 @@ function terminateChild(child) {
 }
 
 function parseFrames(input) {
-  const messages = []; let offset = 0;
+  const messages = [];
+  let offset = 0;
   while (offset < input.length) {
     const end = input.indexOf('\r\n\r\n', offset, 'ascii');
     if (end === -1) break;
@@ -216,9 +235,14 @@ function parseFrames(input) {
     if (!match) throw new ContractError('lsp_protocol_invalid', 'language server frame omitted Content-Length');
     const length = Number(match[1]);
     if (!Number.isSafeInteger(length) || length < 0 || length > MAX_MESSAGE_BYTES) throw new ContractError('lsp_output_too_large', 'language server frame exceeded its bound');
-    const start = end + 4; if (input.length < start + length) break;
-    try { messages.push(JSON.parse(input.subarray(start, start + length).toString('utf8'))); }
-    catch { throw new ContractError('lsp_protocol_invalid', 'language server returned malformed JSON'); }
+    const start = end + 4;
+    if (input.length < start + length) break;
+    try {
+      messages.push(JSON.parse(input.subarray(start, start + length).toString('utf8')));
+    }
+    catch {
+      throw new ContractError('lsp_protocol_invalid', 'language server returned malformed JSON');
+    }
     offset = start + length;
   }
   return { messages, rest: input.subarray(offset) };
@@ -236,7 +260,8 @@ function normalizeDiagnostics(value) {
 async function waitFor(probe, timeoutMs, signal, code) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const value = probe(); if (value) return value;
+    const value = probe();
+    if (value) return value;
     if (signal?.aborted) throw new ContractError('lsp_cancelled', 'language diagnostics were cancelled');
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -244,7 +269,11 @@ async function waitFor(probe, timeoutMs, signal, code) {
 }
 
 function deferred() {
-  let resolvePromise; let rejectPromise;
-  const promise = new Promise((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+  let resolvePromise;
+  let rejectPromise;
+  const promise = new Promise((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
   return { promise, resolve: resolvePromise, reject: rejectPromise };
 }

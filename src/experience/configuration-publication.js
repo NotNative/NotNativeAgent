@@ -56,7 +56,9 @@ export function publishWorkspaceConfiguration(workspace, entries, next, intent) 
       previousWorkspaceConfig = workspace.config;
       workspace.config = advanceWorkspaceConfig(workspace, next.config);
     },
-    rollbackPublish: () => { if (previousWorkspaceConfig) workspace.config = previousWorkspaceConfig; },
+    rollbackPublish: () => {
+      if (previousWorkspaceConfig) workspace.config = previousWorkspaceConfig;
+    },
   });
 }
 

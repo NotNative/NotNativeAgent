@@ -38,8 +38,13 @@ export class ProcessIdentity {
 
   live(pid) {
     if (!Number.isSafeInteger(pid) || pid < 1) return false;
-    try { this.kill(pid, 0); return true; }
-    catch (error) { return error.code === 'EPERM'; }
+    try {
+      this.kill(pid, 0);
+      return true;
+    }
+    catch (error) {
+      return error.code === 'EPERM';
+    }
   }
 
   legacyPidFileMatches(identity, modifiedMs) {
@@ -85,9 +90,21 @@ function runProbe(executable, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let output = '', bytes = 0, settled = false;
-    const finish = (operation) => { if (settled) return; settled = true; clearTimeout(timer); operation(); };
-    const timer = setTimeout(() => { child.kill(); finish(() => reject(Object.assign(new Error('process identity probe timed out'), { code: 'process_identity_timeout' }))); }, PROBE_TIMEOUT_MS);
-    child.stdout.on('data', (chunk) => { bytes += chunk.length; if (bytes <= MAX_PROBE_BYTES) output += chunk.toString('utf8'); else child.kill(); });
+    const finish = (operation) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      operation();
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(() => reject(Object.assign(new Error('process identity probe timed out'), { code: 'process_identity_timeout' })));
+    }, PROBE_TIMEOUT_MS);
+    child.stdout.on('data', (chunk) => {
+      bytes += chunk.length;
+      if (bytes <= MAX_PROBE_BYTES) output += chunk.toString('utf8');
+      else child.kill();
+    });
     child.once('error', (error) => finish(() => reject(error)));
     child.once('exit', (code) => finish(() => code === 0 && bytes <= MAX_PROBE_BYTES ? resolve(output) : reject(Object.assign(new Error('process identity probe failed'), { code: 'process_identity_unavailable' }))));
   });

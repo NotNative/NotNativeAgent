@@ -19,7 +19,9 @@ export function workspaceChangeDefinition(paths, control) {
         throw new ContractError('tool_schema_invalid', 'workspace_change requires one non-empty path');
       }
       let resolved;
-      try { resolved = await paths.resolveDirectory(args.path.trim()); }
+      try {
+        resolved = await paths.resolveDirectory(args.path.trim());
+      }
       catch (error) {
         if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) throw error;
         throw new ContractError('workspace_path_invalid', 'working directory does not exist', { cause: error });

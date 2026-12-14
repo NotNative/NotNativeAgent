@@ -18,7 +18,9 @@ export function createIntegrationBrowserCallbackRegistry(initial = null) {
       current = callback;
       return callback;
     },
-    clear() { current = null; },
+    clear() {
+      current = null;
+    },
   });
 }
 

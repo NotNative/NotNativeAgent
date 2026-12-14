@@ -52,14 +52,19 @@ async function installedUninstaller(platform) {
   const installRoot = resolve(sourceDirectory, '..', '..');
   const installedScript = resolve(installRoot, name);
   try {
-    await access(installedScript); await access(resolve(installRoot, 'install.json'));
+    await access(installedScript);
+    await access(resolve(installRoot, 'install.json'));
     return { script: installedScript, installRoot };
   } catch (error) {
     if (error.code !== 'ENOENT') throw new ContractError('uninstaller_inspection_failed', 'installed uninstaller could not be inspected', { cause: error });
     // Try the source-tree recovery script when the installed copy is absent.
   }
   const sourceScript = resolve(sourceDirectory, '..', name);
-  try { await access(sourceScript); return { script: sourceScript, installRoot: null }; }
+  try {
+    await access(sourceScript);
+    return { script: sourceScript,
+    installRoot: null };
+  }
   catch (error) {
     if (error.code !== 'ENOENT') throw new ContractError('uninstaller_inspection_failed', 'source-tree uninstaller could not be inspected', { cause: error });
   }

@@ -27,7 +27,11 @@ export function journalEvents(records, options = {}) {
   for (const record of source) {
     validateJournalRecord(record);
     const item = record.payload;
-    if (record.type === 'conversation_cleared') { events.length = 0; requests.clear(); continue; }
+    if (record.type === 'conversation_cleared') {
+      events.length = 0;
+      requests.clear();
+      continue;
+    }
     if (record.type === 'tool_request') {
       requests.set(item.requestId ?? item.providerCallId, item);
       if (item.providerCallId) requests.set(item.providerCallId, item);

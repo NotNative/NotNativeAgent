@@ -101,7 +101,11 @@ export class AuthorityRecord {
     // envelope outlives conversations, and its accumulated usage is the only defense
     // against re-arming to escape an exhausted budget. Retention is bounded by recovery's
     // record window rather than pruned here.
-    this.#id = newId('auth'); this.#version = 0; this.#restrictionVersion = 0; this.#intent = []; this.#complete = true;
+    this.#id = newId('auth');
+    this.#version = 0;
+    this.#restrictionVersion = 0;
+    this.#intent = [];
+    this.#complete = true;
   }
 
   snapshot(config) {
@@ -159,13 +163,20 @@ export class AuthorityRecord {
       if (turns > mission.bounds.maxTurns) throw new ContractError('mission_turn_limit', 'mission turn budget is exhausted');
       this.#missionTurns.set(mission.id, turns);
       if (!this.#missionStartedAt.has(mission.id)) this.#missionStartedAt.set(mission.id, Date.now());
-      try { return this.snapshot(config); }
-      catch (error) { this.rollbackMissionTurn(mission.id); throw error; }
+      try {
+        return this.snapshot(config);
+      }
+      catch (error) {
+        this.rollbackMissionTurn(mission.id);
+        throw error;
+      }
     }
     return this.snapshot(config);
   }
 
-  missionTurns(id) { return this.#missionTurns.get(id) ?? 0; }
+  missionTurns(id) {
+    return this.#missionTurns.get(id) ?? 0;
+  }
 
   missionUsage(id) {
     return Object.freeze({
@@ -347,7 +358,10 @@ export function armMissionDeadline(active) {
     active.controller.abort(failure);
   };
   const remaining = deadline - Date.now();
-  if (remaining <= 0) { expire(); throw active.missionFailure; }
+  if (remaining <= 0) {
+    expire();
+    throw active.missionFailure;
+  }
   active.missionTimer = setTimeout(expire, remaining);
   // Why: the timer must not hold the process open past turn settlement; finalization
   // clears it, and an unref'd timer cannot block shutdown on its own.
@@ -366,11 +380,17 @@ export function missionFailureForError(active, error) {
 
 export async function persistAuthenticatedIntent(authority, content, origin, persist, options = {}) {
   const intent = authority.addAuthenticatedIntent(content, origin, options);
-  try { await persist(intent); }
+  try {
+    await persist(intent);
+  }
   catch (error) {
     // Why: a concurrent commit can invalidate the rollback; its failure must ride as the
     // cause of the genuine persistence error, never replace it.
-    try { authority.rollbackAuthenticatedIntent(intent.sequence); } catch (rollback) { error.cause = rollback; }
+    try {
+      authority.rollbackAuthenticatedIntent(intent.sequence);
+    } catch (rollback) {
+      error.cause = rollback;
+    }
     throw error;
   }
   return intent;
@@ -384,9 +404,15 @@ export async function authorizeAndPersistTurn(authority, config, persist) {
     missionId: config.mission.id, revocationId: config.mission.revocationId,
     ...usage, authorizedAt: new Date().toISOString(),
   });
-  try { await persist(record); }
+  try {
+    await persist(record);
+  }
   catch (error) {
-    try { authority.rollbackMissionTurn(config.mission.id); } catch (rollback) { error.cause = rollback; }
+    try {
+      authority.rollbackMissionTurn(config.mission.id);
+    } catch (rollback) {
+      error.cause = rollback;
+    }
     throw error;
   }
   return snapshot;
@@ -399,9 +425,15 @@ export async function reserveAndPersistMissionTools(authority, config, count, pe
     missionId: config.mission.id, revocationId: config.mission.revocationId,
     ...authority.missionUsage(config.mission.id), reservedAt: new Date().toISOString(),
   });
-  try { await persist(record); }
+  try {
+    await persist(record);
+  }
   catch (error) {
-    try { authority.rollbackMissionToolCalls(config.mission.id, count); } catch (rollback) { error.cause = rollback; }
+    try {
+      authority.rollbackMissionToolCalls(config.mission.id, count);
+    } catch (rollback) {
+      error.cause = rollback;
+    }
     throw error;
   }
   return authority.snapshot(config);

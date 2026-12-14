@@ -13,7 +13,9 @@ export async function steerEngineTurn(engine, command, principal) {
   }
   // Invariant: reserve before the first await so concurrent admissions share one bound.
   if (active.steeringAdmissions === 0) {
-    active.steeringAdmissionsDone = new Promise((resolve) => { active.steeringAdmissionsResolve = resolve; });
+    active.steeringAdmissionsDone = new Promise((resolve) => {
+      active.steeringAdmissionsResolve = resolve;
+    });
   }
   active.steeringAdmissions += 1;
   const record = Object.freeze({

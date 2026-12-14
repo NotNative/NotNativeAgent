@@ -25,8 +25,12 @@ export async function openModelMenu(workspace, options = {}) {
   let discoveryError = options.discoveryError ?? null;
   let models = options.models ?? [];
   if (typeof workspace.modelSweep !== 'function' && !discoveryError && !options.rows) {
-    try { models = await workspace.availableModels(); }
-    catch (error) { discoveryError = error.code ?? error.message ?? 'provider unavailable'; }
+    try {
+      models = await workspace.availableModels();
+    }
+    catch (error) {
+      discoveryError = error.code ?? error.message ?? 'provider unavailable';
+    }
   }
   const probing = !options.rows && !discoveryError && typeof workspace.modelSweep === 'function';
   workspace.projection.openOverlay(modelOverlay({ config: workspace.activeConfig() }, {
@@ -46,7 +50,12 @@ export async function openModelMenu(workspace, options = {}) {
     }
   };
   try {
-    const finalRows = await workspace.modelSweep({ onRow: (row) => { rows.push(row); reopen({ selectedId: workspace.projection.overlay?.items?.[workspace.projection.overlay.selected]?.id }); } });
+    const finalRows = await workspace.modelSweep( {
+      onRow: (row) => {
+        rows.push(row);
+        reopen({ selectedId: workspace.projection.overlay?.items?.[workspace.projection.overlay.selected]?.id });
+      }
+    });
     if (finalRows.length === 0) reopen({ models: await workspace.availableModels() });
     else if (rows.length !== finalRows.length) reopen({ rows: finalRows });
   } catch (error) {
@@ -83,7 +92,10 @@ export async function handleModelMenuAction(action, workspace) {
   const selected = overlay.items[overlay.selected];
   const options = storedOptions(overlay);
   if (selected.id === 'settings') return false; // beginProviderRouteSettingsSelection owns this pick.
-  if (selected.id === 'retry') { await openModelMenu(workspace, { role: overlay.role }); return true; }
+  if (selected.id === 'retry') {
+    await openModelMenu(workspace, { role: overlay.role });
+    return true;
+  }
   if (selected.id === 'inherit') {
     await workspace.usePrimaryRoute();
     await openModelMenu(workspace, storedOptions(overlay, { status: 'Primary copied from Main for this conversation.' }));

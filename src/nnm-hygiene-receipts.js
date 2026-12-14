@@ -28,8 +28,13 @@ export class NnmHygieneReceipts {
     }
     const project = receiptProjectFingerprint(input.workspaceRoot);
     let content;
-    try { content = await this.read(this.path, 'utf8'); }
-    catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+    try {
+      content = await this.read(this.path, 'utf8');
+    }
+    catch (error) {
+      if (error?.code === 'ENOENT') return null;
+      throw error;
+    }
     assertBoundedReceiptContent(content);
     let latest = null, latestKey = null, malformedAfterLatest = false;
     let malformedLines = 0;
@@ -51,10 +56,16 @@ export class NnmHygieneReceipts {
       }
       if (parsed.project_fingerprint !== project || Date.parse(parsed.completed_at) < since) continue;
       const key = writerUtcTimestampKey(parsed.completed_at);
-      if (!latest || key >= latestKey) { latest = parsed; latestKey = key; malformedAfterLatest = false; }
+      if (!latest || key >= latestKey) {
+        latest = parsed;
+        latestKey = key;
+        malformedAfterLatest = false;
+      }
     }
     if (malformedLines > 0) {
-      try { this.onDiagnostic?.({ code: 'nnm_receipt_lines_malformed', count: malformedLines }); }
+      try {
+        this.onDiagnostic?.({ code: 'nnm_receipt_lines_malformed', count: malformedLines });
+      }
       catch { /* Diagnostics cannot change receipt admission. */ }
     }
     return malformedAfterLatest ? null : latest;

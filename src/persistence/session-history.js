@@ -30,7 +30,10 @@ export function restoreSessionRecords(records, options = {}) {
   let workspaceRoot = null, latestTurnOutcome = null, authorityReset = false;
   for (const record of records.slice(0, maxRecords)) {
     validateRecord(record);
-    if (record.type === 'revert_point') { hiddenSourceSeen = false; continue; }
+    if (record.type === 'revert_point') {
+      hiddenSourceSeen = false;
+      continue;
+    }
     if (record.type === 'revert_cleared') continue;
     const linkedTurnId = record.payload?.turnId ?? record.payload?.turn_id;
     if (TURN_LINKED_TYPES.has(record.type) && typeof linkedTurnId === 'string' && hidden.has(linkedTurnId)) {
@@ -50,7 +53,10 @@ export function restoreSessionRecords(records, options = {}) {
       transcript.length = 0;
       latestTurnOutcome = null;
       hiddenSourceSeen = false;
-      if (control === null) { authority.length = 0; authorityReset = true; }
+      if (control === null) {
+        authority.length = 0;
+        authorityReset = true;
+      }
     } else if (record.type === 'authority_intent') {
       if (control === null) authority.push(record.payload);
     } else if (MISSION_RECORD_TYPES.has(record.type)) {
@@ -60,7 +66,9 @@ export function restoreSessionRecords(records, options = {}) {
       if (outcome) latestTurnOutcome = outcome;
     } else if (STEERING_RECORD_TYPES.has(record.type)) {
       replaySteeringRecord(record, { steering, transcript, authority, control, terminalTurns, hidden });
-    } else if (record.type === 'workspace_changed') { workspaceRoot = validatedWorkspaceRoot(record.payload); }
+    } else if (record.type === 'workspace_changed') {
+      workspaceRoot = validatedWorkspaceRoot(record.payload);
+    }
   }
   const authorityOutcome = control !== null ? replayAuthorityControl(control, authority, missionTurns) : { authorityReset };
   const { pending, orphaned } = pendingSteeringForReplay(control, options, steering, activeTurns, hidden);

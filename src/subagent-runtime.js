@@ -64,8 +64,13 @@ export async function runEngineSubagent(engine, input, signal, createEngine, lau
   const relay = createSubagentProgressRelay(engine, { ...parent, agentId: sessionId, agentType: input.type });
   const observeIntegration = (operation, action) => observeIntegrationChild(engine, sessionId, parent, operation, action);
   let child;
-  try { child = createSubagentEngine(engine, input, sessionId, lineage, parent, relay, observeIntegration, createEngine); }
-  catch (error) { await recordChildSession(engine, lineage, 'failed'); throw error; }
+  try {
+    child = createSubagentEngine(engine, input, sessionId, lineage, parent, relay, observeIntegration, createEngine);
+  }
+  catch (error) {
+    await recordChildSession(engine, lineage, 'failed');
+    throw error;
+  }
   return executeSubagent(engine, input, signal, child, sessionId, lineage, parent, relay, observeIntegration);
 }
 
@@ -144,7 +149,9 @@ async function executeSubagent(engine, input, signal, child, sessionId, lineage,
 }
 
 function observeIntegrationChild(engine, sessionId, parent, operation, action) {
-  try { action(); }
+  try {
+    action();
+  }
   catch (error) {
     try { engine.telemetry?.record('desktop.session_observation', 'failed', { agent_id: sessionId,
       operation, error_code: typeof error?.code === 'string' ? error.code : 'desktop_session_observation_failed' },
@@ -161,7 +168,9 @@ function reportSubagentCleanup(engine, sessionId, type, parent, operation, error
 }
 
 function registerIntegrationChild(engine, sessionId, parent, child, type) {
-  try { return engine.integrationSessionRegistry?.register(sessionId, engine.sessionId, engine.active?.principal, child, { type }) ?? null; }
+  try {
+    return engine.integrationSessionRegistry?.register(sessionId, engine.sessionId, engine.active?.principal, child, { type }) ?? null;
+  }
   catch (error) {
     // integration observation is optional; a saturated or unavailable GUI registry must not prevent core delegated work.
     engine.telemetry?.record('desktop.session_registration', 'failed', { agent_id: sessionId,

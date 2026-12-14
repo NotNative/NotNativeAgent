@@ -16,7 +16,9 @@ const ATTACHMENT_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', '
 export async function loadTabPool(path) {
   if (!path) return null;
   let value;
-  try { value = JSON.parse(await readFile(path, 'utf8')); }
+  try {
+    value = JSON.parse(await readFile(path, 'utf8'));
+  }
   catch (error) {
     if (error.code === 'ENOENT') return null;
     if (error instanceof SyntaxError) throw new ContractError('tab_pool_invalid', 'saved Console tabs are not valid JSON');
@@ -45,7 +47,9 @@ function normalizeTrustZones(value) {
       if (!Array.isArray(tab?.manifest?.[key])) continue;
       for (const connection of tab.manifest[key]) {
         if (typeof connection?.endpoint !== 'string' || typeof connection.trust_zone !== 'string') continue;
-        try { connection.trust_zone = endpointZone(new URL(connection.endpoint)); }
+        try {
+          connection.trust_zone = endpointZone(new URL(connection.endpoint));
+        }
         catch { /* resolveManifest reports the endpoint error precisely */ }
       }
     }
@@ -71,13 +75,18 @@ export async function saveTabPool(path, tabs, activeSessionId = null, options = 
     const temporary = `${path}.tmp-${process.pid}`;
     await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
     await rename(temporary, path);
-  } finally { await lock.release(); }
+  } finally {
+    await lock.release();
+  }
 }
 
 async function acquirePoolLock(lock) {
   // Wait for at most two seconds so concurrent Consoles can finish one atomic merge.
   for (let attempt = 0; attempt < POOL_LOCK_ATTEMPTS; attempt += 1) {
-    try { await lock.acquire(); return; }
+    try {
+      await lock.acquire();
+      return;
+    }
     catch (error) {
       if (error?.code !== 'session_locked') throw error;
       await new Promise((resolve) => setTimeout(resolve, POOL_LOCK_RETRY_MS));

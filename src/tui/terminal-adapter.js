@@ -72,7 +72,9 @@ export class TerminalMode {
     safeCall(() => this.input.setRawMode?.(false));
     safeCall(() => this.input.pause());
     if (process.platform === 'win32' && this.#previousTitle !== null) {
-      safeCall(() => { process.title = this.#previousTitle; });
+      safeCall(() => {
+        process.title = this.#previousTitle;
+      });
     }
   }
 }
@@ -90,7 +92,9 @@ function keyboardProtocolExit(protocol) {
 }
 
 function safeCall(operation) {
-  try { operation(); } catch { /* terminal recovery is best-effort and must continue */ }
+  try {
+    operation();
+  } catch { /* terminal recovery is best-effort and must continue */ }
 }
 
 export class TerminalInputDecoder {
@@ -108,7 +112,8 @@ export class TerminalInputDecoder {
   push(chunk) {
     this.#buffer += Buffer.from(chunk).toString('utf8');
     if (Buffer.byteLength(this.#buffer) > MAX_INPUT_BYTES) {
-      this.#buffer = ''; this.#paste = false;
+      this.#buffer = '';
+      this.#paste = false;
       return [{ action: 'input_rejected', reason: 'paste_too_large' }];
     }
     const actions = [];
@@ -131,11 +136,15 @@ export class TerminalInputDecoder {
   #consumeOne(actions) {
     if (this.#paste) return this.#consumePaste(actions);
     if (this.#buffer.startsWith(PASTE_START)) {
-      this.#buffer = this.#buffer.slice(PASTE_START.length); this.#paste = true; return true;
+      this.#buffer = this.#buffer.slice(PASTE_START.length);
+      this.#paste = true;
+      return true;
     }
     const mouse = mouseSequence(this.#buffer);
     if (mouse) {
-      this.#buffer = this.#buffer.slice(mouse.bytes); actions.push(mouse.action); return true;
+      this.#buffer = this.#buffer.slice(mouse.bytes);
+      actions.push(mouse.action);
+      return true;
     }
     if (this.#buffer.startsWith(`${ESC}[<`) && !/[Mm]/u.test(this.#buffer)) return false;
     const enhancedKey = enhancedKeyboardSequence(this.#buffer, this.bindings);
@@ -164,21 +173,28 @@ export class TerminalInputDecoder {
     // In interactive terminals Enter is a carriage return. Submission must use
     // the conventional key even when an older configuration still names Ctrl+S.
     if (this.#buffer[0] === '\r') {
-      this.#buffer = this.#buffer.slice(1); actions.push({ action: 'submit' }); return true;
+      this.#buffer = this.#buffer.slice(1);
+      actions.push({ action: 'submit' });
+      return true;
     }
     // Ctrl+J is the explicit multiline action. Bracketed paste is handled above,
     // so pasted newlines continue to remain part of the editor without submitting.
     if (this.#buffer[0] === '\n') {
-      this.#buffer = this.#buffer.slice(1); actions.push({ action: 'newline', text: '\n' }); return true;
+      this.#buffer = this.#buffer.slice(1);
+      actions.push({ action: 'newline', text: '\n' });
+      return true;
     }
     if (this.#buffer[0] === '\u0016') {
-      this.#buffer = this.#buffer.slice(1); actions.push({ action: 'paste_clipboard' }); return true;
+      this.#buffer = this.#buffer.slice(1);
+      actions.push({ action: 'paste_clipboard' });
+      return true;
     }
     if (this.#buffer[0] === ESC && this.#buffer.length < 3) return false;
     if (this.#buffer[0] === ESC) {
       const drained = unboundEscapeBytes(this.#buffer);
       if (drained < 0) return false;
-      this.#buffer = this.#buffer.slice(drained || 1); return true;
+      this.#buffer = this.#buffer.slice(drained || 1);
+      return true;
     }
     const point = [...this.#buffer][0];
     this.#buffer = this.#buffer.slice(point.length);
@@ -190,7 +206,8 @@ export class TerminalInputDecoder {
     const end = this.#buffer.indexOf(PASTE_END);
     if (end < 0) return false;
     actions.push({ action: 'paste', text: this.#buffer.slice(0, end) });
-    this.#buffer = this.#buffer.slice(end + PASTE_END.length); this.#paste = false;
+    this.#buffer = this.#buffer.slice(end + PASTE_END.length);
+    this.#paste = false;
     return true;
   }
 }

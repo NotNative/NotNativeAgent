@@ -100,7 +100,9 @@ export class EditorBuffer {
   undo() {
     const prior = this.undoStack.pop();
     if (!prior) return false;
-    this.text = prior.text; this.cursor = prior.cursor; this.anchor = prior.anchor;
+    this.text = prior.text;
+    this.cursor = prior.cursor;
+    this.anchor = prior.anchor;
     this.revision += 1;
     return true;
   }
@@ -191,7 +193,8 @@ export class TuiProjection {
   }
 
   dispose() {
-    clearInterval(this.selectionScrollTimer); this.selectionScrollTimer = null;
+    clearInterval(this.selectionScrollTimer);
+    this.selectionScrollTimer = null;
     this.terminalSelection = null;
   }
 
@@ -373,23 +376,28 @@ export class TuiProjection {
 
 function toggleDetailedActivity(session, turnId) {
   if (session.detailedTurns.has(turnId)) {
-    session.detailedTurns.delete(turnId); session.expandedTurns.delete(turnId);
+    session.detailedTurns.delete(turnId);
+    session.expandedTurns.delete(turnId);
   } else {
-    session.expandedTurns.add(turnId); session.detailedTurns.add(turnId);
+    session.expandedTurns.add(turnId);
+    session.detailedTurns.add(turnId);
   }
 }
 
 function applyEvent(session, event) {
   if (event.type === 'accepted' && event.accepted && event.turn_id) {
     const beginsNewTurn = session.activeTurnId !== event.turn_id || !Number.isFinite(session.turnStartedAt);
-    session.state = 'preparing'; session.activeTurnId = event.turn_id;
+    session.state = 'preparing';
+    session.activeTurnId = event.turn_id;
     if (beginsNewTurn) session.turnStartedAt = Date.now();
   } else if (event.type === 'stream_delta') session.state = 'streaming';
   else if (event.type === 'review_status') {
     session.state = event.outcome === 'approve' ? 'preparing' : 'recovering';
   }
   else if (event.type === 'permission_prompt') {
-    session.state = 'awaiting_approval'; session.pendingPermission = event; session.permissionOffset = 0;
+    session.state = 'awaiting_approval';
+    session.pendingPermission = event;
+    session.permissionOffset = 0;
   } else if (event.type === 'question_prompt') {
     session.state = 'needs_input';
     const question = {

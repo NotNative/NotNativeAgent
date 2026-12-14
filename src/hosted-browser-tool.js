@@ -89,7 +89,11 @@ export function validateHostedBrowserArgs(args) {
 function readTargetParameters(action, args, result) {
   if (action === 'open') {
     let parsed;
-    try { parsed = new URL(text(args.url, 'url')); } catch { throw invalid('url must be an absolute http or https URL'); }
+    try {
+      parsed = new URL(text(args.url, 'url'));
+    } catch {
+      throw invalid('url must be an absolute http or https URL');
+    }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw invalid('url must be an absolute http or https URL');
     // Security: a page address never legitimately carries a user and password,
     // and sending them would put a credential in a request the page can read.

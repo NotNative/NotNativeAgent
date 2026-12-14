@@ -16,7 +16,8 @@ const MAX_PENDING_INTENTS = 1_024;
 
 export class TelegramNotificationQueue {
   constructor(root, sessionId, options = {}) {
-    this.root = root; this.sessionId = requireExternalId(sessionId, 'session_id');
+    this.root = root;
+    this.sessionId = requireExternalId(sessionId, 'session_id');
     this.pending = new Map();
     this.durable = options.durable !== false;
     this.recoveryAvailable = options.recoveryAvailable !== false;
@@ -107,15 +108,23 @@ export function telegramNotificationDefinition(control, activeTurnId) {
 
 export async function readTelegramOutbox(root, sessionsRoot, options = {}) {
   let names;
-  try { await assertNotificationDirectory(root); names = await readdir(root); }
-  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  try {
+    await assertNotificationDirectory(root);
+    names = await readdir(root);
+  }
+  catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
   const candidates = names.filter((item) => /^[a-f0-9-]+\.json$/iu.test(item)).sort();
   // Why: an undeliverable older file must not permanently hide later ready notifications.
   const start = candidates.length ? (options.offset ?? 0) % candidates.length : 0;
   const selected = [...candidates.slice(start), ...candidates.slice(0, start)].slice(0, MAX_OUTBOX_BATCH);
   const settled = [];
   for (const name of selected) {
-    try { settled.push(await readReadyNotification(root, name)); }
+    try {
+      settled.push(await readReadyNotification(root, name));
+    }
     catch (error) {
       if (!isolatableNotificationFailure(error, options.signal) || !options.onFileError) throw error;
       options.onFileError(name, error.code);
@@ -132,23 +141,42 @@ async function readReadyNotification(root, name) {
   const path = join(root, name);
   try {
     const metadata = await lstat(path);
-    if (!metadata.isFile() || metadata.size > MAX_OUTBOX_FILE_BYTES) { await unlink(path); return null; }
+    if (!metadata.isFile() || metadata.size > MAX_OUTBOX_FILE_BYTES) {
+      await unlink(path);
+      return null;
+    }
     const bytes = await readPinnedNotification(path, metadata);
     let value;
-    try { value = JSON.parse(bytes.toString('utf8')); }
-    catch { await unlink(path); return null; }
+    try {
+      value = JSON.parse(bytes.toString('utf8'));
+    }
+    catch {
+      await unlink(path);
+      return null;
+    }
     if (bytes.length <= MAX_OUTBOX_FILE_BYTES && validNotification(value, name)) {
       return { ...value, path };
     }
-    await unlink(path); return null;
-  } catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+    await unlink(path);
+    return null;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
 export async function reconcileTelegramNotifications(root, sessionsRoot, options = {}) {
   const directory = join(root, 'pending');
   let names;
-  try { await assertNotificationDirectory(root); await assertNotificationDirectory(directory); names = await readdir(directory); }
-  catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+  try {
+    await assertNotificationDirectory(root);
+    await assertNotificationDirectory(directory);
+    names = await readdir(directory);
+  }
+  catch (error) {
+    if (error.code === 'ENOENT') return 0;
+    throw error;
+  }
   const candidates = names.filter((name) => /^[a-f0-9]{64}\.json$/u.test(name));
   if (candidates.length > MAX_PENDING_INTENTS) {
     throw new ContractError('notification_backlog_full', 'Telegram notification backlog exceeds its supported bound');
@@ -186,8 +214,14 @@ export async function reconcileTelegramNotifications(root, sessionsRoot, options
   for (const item of valid) {
     if (!outcomes.get(item.session_id)?.get(item.turn_id)) continue;
     const { name, source } = item;
-    try { await rename(source, join(root, name)); await syncPromotion(root); promoted += 1; }
-    catch (error) { if (error?.code !== 'ENOENT') throw error; }
+    try {
+      await rename(source, join(root, name));
+      await syncPromotion(root);
+      promoted += 1;
+    }
+    catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
   }
   return promoted;
 }
@@ -195,7 +229,9 @@ export async function reconcileTelegramNotifications(root, sessionsRoot, options
 function notificationId(sessionId, turnId) {
   return createHash('sha256').update(`${sessionId}\0${turnId}`).digest('hex');
 }
-function pendingPath(root, id) { return join(root, 'pending', `${id}.json`); }
+function pendingPath(root, id) {
+  return join(root, 'pending', `${id}.json`);
+}
 async function assertNotificationDirectory(path) {
   const metadata = await lstat(path);
   if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
@@ -206,14 +242,28 @@ async function syncPromotion(root) {
   if (process.platform === 'win32') return;
   for (const directory of [join(root, 'pending'), root]) {
     const handle = await open(directory, 'r');
-    try { await handle.sync(); } finally { await handle.close(); }
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
   }
 }
-async function exists(path) { try { await stat(path); return true; } catch (error) { if (error?.code === 'ENOENT') return false; throw error; } }
+async function exists(path) {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+}
 async function readNotificationFile(path) {
   const metadata = await lstat(path);
   if (!metadata.isFile() || metadata.size > MAX_OUTBOX_FILE_BYTES) throw new ContractError('notification_intent_invalid', 'Telegram notification intent is not a bounded regular file');
-  try { return JSON.parse((await readPinnedNotification(path, metadata)).toString('utf8')); }
+  try {
+    return JSON.parse((await readPinnedNotification(path, metadata)).toString('utf8'));
+  }
   catch (error) {
     if (error instanceof SyntaxError) throw new ContractError('notification_intent_invalid', 'Telegram notification intent is malformed');
     throw error;
@@ -223,8 +273,13 @@ async function readPinnedNotification(path, expected) {
   const invalid = () => new ContractError('notification_intent_invalid', 'Telegram notification file changed or exceeded its byte limit');
   let handle;
   // Security: on POSIX, fail symlink swaps and avoid blocking if a regular file becomes a FIFO.
-  try { handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); }
-  catch (error) { if (error?.code === 'ELOOP') throw invalid(); throw error; }
+  try {
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  }
+  catch (error) {
+    if (error?.code === 'ELOOP') throw invalid();
+    throw error;
+  }
   try {
     const actual = await handle.stat();
     if (!actual.isFile() || actual.dev !== expected.dev || actual.ino !== expected.ino
@@ -239,7 +294,9 @@ async function readPinnedNotification(path, expected) {
     }
     if (length > MAX_OUTBOX_FILE_BYTES) throw invalid();
     return bytes.subarray(0, length);
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 function validNotification(value, name) {
   if (typeof value?.message !== 'string' || !value.message.trim() || value.message.length > MAX_NOTIFICATION_LENGTH
@@ -251,8 +308,14 @@ function validNotification(value, name) {
     && notificationId(value.session_id, value.turn_id) === value.id;
 }
 function validNotificationId(value) {
-  try { requireExternalId(value); return true; }
-  catch (error) { if (error?.code === 'invalid_id') return false; throw error; }
+  try {
+    requireExternalId(value);
+    return true;
+  }
+  catch (error) {
+    if (error?.code === 'invalid_id') return false;
+    throw error;
+  }
 }
 async function notificationOutcomesFor(sessionsRoot, notifications, options) {
   const grouped = new Map();
@@ -265,17 +328,27 @@ async function notificationOutcomesFor(sessionsRoot, notifications, options) {
   }
   const result = new Map();
   if (grouped.size === 0) return result;
-  try { await assertNotificationDirectory(sessionsRoot); }
-  catch (error) { if (error?.code === 'ENOENT') return result; throw error; }
+  try {
+    await assertNotificationDirectory(sessionsRoot);
+  }
+  catch (error) {
+    if (error?.code === 'ENOENT') return result;
+    throw error;
+  }
   for (const [sessionId, ids] of grouped) {
     const path = join(sessionsRoot, `${sessionId}.journal.ndjson`);
     const prior = options.journalCache?.get(path);
-    if (prior?.failed) { result.set(sessionId, new Map()); continue; }
+    if (prior?.failed) {
+      result.set(sessionId, new Map());
+      continue;
+    }
     const turnIds = new Set([...(prior?.turnIds ?? []), ...ids]);
     const promise = prior && turnIds.size === prior.turnIds.size ? prior.promise
       : readVerifiedTurnOutcomes(path, { turnIds, signal: options.signal });
     options.journalCache?.set(path, { turnIds, promise });
-    try { result.set(sessionId, await promise); }
+    try {
+      result.set(sessionId, await promise);
+    }
     catch (error) {
       if (!isolatableNotificationFailure(error, options.signal) || !options.onSourceError) throw error;
       options.onSourceError(sessionId, error.code);
@@ -297,5 +370,9 @@ function isolatableNotificationFailure(error, signal) {
 }
 
 export async function acknowledgeTelegramNotification(item) {
-  try { await unlink(item.path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  try {
+    await unlink(item.path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 }

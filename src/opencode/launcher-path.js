@@ -48,5 +48,10 @@ export function requireInstalledLauncherPath(scope = {}) {
 }
 
 function existsExecutable(path) {
-  try { accessSync(path, constants.F_OK); return true; } catch { return false; }
+  try {
+    accessSync(path, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }

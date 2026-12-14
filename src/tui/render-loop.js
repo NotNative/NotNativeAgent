@@ -10,7 +10,10 @@ export function createRenderLoop(output, capabilities, screen, renderer, project
   let lastRenderMs;
   const now = () => {
     if (closed) return;
-    if (timer) { clearTimeout(timer); timer = null; }
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
     try {
       const started = performance.now();
       screen.paint(renderer.frame(projection, {
@@ -22,12 +25,18 @@ export function createRenderLoop(output, capabilities, screen, renderer, project
       lastRenderMs = Math.max(0, performance.now() - started);
       syncAnimation();
     } catch (error) {
-      try { onError?.(error); } catch { /* Error reporting must not recursively crash rendering. */ }
+      try {
+        onError?.(error);
+      } catch { /* Error reporting must not recursively crash rendering. */ }
     }
   };
   const syncAnimation = () => {
     const activeTurn = projection?.active?.()?.activeTurnId;
-    if (!activeTurn) { clearTimeout(animationTimer); animationTimer = null; return; }
+    if (!activeTurn) {
+      clearTimeout(animationTimer);
+      animationTimer = null;
+      return;
+    }
     if (animationTimer) return; // Coalesce invalidations into the already scheduled animation frame.
     animationTimer = setTimeout(() => {
       animationTimer = null;
@@ -41,11 +50,15 @@ export function createRenderLoop(output, capabilities, screen, renderer, project
       if (closed || timer) return;
       timer = setTimeout(now, adaptiveRenderDelay(lastRenderMs, renderingCapabilities.reducedMotion));
     },
-    invalidate() { if (!closed) screen.invalidate(); },
+    invalidate() {
+      if (!closed) screen.invalidate();
+    },
     cancel() {
       closed = true;
-      clearTimeout(timer); clearTimeout(animationTimer);
-      timer = null; animationTimer = null;
+      clearTimeout(timer);
+      clearTimeout(animationTimer);
+      timer = null;
+      animationTimer = null;
     },
   };
 }

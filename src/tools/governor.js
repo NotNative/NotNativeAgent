@@ -65,7 +65,9 @@ export class ToolGovernor {
     this.#pending.set(request.id, { request, context });
     try {
       let dispatch;
-      try { dispatch = await this.events.dispatch(event, context.signal); }
+      try {
+        dispatch = await this.events.dispatch(event, context.signal);
+      }
       catch (error) {
         if (context.signal?.aborted) {
           await this.#failedReview(request, 'Review cancelled.', 'turn_cancelled');
@@ -268,10 +270,16 @@ async function executeBounded(definition, request, parentSignal, executionContex
   // operation phase and a user-cancellable native acquisition phase.
   const nativeWait = request.toolName === 'shell_run' && request.args.privilege === 'administrator';
   const timeout = definition.timeoutMs === null || nativeWait ? null : new Promise((resolve) => {
-    timeoutId = setTimeout(() => { controller.abort(); resolve({ boundary: 'timeout' }); }, definition.timeoutMs);
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      resolve({ boundary: 'timeout' });
+    }, definition.timeoutMs);
   });
   const cancelled = new Promise((resolve) => {
-    parentAbort = () => { controller.abort(); resolve({ boundary: 'cancelled' }); };
+    parentAbort = () => {
+      controller.abort();
+      resolve({ boundary: 'cancelled' });
+    };
     parentSignal.addEventListener('abort', parentAbort, { once: true });
   });
   const operation = Promise.resolve()

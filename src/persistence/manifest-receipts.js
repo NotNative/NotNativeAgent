@@ -13,7 +13,10 @@ export async function openManifestReceipts(lease) {
       state TEXT NOT NULL CHECK(state IN ('prepared','saved','unpublished')), backup TEXT, staged TEXT, created_at INTEGER NOT NULL
     ) STRICT;`);
     return database;
-  } catch { database.close(); throw manifestFailure('manifest_receipt_invalid'); }
+  } catch {
+    database.close();
+    throw manifestFailure('manifest_receipt_invalid');
+  }
 }
 export async function reconcileManifestReceipts(lease, database) {
   const target = assertManifestLease(lease);
@@ -50,7 +53,9 @@ export async function reserveManifestReceipt(lease, database) {
   if (!oldest) throw manifestFailure('manifest_receipt_capacity');
   if (oldest.backup !== null) {
     if (!/^backup-[a-f0-9-]{36}\.bin$/u.test(oldest.backup)) throw manifestFailure('manifest_receipt_invalid');
-    await unlink(join(target.storage, oldest.backup)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await unlink(join(target.storage, oldest.backup)).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
   }
   database.prepare('DELETE FROM operations WHERE id=?').run(oldest.id);
 }
@@ -64,7 +69,10 @@ export function receiptOutcome(row, replayed = false) {
 }
 
 async function recoverPreparedLink(target, row) {
-  const current = await lstat(target.path).catch(error => { if(error.code==='ENOENT') return null; throw error; });
+  const current = await lstat(target.path).catch(error => {
+    if(error.code==='ENOENT') return null;
+    throw error;
+  });
   if (!current || current.nlink === 1) return;
   if (row.before_hash !== 'absent' || current.nlink !== 2 || typeof row.staged !== 'string'
     || !/^stage-[a-f0-9-]{36}\.json$/u.test(row.staged)) throw manifestFailure('manifest_receipt_ambiguous','unknown');

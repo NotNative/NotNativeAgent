@@ -79,7 +79,9 @@ function timeProjection(value) {
 }
 
 function shiftedLocalDate(value, days) {
-  const shifted = new Date(value.getTime()); shifted.setDate(shifted.getDate() + days); return localDate(shifted);
+  const shifted = new Date(value.getTime());
+  shifted.setDate(shifted.getDate() + days);
+  return localDate(shifted);
 }
 
 function localDate(value) {
@@ -92,7 +94,9 @@ function localIso(value) {
 }
 
 function utcOffset(value) {
-  const minutes = -value.getTimezoneOffset(); const sign = minutes >= 0 ? '+' : '-'; const absolute = Math.abs(minutes);
+  const minutes = -value.getTimezoneOffset();
+  const sign = minutes >= 0 ? '+' : '-';
+  const absolute = Math.abs(minutes);
   return `${sign}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}`;
 }
 
@@ -101,4 +105,6 @@ function validDate(value) {
   return value;
 }
 
-function invalid(message) { return new ContractError('tool_schema_invalid', message); }
+function invalid(message) {
+  return new ContractError('tool_schema_invalid', message);
+}

@@ -59,12 +59,14 @@ export async function maybeAutoNameConversation(workspace, session) {
   const name = deriveConversationTitle(session.engine?.transcript);
   if (!name) return false;
   const priorName = session.name;
-  session.name = name; session.autoNamed = true;
+  session.name = name;
+  session.autoNamed = true;
   const projected = workspace.projection.sessions.get(session.id);
   if (projected) projected.name = name;
   const saved = await workspace._savePoolRecoverable();
   if (saved === false && session.name === name && !session.nameLocked) {
-    session.name = priorName; session.autoNamed = false;
+    session.name = priorName;
+    session.autoNamed = false;
     if (projected?.name === name) projected.name = priorName;
   }
   workspace.onChange();
@@ -83,7 +85,9 @@ export function renameWorkspaceConversation(workspace, name) {
   if ([...workspace.sessions.values()].some((item) => item !== session && item.name === name)) {
     throw new ContractError('session_name_invalid', 'another conversation already has that name');
   }
-  session.name = name; session.nameLocked = true; session.autoNamed = false;
+  session.name = name;
+  session.nameLocked = true;
+  session.autoNamed = false;
   workspace.projection.active().name = name;
   workspace.tabPersistence.observe(workspace._savePoolForBroker(), workspace._tasksForBroker());
   workspace.onChange();

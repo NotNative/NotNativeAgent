@@ -133,6 +133,10 @@ function governanceHealth(details) {
 }
 
 async function safeInspection(operation, code) {
-  try { return await operation(); }
-  catch (error) { return status(HEALTH.DEGRADED, { code: error?.code ?? code }); }
+  try {
+    return await operation();
+  }
+  catch (error) {
+    return status(HEALTH.DEGRADED, { code: error?.code ?? code });
+  }
 }

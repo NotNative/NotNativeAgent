@@ -16,7 +16,11 @@ export async function createTuiWorkspace(options, output, onChange) {
   await Promise.resolve(systemClipboard.initialize?.()).catch((error) => recordOptionalFailure(logger, 'clipboard_initialize_failed', error));
   const osc52 = osc52Clipboard(output);
   const clipboard = options.clipboard ?? (async (value) => {
-    try { return await systemClipboard.write(value); } catch { return await osc52(value); }
+    try {
+      return await systemClipboard.write(value);
+    } catch {
+      return await osc52(value);
+    }
   });
   const workspace = new ExperienceEngine({
     ...options, logger, onChange, clipboard,

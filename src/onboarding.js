@@ -50,7 +50,9 @@ export async function loadStartupManifestSnapshot(options) {
 export async function discoverLocalProvider(options = {}) {
   const probe = options.probe ?? probeEndpoint;
   const results = await Promise.all(LOCAL_ENDPOINTS.map((endpoint) => probe(endpoint).catch((error) => {
-    try { options.diagnostics?.write(`nna: local provider probe failed for ${endpoint} (${error?.code ?? 'probe_failed'})\n`); }
+    try {
+      options.diagnostics?.write(`nna: local provider probe failed for ${endpoint} (${error?.code ?? 'probe_failed'})\n`);
+    }
     catch { /* Discovery diagnostics are observational. */ }
     return null;
   })));
@@ -121,7 +123,9 @@ async function interactiveManifest(input, output) {
       return deferredSetupManifest();
     }
   } finally {
-    try { prompts.close(); } catch { /* Preserve the setup result or its primary failure. */ }
+    try {
+      prompts.close();
+    } catch { /* Preserve the setup result or its primary failure. */ }
   }
 }
 
@@ -131,7 +135,11 @@ function deferredSetupManifest() {
 
 function providerManifest(endpoint, model, id) {
   let url;
-  try { url = new URL(endpoint); } catch { throw new ContractError('invalid_endpoint', 'provider endpoint must be a URL'); }
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new ContractError('invalid_endpoint', 'provider endpoint must be a URL');
+  }
   const host = url.hostname.toLowerCase();
   const trustZone = ['localhost', '127.0.0.1', '::1'].includes(host) ? 'loopback'
     : privateIpv4(host) ? 'private_network' : 'public_network';
@@ -166,11 +174,17 @@ async function boundedText(response, maximum) {
     const { done, value } = await reader.read();
     if (done) break;
     length += value.length;
-    if (length > maximum) { await reader.cancel(); throw new ContractError('discovery_response_too_large', 'model discovery response exceeds bound'); }
+    if (length > maximum) {
+      await reader.cancel();
+      throw new ContractError('discovery_response_too_large', 'model discovery response exceeds bound');
+    }
     chunks.push(value);
   }
   const bytes = new Uint8Array(length);
   let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }

@@ -46,10 +46,15 @@ export class OpenCodeCompatServer {
   }
 
   async start() {
-    this.#server = createServer((req, res) => { void this.#handle(req, res); });
+    this.#server = createServer((req, res) => {
+      void this.#handle(req, res);
+    });
     await new Promise((resolve, reject) => {
       this.#server.once('error', reject);
-      this.#server.listen(this.#options.port, this.#options.hostname, () => { this.#server.off('error', reject); resolve(); });
+      this.#server.listen(this.#options.port, this.#options.hostname, () => {
+        this.#server.off('error', reject);
+        resolve();
+      });
     });
     return { port: this.#server.address().port, url: `http://${this.#options.hostname}:${this.#server.address().port}` };
   }
@@ -82,9 +87,13 @@ export class OpenCodeCompatServer {
     // outcome, so the ring never counts the same response twice or reports a
     // 500 where a 200 was delivered.
     res.on('finish', () => this.#record(res.statusCode, req.method, requestUrl, res.opencodeErrorCode ?? null));
-    res.on('close', () => { if (!res.writableEnded) this.#record(res.statusCode, req.method, requestUrl, res.opencodeErrorCode ?? 'client_aborted'); });
+    res.on('close', () => {
+      if (!res.writableEnded) this.#record(res.statusCode, req.method, requestUrl, res.opencodeErrorCode ?? 'client_aborted');
+    });
     let target;
-    try { target = parseTarget(requestUrl); }
+    try {
+      target = parseTarget(requestUrl);
+    }
     catch {
       if (!this.#authorized(req)) {
         if (requestUrl.startsWith('/api/')) return sendJson(res, 401, { _tag: 'UnauthorizedError', message: 'Authentication required' });
@@ -98,7 +107,9 @@ export class OpenCodeCompatServer {
     }
     if (target.pathname.startsWith('/api/')) return void handleV2Request({ req, res, target, options: this.#options });
     let route;
-    try { route = matchRoute(req.method, target.pathname); }
+    try {
+      route = matchRoute(req.method, target.pathname);
+    }
     catch (error) {
       if (error instanceof URIError) return this.#rejectInvalidTarget(req, res);
       return this.#reject(res, 500, req, target, error);
@@ -146,7 +157,9 @@ export class OpenCodeCompatServer {
     if (this.#ring.length > RING_LIMIT) this.#ring.splice(0, this.#ring.length - RING_LIMIT);
   }
 
-  touchRing(status, method, url, code) { this.#record(status, method, url, code); }
+  touchRing(status, method, url, code) {
+    this.#record(status, method, url, code);
+  }
 }
 
 export { basicAuthorization };
@@ -176,7 +189,9 @@ const ROUTES = [
   { method: 'POST', match: prefix('/question/', '/reject'), handler: questionReject },
 ];
 
-function exact(path) { return (pathname) => (pathname === path ? {} : null); }
+function exact(path) {
+  return (pathname) => (pathname === path ? {} : null);
+}
 
 function prefix(base, suffix = '') {
   return (pathname) => {

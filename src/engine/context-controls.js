@@ -11,11 +11,17 @@ const CONTROL_INFLIGHT = new WeakMap();
 async function serializeContextControl(engine, operation) {
   const prior = CONTROL_INFLIGHT.get(engine) ?? Promise.resolve();
   let release;
-  const gate = new Promise((yes) => { release = yes; });
+  const gate = new Promise((yes) => {
+    release = yes;
+  });
   CONTROL_INFLIGHT.set(engine, prior.then(() => gate));
   await prior.catch(() => undefined);
-  try { return await operation(); }
-  finally { release(); }
+  try {
+    return await operation();
+  }
+  finally {
+    release();
+  }
 }
 
 function assertIdle(engine, code, message) {
@@ -31,7 +37,9 @@ function stringReason(error, fallback) {
 
 function recordContextTelemetry(engine, stream, status, detail, correlation) {
   // Invariant: observability cannot change a context-control outcome.
-  try { engine.telemetry?.record(stream, status, detail, correlation); }
+  try {
+    engine.telemetry?.record(stream, status, detail, correlation);
+  }
   catch { /* The durable journal and in-memory transcript remain authoritative. */ }
 }
 
@@ -167,6 +175,8 @@ export async function clearEngineConversation(engine) {
 
 function recordClearTelemetry(engine, status, detail, correlation) {
   // Invariant: telemetry cannot change the clear outcome, especially after its journal marker commits.
-  try { engine.telemetry?.record('context.clear', status, detail, correlation); }
+  try {
+    engine.telemetry?.record('context.clear', status, detail, correlation);
+  }
   catch { /* The durable journal and in-memory reset remain authoritative. */ }
 }

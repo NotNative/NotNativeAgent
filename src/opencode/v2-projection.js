@@ -18,7 +18,10 @@ export function observeV1Event(state, event, events) {
   // It is the only vocabulary in which the OpenChamber client renders a live
   // tool row — it declares `message.part.updated` and dispatches no case for it,
   // so without this forwarding a tool-using turn shows no tool until a reload.
-  if (type.startsWith('session.tool.')) { events.emit(state, type, { ...value }, true, TOOL_EVENT_VERSION[type] ?? 1); return; }
+  if (type.startsWith('session.tool.')) {
+    events.emit(state, type, { ...value }, true, TOOL_EVENT_VERSION[type] ?? 1);
+    return;
+  }
   // Compatibility: a synthetic row is the one message the client builds from the
   // event itself — its reducer inserts a row whose id is derived from the v2
   // event id, so the same id must answer a later message read or a reload shows
@@ -95,7 +98,8 @@ function finishMessage(state, info, events) {
   if (message.time.completed) return;
   message.time.completed = info.time.completed;
   message.finish = info.finish === 'abort' ? 'stop' : info.finish;
-  message.tokens = tokenUsage(info.tokens); message.cost = info.cost ?? 0;
+  message.tokens = tokenUsage(info.tokens);
+  message.cost = info.cost ?? 0;
   state.lastOutcome = info.finish === 'abort' ? 'interrupted' : info.finish === 'error' ? 'failed' : 'succeeded';
   const data = { sessionID: state.info.id, assistantMessageID: info.id, cost: message.cost, tokens: message.tokens };
   if (info.finish === 'error') {
@@ -111,7 +115,10 @@ function observePart(state, part, events) {
   // Compatibility: a tool call is a part of the assistant message. It carries the
   // tool's name and lifecycle state only — never its arguments or raw result,
   // which can hold a secret or retrieved content.
-  if (part.type === 'tool') { observeToolPart(state, part); return; }
+  if (part.type === 'tool') {
+    observeToolPart(state, part);
+    return;
+  }
   if (part.type !== 'text') return;
   const message = state.messages.get(part.messageID);
   if (!message) return;
@@ -207,12 +214,14 @@ function observeToolPart(state, part) {
   if (!message || message.type !== 'assistant') return;
   const stored = { type: 'tool', id: part.id, name: part.name, state: part.state, time: part.time };
   const index = message.content.findIndex((item) => item.type === 'tool' && item.id === part.id);
-  if (index >= 0) message.content[index] = stored; else message.content.push(stored);
+  if (index >= 0) message.content[index] = stored;
+  else message.content.push(stored);
 }
 
 function finishExecution(state, events) {  state.running = false;
   state.info.outcome = state.lastOutcome ?? 'succeeded';
-  state.info.time.idle = Date.now(); state.info.time.updated = state.info.time.idle;
+  state.info.time.idle = Date.now();
+  state.info.time.updated = state.info.time.idle;
   // Compatibility: OpenCode 2 writes an `idle` record into the session's message
   // list when a turn ends, and a client walks that list newest-first to find
   // where the running turn began. The v1 ledger carries its own marker; this is

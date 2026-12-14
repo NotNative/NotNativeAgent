@@ -79,10 +79,16 @@ function inspectMission(value, warnings) {
 
 function inspectArray(value, path, allowed, warnings, children) {
   if (value === undefined) return;
-  if (!Array.isArray(value)) { warnings.push(`unknown manifest shape ignored: ${path}`); return; }
+  if (!Array.isArray(value)) {
+    warnings.push(`unknown manifest shape ignored: ${path}`);
+    return;
+  }
   value.forEach((item, index) => {
     const itemPath = `${path}[${index}]`;
-    if (!record(item)) { warnings.push(`unknown manifest shape ignored: ${itemPath}`); return; }
+    if (!record(item)) {
+      warnings.push(`unknown manifest shape ignored: ${itemPath}`);
+      return;
+    }
     inspectObject(item, itemPath, allowed, warnings);
     children?.(item, itemPath, warnings);
   });
@@ -93,7 +99,10 @@ function inspectObject(value, path, allowed, warnings) {
   // Why: an allow-list that is not a list degrades to "every key unknown", which reads
   // as user configuration errors; mis-wiring must fail here instead.
   if (!Array.isArray(allowed)) throw new ContractError('manifest_shape_invalid', `shape key family for ${path} is not a key list`);
-  if (!record(value)) { warnings.push(`unknown manifest shape ignored: ${path}`); return; }
+  if (!record(value)) {
+    warnings.push(`unknown manifest shape ignored: ${path}`);
+    return;
+  }
   const known = new Set(allowed);
   for (const key of Object.keys(value)) {
     if (!known.has(key)) unknown(`${path}.${key}`, key, warnings);
@@ -114,4 +123,6 @@ function unknown(path, key, warnings) {
   warnings.push(`unknown manifest key ignored: ${path}`);
 }
 
-function record(value) { return value && typeof value === 'object' && !Array.isArray(value); }
+function record(value) {
+  return value && typeof value === 'object' && !Array.isArray(value);
+}

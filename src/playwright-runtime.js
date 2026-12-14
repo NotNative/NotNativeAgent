@@ -57,7 +57,9 @@ async function launchProbe(runtime) {
     primaryFailure = error;
     throw error;
   } finally {
-    try { await browser.close(); }
+    try {
+      await browser.close();
+    }
     catch (error) {
       if (!primaryFailure) throw error;
       primaryFailure.cleanupFailureCode = error?.code ?? 'browser_close_failed';

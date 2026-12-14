@@ -62,7 +62,9 @@ function testDefinition(control) {
     executor: async (request, signal) => {
       if (signal.aborted) throw new ContractError('tool_cancelled', 'tool was cancelled');
       let result;
-      try { result = await control.test(request.args.id, signal); }
+      try {
+        result = await control.test(request.args.id, signal);
+      }
       catch (error) {
         if (signal.aborted || ['tool_cancelled', 'mcp_cancelled'].includes(error?.code)) throw error;
         if (!(error instanceof ContractError)

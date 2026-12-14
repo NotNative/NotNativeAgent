@@ -30,7 +30,9 @@ export async function settleEngineStep(engine, active, outcome, publish) {
   const stepId = await settleChild(engine, active, 'stepId', outcome, publish, 'model_step.terminal', 'model_step');
   // Why: context usage is observability — its failure must not fail the settlement
   // that already committed, nor surface as a lifecycle fault.
-  try { await emitCurrentContextUsage(engine, active, stepId); }
+  try {
+    await emitCurrentContextUsage(engine, active, stepId);
+  }
   catch { /* observability cannot replace a settled step */ }
 }
 

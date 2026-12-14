@@ -51,10 +51,13 @@ export function beginProviderManagementSelection(selected, workspace, overlay) {
   return true;
 }
 
-export function handleProviderRoleNavigation() { return false; }
+export function handleProviderRoleNavigation() {
+  return false;
+}
 
 export async function handleProviderSetupAction(action, workspace) {
-  const overlay = workspace.projection.overlay; if (!isProviderSetupOverlay(overlay)) return false;
+  const overlay = workspace.projection.overlay;
+  if (!isProviderSetupOverlay(overlay)) return false;
   if (overlay.kind === 'provider-form') return handleFormAction(action, workspace, overlay);
   if (['history_up', 'history_down'].includes(action.action)) {
     workspace.projection.moveOverlaySelection(action.action === 'history_up' ? -1 : 1);
@@ -239,7 +242,11 @@ function validateField(key, value) {
   }
   if (key === 'endpoint') {
     let endpoint;
-    try { endpoint = new URL(value); } catch { throw new ContractError('provider_endpoint_invalid', 'Enter a complete HTTP or HTTPS provider endpoint.'); }
+    try {
+      endpoint = new URL(value);
+    } catch {
+      throw new ContractError('provider_endpoint_invalid', 'Enter a complete HTTP or HTTPS provider endpoint.');
+    }
     if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) {
       throw new ContractError('provider_endpoint_invalid', 'Provider endpoint must use HTTP(S) and cannot embed credentials.');
     }
@@ -447,7 +454,9 @@ function openProviderManager(workspace, returnParent, selectedId) {
   workspace.projection.openOverlay(returnParent ? { ...view, ...returnParent } : view);
 }
 
-function field(key, label, description) { return formField(key, label, description); }
+function field(key, label, description) {
+  return formField(key, label, description);
+}
 function menu(kind, title, lines, items, extra = {}) {
   return createMenuOverlay(kind, title, lines, items, extra);
 }

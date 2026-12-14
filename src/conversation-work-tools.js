@@ -161,7 +161,9 @@ function validateProperty(tool, key, value, schema, pattern) {
     }
   }
 }
-function invalid(tool, key) { throw new ContractError('tool_schema_invalid', `${tool} received an invalid ${key}`); }
+function invalid(tool, key) {
+  throw new ContractError('tool_schema_invalid', `${tool} received an invalid ${key}`);
+}
 function required(value, name) {
   if (typeof value !== 'string' || !value.trim()) throw new ContractError('tool_schema_invalid', `${name} is required for this action`);
   return value;

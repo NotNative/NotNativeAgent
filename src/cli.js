@@ -29,7 +29,13 @@ import { installProcessFatalBoundary } from './process-fatal-boundary.js';
 import { cliErrorCode } from './cli-error-code.js';
 
 const fatalBoundary = installProcessFatalBoundary({
-  logPath: (() => { try { return join(userDataPaths().logs, 'fatal.ndjson'); } catch { return null; } })(), version: VERSION,
+  logPath: (() => {
+    try {
+      return join(userDataPaths().logs, 'fatal.ndjson');
+    } catch {
+      return null;
+    }
+  })(), version: VERSION,
 });
 const RUNTIME_LOG_FILE = 'runtime.ndjson';
 const MANIFEST_FILE = 'manifest.json';
@@ -148,7 +154,8 @@ try {
     // and every one is handled above; the guard exists so a future mode added to
     // cli-options.js cannot silently fall into prompt words, and this stays the one
     // place that names the fallback.
-    process.stderr.write('nna: invalid_invocation\n'); process.exitCode = 2;
+    process.stderr.write('nna: invalid_invocation\n');
+    process.exitCode = 2;
   }
 } catch (error) {
   process.stderr.write(`nna: ${cliErrorCode(error)}\n`);
@@ -156,7 +163,9 @@ try {
 } finally {
   // Why: cleanup is guarded so a dispose failure can neither replace the primary
   // failure's code and exit status, nor turn a successful run into a crash.
-  try { fatalBoundary.dispose(); }
+  try {
+    fatalBoundary.dispose();
+  }
   catch (cleanup) {
     if (!process.exitCode) {
       process.stderr.write(`nna: ${cliErrorCode(cleanup)}\n`);

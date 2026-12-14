@@ -88,7 +88,9 @@ function resultFingerprint(result) {
     reason: result.reasonCode ?? result.reason_code,
   };
   let serialized;
-  try { serialized = JSON.stringify(fields); }
+  try {
+    serialized = JSON.stringify(fields);
+  }
   catch {
     serialized = JSON.stringify({
       tool: typeof fields.tool === 'string' ? fields.tool : '[unknown]',
@@ -125,10 +127,14 @@ function parseReceipt(value) {
     // Why: old durable receipts remain evidence, but new provider output never calls an excerpt a summary.
     if (parsed.schema === 'nna.tool-receipt.v1' && typeof parsed.summary === 'string') return { ...parsed, excerpt: parsed.summary };
     return null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
-function ledgerReference(item) { return item.requestId ?? item.providerCallId ?? item.turnId ?? item.turn_id ?? null; }
+function ledgerReference(item) {
+  return item.requestId ?? item.providerCallId ?? item.turnId ?? item.turn_id ?? null;
+}
 
 function boundedMetadata(value) {
   if (value === null || value === undefined) return value ?? null;
@@ -138,10 +144,14 @@ function boundedMetadata(value) {
       .map((key) => [key, value[key]]));
     return { ...retained, compacted: true, omittedMetadata: true };
   }
-  catch { return { compacted: true }; }
+  catch {
+    return { compacted: true };
+  }
 }
 
-function bounded(value, maxBytes) { return boundedHeadTail(safeRedact(value), maxBytes); }
+function bounded(value, maxBytes) {
+  return boundedHeadTail(safeRedact(value), maxBytes);
+}
 
 function boundedHeadTail(value, maxBytes) {
   return headTailProjection(value, maxBytes).excerpt;
@@ -193,8 +203,12 @@ function takeSuffixBytes(value, maximum) {
 }
 
 function safeRedact(value) {
-  try { return redactText(String(value ?? '')); }
-  catch { return '[redaction failed]'; }
+  try {
+    return redactText(String(value ?? ''));
+  }
+  catch {
+    return '[redaction failed]';
+  }
 }
 
 function objectOrEmpty(value) {

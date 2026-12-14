@@ -7,7 +7,9 @@ export function recordTuiClick(workspace, action) {
       type: action.wheel ? 'wheel' : 'click', button: mouseButton(action),
       row: action.row, column: action.column, target: workspace.projection.overlay?.kind ?? 'conversation',
     }, correlation(workspace)) ?? false;
-  } catch (error) { return recordTelemetryFailure(workspace, 'mouse', error); }
+  } catch (error) {
+    return recordTelemetryFailure(workspace, 'mouse', error);
+  }
 }
 
 export function recordClipboard(workspace, status, payload = {}, durationMs = undefined) {
@@ -16,11 +18,17 @@ export function recordClipboard(workspace, status, payload = {}, durationMs = un
     return telemetry(workspace)?.record('tui.clipboard', status, payload, {
       ...correlation(workspace), durationMs, reasonCode: payload.code,
     }) ?? false;
-  } catch (error) { return recordTelemetryFailure(workspace, 'clipboard', error); }
+  } catch (error) {
+    return recordTelemetryFailure(workspace, 'clipboard', error);
+  }
 }
 
 function telemetry(workspace) {
-  try { return workspace.activeEngine?.().telemetry; } catch { return null; }
+  try {
+    return workspace.activeEngine?.().telemetry;
+  } catch {
+    return null;
+  }
 }
 
 function correlation(workspace) {

@@ -54,7 +54,8 @@ export class HookRuntime {
           statuses.push(Object.freeze({ bundle: bundle.name, scope: source.scope, status: 'skipped', code: 'hook_identity_conflict' }));
           continue;
         }
-        identities.add(bundle.name); loaded += 1;
+        identities.add(bundle.name);
+        loaded += 1;
         statuses.push(this.#registerBundle(bundle, source.scope));
       }
     }
@@ -84,7 +85,10 @@ export class HookRuntime {
     let skipped = 0;
     bundle.subscriptions.forEach((subscription, index) => {
       const mapped = EVENT_MAP[`${subscription.event}:${subscription.phase}`];
-      if (!mapped) { skipped += 1; return; }
+      if (!mapped) {
+        skipped += 1;
+        return;
+      }
       const [category, phase, eventName] = mapped;
       const timeoutMs = Number.isInteger(subscription.timeoutMs) ? subscription.timeoutMs : DEFAULT_HOOK_TIMEOUT_MS;
       const maxConcurrent = Number.isInteger(subscription.maxConcurrent) ? subscription.maxConcurrent : DEFAULT_HOOK_CONCURRENCY;
@@ -99,7 +103,8 @@ export class HookRuntime {
           maxOutputBytes: MAX_HOOK_OUTPUT_BYTES, maxConcurrent,
         }),
       }, (event, signal) => this.#invoke(bundle, subscription, eventName, event, signal, scope));
-      this.#unregister.push(unregister); registered += 1;
+      this.#unregister.push(unregister);
+      registered += 1;
     });
     return Object.freeze({ bundle: bundle.name, version: bundle.version, scope, status: 'loaded', registered, skipped });
   }
@@ -120,7 +125,9 @@ export class HookRuntime {
   }
 }
 
-function runtimeKey(scope, name) { return `${scope}:${name}`; }
+function runtimeKey(scope, name) {
+  return `${scope}:${name}`;
+}
 
 function runtimeState() {
   return { invocations: 0, failures: 0, denials: 0, last_code: null, last_event: null };

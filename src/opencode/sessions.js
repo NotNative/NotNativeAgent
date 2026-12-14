@@ -51,7 +51,10 @@ export function createOpenCodeSessionWorkspace(options = {}) {
   const v2 = createV2Workspace(operations, { ...options, registry });
   workspace.v2 = v2;
   const publishSession = bus.publishSession;
-  bus.publishSession = (event) => { v2.observe(event); return publishSession(event); };
+  bus.publishSession = (event) => {
+    v2.observe(event);
+    return publishSession(event);
+  };
   return { workspace, registry, bus, operations, v2, scheduler: workspace.scheduler, conversations: workspace.conversations, core: workspace };
 }
 
@@ -95,8 +98,12 @@ function defineWorkspaceOperations(workspace, options) {
     /** Surface-stop close: shuts the engine down and releases its lock without
      *  deleting anything. See `session-lifecycle.js` for why this is distinct
      *  from `remove`. */
-    async close(ocId) { return closeSession(workspace, ocId); },
-    async remove(ocId) { return removeSession(workspace, options, ocId); },
+    async close(ocId) {
+      return closeSession(workspace, ocId);
+    },
+    async remove(ocId) {
+      return removeSession(workspace, options, ocId);
+    },
     /** Re-open a durable journal under its recorded wire identity; boot-time
      *  restore is the only caller. See `session-lifecycle.js`. */
     async restore(input = {}) {
@@ -130,7 +137,9 @@ function engineOptions({ options, workspace, sessionId, ocId, sessionDirectory, 
       // event pump silently, no deltas, no tool rows, empty history, and it
       // read as a downstream defect twice in one session. The projection must
       // never take the engine's record lane down with it.
-      try { observe(record); }
+      try {
+        observe(record);
+      }
       catch (error) {
         options.logger?.record({ type: 'opencode_wire_projection_failed',
           sessionId, recordType: record?.type ?? null, code: error?.code ?? 'internal_failure' });
@@ -446,14 +455,24 @@ function turnOperations(workspace, options) {
     admit(ocId, parts, input) {
       return requireSession(workspace, ocId).wireSession.admit(parts, input);
     },
-    queueCommand(ocId, name) { requireSession(workspace, ocId).engine.skills.queueUser(name); },
-    unqueueCommand(ocId, name) { requireSession(workspace, ocId).engine.skills.unqueueUser(name); },
+    queueCommand(ocId, name) {
+      requireSession(workspace, ocId).engine.skills.queueUser(name);
+    },
+    unqueueCommand(ocId, name) {
+      requireSession(workspace, ocId).engine.skills.unqueueUser(name);
+    },
     // Both translate the client's message id to the engine's request id; see
     // stageWireRevert and forkWireSession for why the join exists.
-    revert(ocId, body) { return stageWireRevert(requireSession(workspace, ocId), body); },
-    async fork(ocId, body) { return forkWireSession(workspace, options, requireSession(workspace, ocId), body); },
+    revert(ocId, body) {
+      return stageWireRevert(requireSession(workspace, ocId), body);
+    },
+    async fork(ocId, body) {
+      return forkWireSession(workspace, options, requireSession(workspace, ocId), body);
+    },
     // Announces the lifecycle the client renders a compaction from; see compactWireSession.
-    compact(ocId, body) { return compactWireSession(requireSession(workspace, ocId), body); },
+    compact(ocId, body) {
+      return compactWireSession(requireSession(workspace, ocId), body);
+    },
     async unrevert(ocId) {
       const session = requireSession(workspace, ocId);
       await runIntegrationSessionUnrevert(session.timeline);
@@ -467,9 +486,15 @@ function turnOperations(workspace, options) {
       const session = requireSession(workspace, ocId);
       publishRevert(session, 'session.revert.committed', { sessionID: session.ocId, to: messageID });
     },
-    async messages(ocId) { return requireSession(workspace, ocId).wireSession.messages(); },
-    prompt(ocId, parts) { return requireSession(workspace, ocId).wireSession.prompt(parts); },
-    promptAsync(ocId, parts) { return requireSession(workspace, ocId).wireSession.prompt(parts); },
+    async messages(ocId) {
+      return requireSession(workspace, ocId).wireSession.messages();
+    },
+    prompt(ocId, parts) {
+      return requireSession(workspace, ocId).wireSession.prompt(parts);
+    },
+    promptAsync(ocId, parts) {
+      return requireSession(workspace, ocId).wireSession.prompt(parts);
+    },
     // Why: the operator's stop must release both the active turn (authenticated
     // cancel through the engine ingress) and never-run queued prompts (wire drain).
     cancel(ocId, body = {}) {

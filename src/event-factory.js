@@ -28,7 +28,9 @@ export class EventFactory {
     // Why: a non-cloneable payload must fail as the contract error, not as a raw
     // DataCloneError from structuredClone.
     let cloned;
-    try { cloned = structuredClone(payload); } catch {
+    try {
+      cloned = structuredClone(payload);
+    } catch {
       throw new ContractError('event_contract_invalid', 'event payload must be structured-cloneable');
     }
     const immutablePayload = deepFreeze(cloned);

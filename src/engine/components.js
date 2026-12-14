@@ -128,7 +128,8 @@ function boundedToolSurface(engine, options) {
 }
 
 function installCapabilities(engine, options, storeRoot, hooks) {
-  installNotifications(engine, options); const imageObserver = createImageObserver(engine);
+  installNotifications(engine, options);
+  const imageObserver = createImageObserver(engine);
   installConversationWork(engine, options, hooks);
   engine.skills = options.skillRegistry ?? new SkillRegistry({ hosted: engine.config.executionManifest !== null,
     hostSkills: engine.config.skills, allowedTools: engine.config.executionManifest?.allowedTools,

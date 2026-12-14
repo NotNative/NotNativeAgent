@@ -35,8 +35,12 @@ export async function discoverVerificationPlan(root, input = {}) {
   const manifestPath = join(root, 'package.json');
   const manifest = await regularBoundedFile(manifestPath, 'verification_manifest_unavailable');
   let value;
-  try { value = JSON.parse(manifest.content); }
-  catch { throw new ContractError('verification_manifest_invalid', 'package.json is not valid JSON'); }
+  try {
+    value = JSON.parse(manifest.content);
+  }
+  catch {
+    throw new ContractError('verification_manifest_invalid', 'package.json is not valid JSON');
+  }
   const scripts = stringScripts(value.scripts);
   const manager = await packageManager(root, value.packageManager);
   const runtime = await verificationRuntime(manager);
@@ -47,7 +51,10 @@ export async function discoverVerificationPlan(root, input = {}) {
   const unavailable = [];
   for (const check of selected) {
     const script = SCRIPT_NAMES[check].find((name) => Object.hasOwn(scripts, name));
-    if (!script) { unavailable.push({ check, reason: 'script_not_found' }); continue; }
+    if (!script) {
+      unavailable.push({ check, reason: 'script_not_found' });
+      continue;
+    }
     commands.push(await commandFor(runtime, check, script, scripts[script], scope, input.paths ?? []));
   }
   if (commands.length === 0) {
@@ -261,12 +268,21 @@ async function regularBoundedFile(path, code) {
       const bytes = await handle.readFile();
       if (bytes.length > MAX_MANIFEST_BYTES) throw new Error('not bounded');
       return { content: bytes.toString('utf8'), bytes: bytes.length };
-    } finally { await handle.close(); }
-  } catch { throw new ContractError(code, 'a bounded regular package.json is required for project verification'); }
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    throw new ContractError(code, 'a bounded regular package.json is required for project verification');
+  }
 }
 
 async function exists(path) {
-  try { const info = await lstat(path); return info.isFile() && !info.isSymbolicLink(); } catch { return false; }
+  try {
+    const info = await lstat(path);
+    return info.isFile() && !info.isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 function displayCommand(executable, argv) {
@@ -286,4 +302,6 @@ function boundedOutput(value) {
   if (typeof value !== 'string') return '';
   return value.length > 16_384 ? `${value.slice(0, 16_384)}\n[output truncated in verification receipt]` : value;
 }
-function boundedCount(value) { return Number.isSafeInteger(value) && value >= 0 ? value : 0; }
+function boundedCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}

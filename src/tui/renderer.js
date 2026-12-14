@@ -122,7 +122,8 @@ function contentLines(projection, session, width, targets = new Map(), lineKinds
       lastVisibleKind = 'turn_result';
       continue;
     }
-    const rendered = recordRows(record, width, session); if (rendered.length === 0) continue;
+    const rendered = recordRows(record, width, session);
+    if (rendered.length === 0) continue;
     // Why: a resumed assistant segment often begins with the blank line the model wrote
     // before its text; the spacing rule already owns the segment separator, so the
     // record's own leading blanks would double it.
@@ -241,7 +242,8 @@ function footerLines(projection, session, width, capabilities = {}, suggestionCa
   lineKinds.push('rule');
   const add = (values, kind) => {
     const rows = Array.isArray(values) ? values : [values];
-    lines.push(...rows); lineKinds.push(...rows.map(() => kind));
+    lines.push(...rows);
+    lineKinds.push(...rows.map(() => kind));
   };
   if (session.pendingPermission) {
     add(crop(permissionControlLine(session.pendingPermission, projection.bindings), width), 'controls');
@@ -284,7 +286,8 @@ function footerStatusLine(projection, session, width) {
 
 function overlayLines(overlay, width, targets = new Map(), lineKinds = new Map()) {
   const lines = [crop(overlay.title.toUpperCase(), width), rule(width)];
-  lineKinds.set(0, 'overlay:title'); lineKinds.set(1, 'overlay:rule');
+  lineKinds.set(0, 'overlay:title');
+  lineKinds.set(1, 'overlay:rule');
   if (overlay.tabs?.length) {
     const tabs = overlay.tabs.map((tab) => tab.active ? `[ ${tab.label.toUpperCase()} ]` : tab.label.toUpperCase()).join('   ');
     lines.push(crop(tabs, width), '');

@@ -300,7 +300,10 @@ export async function runProcess(input, signal, shellTool = false, references = 
       metadata: { exitCode: result.exit_code, signal: result.signal,
         acceptedExitCodes: [...acceptedExitCodes], shell: shellTool ? input.shell : false, ...diagnosticMetadata },
     };
-  } finally { clearTimeout(timer); signal.removeEventListener('abort', abort); }
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 function collectOutput(child, limit) {
@@ -312,8 +315,14 @@ function collectOutput(child, limit) {
     let timedOut = false, outputLimitExceeded = false, terminationReason = null;
     const consume = (kind, chunk) => {
       bytes += chunk.length;
-      if (kind === 'stdout') { stdoutBytes += chunk.length; stdout.observe(chunk); }
-      else { stderrBytes += chunk.length; stderr.observe(chunk); }
+      if (kind === 'stdout') {
+        stdoutBytes += chunk.length;
+        stdout.observe(chunk);
+      }
+      else {
+        stderrBytes += chunk.length;
+        stderr.observe(chunk);
+      }
       if (!outputLimitExceeded && bytes > limit) {
         outputLimitExceeded = true;
         terminateTree(child, 'output_limit');
@@ -331,8 +340,12 @@ function collectOutput(child, limit) {
         termination_reason: terminationReason,
       } : {}),
     }));
-    child.markTimedOut = () => { timedOut = true; };
-    child.markTermination = (reason) => { terminationReason ??= reason; };
+    child.markTimedOut = () => {
+      timedOut = true;
+    };
+    child.markTermination = (reason) => {
+      terminationReason ??= reason;
+    };
   });
 }
 
@@ -388,13 +401,23 @@ function terminateTree(child, reason = 'termination') {
     const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore', shell: false });
     killer.on('error', () => child.kill('SIGKILL'));
     killer.unref();
-    const escalation = setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, TERMINATION_ESCALATION_MS);
+    const escalation = setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }, TERMINATION_ESCALATION_MS);
     escalation.unref();
   } else {
-    try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); }
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+    } catch {
+      child.kill('SIGTERM');
+    }
     const escalation = setTimeout(() => {
       if (child.exitCode !== null) return;
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
     }, TERMINATION_ESCALATION_MS);
     escalation.unref();
   }

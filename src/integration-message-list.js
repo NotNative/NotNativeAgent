@@ -5,7 +5,8 @@ import { messageProjection } from './integration-transcript-identity.js';
 import { childLiveMessage } from './integration-child-stream.js';
 
 export function integrationMessages(sessionId, principal, context, childSessions, childStreams, all) {
-  requireExternalId(sessionId, 'session_id'); requirePrincipal(principal);
+  requireExternalId(sessionId, 'session_id');
+  requirePrincipal(principal);
   if (!context) {
     const child = childSessions.get?.(sessionId, principal);
     const entries = childSessions.messages?.(sessionId, principal);

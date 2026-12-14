@@ -77,7 +77,10 @@ export class McpManager {
     await bounded((closeSignal) => prior.transport?.close(closeSignal), prior.config.shutdownTimeoutMs, signal).catch(() => undefined);
     for (let attempt = 0; attempt < Math.min(MAX_RECONNECT_ATTEMPTS, attempts); attempt += 1) {
       if (attempt > 0) await reconnectDelay(RECONNECT_BASE_DELAY_MS * (2 ** (attempt - 1)), signal);
-      try { await this.#connect(prior.config, signal); return this.connections.get(id); } catch (error) {
+      try {
+        await this.#connect(prior.config, signal);
+        return this.connections.get(id);
+      } catch (error) {
         if (error.retryable !== true) break;
       }
     }
@@ -103,8 +106,12 @@ export class McpManager {
     await Promise.allSettled([...this.connections.values()].map(async (connection) => {
       connection.state = 'closed';
       this.registry.revokeSource(`mcp:${connection.config.id}`);
-      try { await bounded((signal) => connection.transport?.close(signal), connection.config.shutdownTimeoutMs); }
-      catch (error) { connection.lastError = error.code ?? 'mcp_shutdown_failed'; }
+      try {
+        await bounded((signal) => connection.transport?.close(signal), connection.config.shutdownTimeoutMs);
+      }
+      catch (error) {
+        connection.lastError = error.code ?? 'mcp_shutdown_failed';
+      }
     }));
   }
 
@@ -175,8 +182,13 @@ export class McpManager {
         ].filter(Boolean)),
         attribution: { serverId: connection.config.id, remoteName: tool.name },
         executor: async (request, signal) => {
-          try { return await executeTool(connection, tool.name, request.args, signal); }
-          catch (error) { this.#recordCallFailure(connection, error); throw error; }
+          try {
+            return await executeTool(connection, tool.name, request.args, signal);
+          }
+          catch (error) {
+            this.#recordCallFailure(connection, error);
+            throw error;
+          }
         },
       }); } catch (error) {
         connection.toolInstallFailures = (connection.toolInstallFailures ?? 0) + 1;
@@ -203,7 +215,9 @@ export class McpManager {
       connection.lastError = error.code ?? 'mcp_capability_refresh_failed';
       connection.state = error.retryable === true ? 'degraded' : 'failed';
       return false;
-    }).finally(() => { connection.refresh = null; });
+    }).finally(() => {
+      connection.refresh = null;
+    });
     return connection.refresh;
   }
 
@@ -340,7 +354,9 @@ async function bounded(operation, timeoutMs, parentSignal) {
       parentSignal.addEventListener('abort', abortHandler, { once: true });
     }
   });
-  try { return await Promise.race([operation(combined), timeout, cancelled]); } finally {
+  try {
+    return await Promise.race([operation(combined), timeout, cancelled]);
+  } finally {
     clearTimeout(timer);
     if (abortHandler) parentSignal.removeEventListener('abort', abortHandler);
   }
@@ -354,12 +370,18 @@ function assertProtocolVersion(value) {
 
 function reconnectDelay(delayMs, signal) {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) { reject(new ContractError('mcp_cancelled', 'MCP reconnect was cancelled')); return; }
+    if (signal?.aborted) {
+      reject(new ContractError('mcp_cancelled', 'MCP reconnect was cancelled'));
+      return;
+    }
     const aborted = () => {
       clearTimeout(timer);
       reject(new ContractError('mcp_cancelled', 'MCP reconnect was cancelled'));
     };
-    const timer = setTimeout(() => { signal?.removeEventListener('abort', aborted); resolve(); }, delayMs);
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', aborted);
+      resolve();
+    }, delayMs);
     signal?.addEventListener('abort', aborted, { once: true });
   });
 }

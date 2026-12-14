@@ -61,7 +61,8 @@ export class SecretBroker {
       record.label = label;
       if (patch.scope !== undefined) record.scope = normalizeSecretScope(patch.scope, this.realm);
       if (patch.metadata !== undefined) record.metadata = normalizeSecretMetadata(patch.metadata);
-      record.updatedAt = new Date().toISOString(); updated = record;
+      record.updatedAt = new Date().toISOString();
+      updated = record;
       return vault;
     });
     await this.#record('secret.updated', updated, 'succeeded');
@@ -75,7 +76,9 @@ export class SecretBroker {
       const validated = validateSecretFields(record.kind, fields);
       const now = new Date().toISOString();
       record.encryptedFields = await this.vault.encryptFields(record.realm, record.id, validated);
-      record.updatedAt = now; record.rotatedAt = now; updated = record;
+      record.updatedAt = now;
+      record.rotatedAt = now;
+      updated = record;
       return vault;
     });
     await this.#record('secret.rotated', updated, 'succeeded');
@@ -87,7 +90,9 @@ export class SecretBroker {
     const event = enabled ? 'secret.enabled' : 'secret.revoked';
     await this.#updateRecord(event, id, (vault, record) => {
       authorize?.(publicSecret(record));
-      record.enabled = Boolean(enabled); record.updatedAt = new Date().toISOString(); updated = record;
+      record.enabled = Boolean(enabled);
+      record.updatedAt = new Date().toISOString();
+      updated = record;
       return vault;
     });
     await this.#record(event, updated, 'succeeded');
@@ -150,7 +155,8 @@ export class SecretBroker {
   async #markUsed(id) {
     await this.vault.update((vault) => {
       const record = requireRecord(vault, this.realm, id);
-      record.lastUsedAt = new Date().toISOString(); record.useCount += 1;
+      record.lastUsedAt = new Date().toISOString();
+      record.useCount += 1;
       return vault;
     });
   }
@@ -208,7 +214,11 @@ function auditText(value) {
 
 function auditField(request, key) {
   // Security: a malformed request must not prevent its rejection from reaching the audit ledger.
-  try { return auditText(request?.[key]); } catch { return null; }
+  try {
+    return auditText(request?.[key]);
+  } catch {
+    return null;
+  }
 }
 
 function assertUniqueLabel(vault, realm, label, excluded = null) {
@@ -218,7 +228,11 @@ function assertUniqueLabel(vault, realm, label, excluded = null) {
 }
 
 function parseAuditLine(line) {
-  try { return JSON.parse(line); } catch { return null; }
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
 }
 
 function requireRecord(vault, realm, id) {

@@ -30,19 +30,37 @@ export function createV2Consumers({ heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS 
   const subscribers = new Set();
   const drop = (res) => {
     subscribers.delete(res);
-    try { res.destroy(); } catch { /* the socket is already gone */ }
+    try {
+      res.destroy();
+    } catch { /* the socket is already gone */ }
   };
   const write = (res, event) => {
-    if (res.destroyed || res.writableEnded) { subscribers.delete(res); return; }
-    try { res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`); }
-    catch { drop(res); return; }
+    if (res.destroyed || res.writableEnded) {
+      subscribers.delete(res);
+      return;
+    }
+    try {
+      res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    }
+    catch {
+      drop(res);
+      return;
+    }
     if (wedged(res)) drop(res);
   };
   const timer = setInterval(() => {
     for (const res of [...subscribers]) {
-      if (res.destroyed || res.writableEnded) { subscribers.delete(res); continue; }
-      try { res.write(': heartbeat\n\n'); }
-      catch { drop(res); continue; }
+      if (res.destroyed || res.writableEnded) {
+        subscribers.delete(res);
+        continue;
+      }
+      try {
+        res.write(': heartbeat\n\n');
+      }
+      catch {
+        drop(res);
+        continue;
+      }
       if (wedged(res)) drop(res);
     }
   }, heartbeatIntervalMs);
@@ -71,8 +89,16 @@ export function createV2Consumers({ heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS 
       res.on('close', () => subscribers.delete(res));
       return true;
     },
-    publish(event) { for (const res of subscribers) write(res, event); },
-    close() { clearInterval(timer); for (const res of subscribers) res.end(); subscribers.clear(); },
-    size() { return subscribers.size; },
+    publish(event) {
+      for (const res of subscribers) write(res, event);
+    },
+    close() {
+      clearInterval(timer);
+      for (const res of subscribers) res.end();
+      subscribers.clear();
+    },
+    size() {
+      return subscribers.size;
+    },
   };
 }

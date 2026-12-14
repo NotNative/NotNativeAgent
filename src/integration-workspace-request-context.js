@@ -11,7 +11,9 @@ export async function admittedWorkspaceContext(context) {
     && context.principal.platformRole === 'operator'
     && context.principal.permissions.includes('desktop.workspace.manage')) {
     let inventory;
-    try { inventory = await context.integrationWorkspaceAdmissionService.inventory(context.principal); }
+    try {
+      inventory = await context.integrationWorkspaceAdmissionService.inventory(context.principal);
+    }
     catch (error) {
       // Why: an unavailable admitted root must not disable the attached root.
       if (error?.code === 'desktop_workspace_admission_identity_mismatch') return context;

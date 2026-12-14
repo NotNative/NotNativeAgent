@@ -43,6 +43,8 @@ function validatePersistence(engine, type, payload) {
 }
 
 function safeTelemetry(engine, status, detail, correlation) {
-  try { engine.telemetry?.record('persistence.record', status, detail, correlation); }
+  try {
+    engine.telemetry?.record('persistence.record', status, detail, correlation);
+  }
   catch { /* Telemetry is observational and cannot replace a persistence outcome. */ }
 }

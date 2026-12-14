@@ -115,14 +115,19 @@ function manageableScopes(principal, realm) {
 }
 
 export async function readJsonBody(request, maxBytes = BODY_LIMIT) {
-  let size = 0; const chunks = [];
+  let size = 0;
+  const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
     if (size > maxBytes) throw new ContractError('request_too_large', 'integration request exceeds size bound');
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new ContractError('request_invalid', 'request body must be valid JSON'); }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+  catch {
+    throw new ContractError('request_invalid', 'request body must be valid JSON');
+  }
 }
 
 export function sendFailure(response, error) {
@@ -132,7 +137,10 @@ export function sendFailure(response, error) {
 }
 
 export function send(response, status, value) {
-  securityHeaders(response); response.statusCode = status; response.end(`${JSON.stringify(value)}\n`); return true;
+  securityHeaders(response);
+  response.statusCode = status;
+  response.end(`${JSON.stringify(value)}\n`);
+  return true;
 }
 
 async function authenticatedDispatch(request, response, context) {
@@ -161,7 +169,10 @@ function authorizeSecret(principal) {  return (secret) => {
 function requireScope(principal, scope) {
   if (!canAccessSecretScope(principal, scope)) throw new ContractError('secret_scope_forbidden', 'principal cannot manage the requested secret scope');
 }
-function failure(code, message) { return { error: { code, message } }; }
+function failure(code, message) {
+  return { error: { code,
+  message } };
+}
 const UPLOAD_STATUS = Object.freeze({ desktop_attachment_upload_scope_denied: 403,
   desktop_attachment_upload_expired: 410, desktop_attachment_upload_conflict: 409, desktop_attachment_upload_capacity: 409 });
 function failureStatus(code) {
@@ -225,8 +236,11 @@ function failureStatus(code) {
   return code === 'internal_failure' ? 500 : 400;
 }
 function securityHeaders(response) {
-  response.setHeader('Content-Type', 'application/json; charset=utf-8'); response.setHeader('Cache-Control', 'no-store');
-  response.setHeader('Pragma', 'no-cache'); response.setHeader('X-Content-Type-Options', 'nosniff'); response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Pragma', 'no-cache');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Referrer-Policy', 'no-referrer');
 }
 function boundedPort(value) {
   const port = Number(value);
@@ -234,11 +248,19 @@ function boundedPort(value) {
   return port;
 }
 function setServerBounds(server, options) {
-  server.requestTimeout = options.requestTimeoutMs ?? 15_000; server.headersTimeout = options.headersTimeoutMs ?? 10_000;
-  server.keepAliveTimeout = options.keepAliveTimeoutMs ?? 5_000; server.maxRequestsPerSocket = 100;
+  server.requestTimeout = options.requestTimeoutMs ?? 15_000;
+  server.headersTimeout = options.headersTimeoutMs ?? 10_000;
+  server.keepAliveTimeout = options.keepAliveTimeoutMs ?? 5_000;
+  server.maxRequestsPerSocket = 100;
 }
 function listen(server, port, host) {
-  return new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve(); }); });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
 }
 function service(server) {
   return Object.freeze({ server, address: server.address(), close: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) });

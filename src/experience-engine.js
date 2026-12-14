@@ -56,7 +56,8 @@ export class ExperienceEngine {
   #creatingSessions = new Map();
   #closing = false;
   constructor(options) {
-    this.config = options.config; this.dataPaths = resolveUserDataPaths(options.dataPaths);
+    this.config = options.config;
+    this.dataPaths = resolveUserDataPaths(options.dataPaths);
     this.options = options.dataPaths?.root ? { ...options, dataPaths: this.dataPaths } : options;
     const defaults = this.dataPaths.root ? this.dataPaths : userDataPaths();
     this.projection = options.projection ?? new TuiProjection();
@@ -97,13 +98,29 @@ export class ExperienceEngine {
       },
     });
   }
-  initializeDream() { return initializeWorkspaceDream(this); } initializeSessionBroker() { return initializeWorkspaceSessionBroker(this); } dreamCommand(action) { return runWorkspaceDreamCommand(this, action); }
+  initializeDream() {
+    return initializeWorkspaceDream(this);
+  }
+  initializeSessionBroker() {
+    return initializeWorkspaceSessionBroker(this);
+  }
+  dreamCommand(action) {
+    return runWorkspaceDreamCommand(this, action);
+  }
   async restore() {
-    const result = await restoreWorkspace(this); if (result.complete) await this._savePoolRecoverable();
+    const result = await restoreWorkspace(this);
+    if (result.complete) await this._savePoolRecoverable();
     return result.mainId;
   }
-  acquireConsoleAuthority() { return this.consoleAuthority.acquire(); }
-  async toggleWorkSummary() { if (!this.projection.toggleWorkSummary()) return false; this.onChange(); await this._savePoolRecoverable(); return true; }
+  acquireConsoleAuthority() {
+    return this.consoleAuthority.acquire();
+  }
+  async toggleWorkSummary() {
+    if (!this.projection.toggleWorkSummary()) return false;
+    this.onChange();
+    await this._savePoolRecoverable();
+    return true;
+  }
   async create(name = 'Main', sessionId = newId('session'), options = {}) {
     if (isMcpCredentialCleanupPending(this)) throw new ContractError('mcp_credentials_busy', 'MCP credential cleanup is in progress');
     if (this.#closing) throw new ContractError('session_engine_unavailable', 'console is shutting down');
@@ -159,9 +176,15 @@ export class ExperienceEngine {
       settled.resolve();
     }
   }
-  resume(sessionId) { return resumeWorkspaceConversation(this, sessionId); }
-  createNext() { return createNextConversation(this); }
-  createAtWorkspace(value) { return createWorkspaceConversation(this, value); }
+  resume(sessionId) {
+    return resumeWorkspaceConversation(this, sessionId);
+  }
+  createNext() {
+    return createNextConversation(this);
+  }
+  createAtWorkspace(value) {
+    return createWorkspaceConversation(this, value);
+  }
   submitActive(content, options = {}) {
     const session = this._active();
     return this.#own(beginSessionSubmission(this, session, content, {
@@ -169,14 +192,30 @@ export class ExperienceEngine {
       fromEditor: options.fromEditor === true, reportRejection: true,
     }), session.id);
   }
-  brokerSessions() { return workspaceBrokerSessions(this); }
-  submitSession(sessionId, content, requestId) { return submitWorkspaceSession(this, sessionId, content, requestId); }
+  brokerSessions() {
+    return workspaceBrokerSessions(this);
+  }
+  submitSession(sessionId, content, requestId) {
+    return submitWorkspaceSession(this, sessionId, content, requestId);
+  }
   cancelSession(sessionId, expectedTurnId, fenceRequestIds) {
     return cancelWorkspaceSession(this, sessionId, expectedTurnId, fenceRequestIds);
   }
-  compactSession(sessionId) { return compactWorkspaceSession(this, sessionId); } handoffSession(sessionId) { return handoffWorkspaceSession(this, sessionId); } clearSession(sessionId) { return clearWorkspaceSession(this, sessionId); }
-  _savePoolForBroker() { return this.#savePool(); }
-  _tasksForBroker() { return this.#tasks; }
+  compactSession(sessionId) {
+    return compactWorkspaceSession(this, sessionId);
+  }
+  handoffSession(sessionId) {
+    return handoffWorkspaceSession(this, sessionId);
+  }
+  clearSession(sessionId) {
+    return clearWorkspaceSession(this, sessionId);
+  }
+  _savePoolForBroker() {
+    return this.#savePool();
+  }
+  _tasksForBroker() {
+    return this.#tasks;
+  }
   steerActive(content) {
     const session = this._active();
     return session.ingress.submit({
@@ -198,7 +237,12 @@ export class ExperienceEngine {
       permission_token: pending.permission_token, tool_request_id: pending.tool_request_id, choice,
     }, INTERACTIVE_OPERATOR);
   }
-  answerActiveQuestion(answers) { return settleConsoleQuestion(this, 'answer', answers, INTERACTIVE_OPERATOR); } declineActiveQuestion() { return settleConsoleQuestion(this, 'decline', null, INTERACTIVE_OPERATOR); }
+  answerActiveQuestion(answers) {
+    return settleConsoleQuestion(this, 'answer', answers, INTERACTIVE_OPERATOR);
+  }
+  declineActiveQuestion() {
+    return settleConsoleQuestion(this, 'decline', null, INTERACTIVE_OPERATOR);
+  }
   cancelActive() {
     const session = this._active();
     if (this.projection.active().pendingPermission) return this.decideActive('cancel');
@@ -232,10 +276,16 @@ export class ExperienceEngine {
   switch(idOrName) {
     const session = [...this.sessions.values()].find((item) => item.id === idOrName || item.name === idOrName);
     if (!session) throw new ContractError('session_missing', 'conversation was not found');
-    this.projection.activate(session.id); this.onChange(); return { sessionId: session.id, name: session.name };
+    this.projection.activate(session.id);
+    this.onChange();
+    return { sessionId: session.id, name: session.name };
   }
-  renameActive(name) { return renameWorkspaceConversation(this, name); }
-  _maybeAutoName(session) { return maybeAutoNameConversation(this, session); }
+  renameActive(name) {
+    return renameWorkspaceConversation(this, name);
+  }
+  _maybeAutoName(session) {
+    return maybeAutoNameConversation(this, session);
+  }
   async closeActive(confirm = false) {
     const session = this._active();
     const projected = this.projection.active();
@@ -260,7 +310,8 @@ export class ExperienceEngine {
   async shutdown() {
     this.#closing = true;
     await Promise.allSettled([...this.#creatingSessions.values(), this.dreamStartup].filter(Boolean));
-    this.projection.dispose(); this.dream?.close();
+    this.projection.dispose();
+    this.dream?.close();
     await this.sessionBroker?.close?.();
     let poolFailure = null;
     try {
@@ -275,11 +326,17 @@ export class ExperienceEngine {
     const cleanupFailures = [];
     for (const cleanup of [() => this.options.clipboardClose?.(),
       () => this.tabPersistence.wait(), () => this.consoleAuthority.release()]) {
-      try { await cleanup(); } catch (error) { cleanupFailures.push(error); }
+      try {
+        await cleanup();
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
     }
     throwWorkspaceShutdownFailures(poolFailure, shutdowns, cleanupFailures);
   }
-  activeEngine() { return this._active().engine; }
+  activeEngine() {
+    return this._active().engine;
+  }
   activeConfig() {
     const engine = this.activeEngine();
     return engine.pendingConfig ?? engine.config;
@@ -294,7 +351,9 @@ export class ExperienceEngine {
     const route = this.activeConfig().routes.primary;
     return this.selectRoute(route.providerId, model);
   }
-  async selectRoute(providerId, model) { return selectWorkspaceModel(this, providerId, model); }
+  async selectRoute(providerId, model) {
+    return selectWorkspaceModel(this, providerId, model);
+  }
   async usePrimaryRoute() {
     const active = this._active();
     if (this.projection.active().role === 'primary') return { scope: 'primary' };
@@ -308,9 +367,21 @@ export class ExperienceEngine {
     await this._savePoolRecoverable();
     return { scope: 'copied' };
   }
-  async followPrimaryRoute() { return this.usePrimaryRoute(); }
-  selectProviderForRole(role, providerId) { return selectWorkspaceProviderRole(this, role, providerId); }  selectRoleModel(role, providerId, model) { return selectWorkspaceRoleModel(this, role, providerId, model); }
-  clearProviderForRole(role) { return clearWorkspaceProviderRole(this, role); } configureProviderRoute(role, setting, value) { return configureWorkspaceProviderRoute(this, role, setting, value); }
+  async followPrimaryRoute() {
+    return this.usePrimaryRoute();
+  }
+  selectProviderForRole(role, providerId) {
+    return selectWorkspaceProviderRole(this, role, providerId);
+  }
+  selectRoleModel(role, providerId, model) {
+    return selectWorkspaceRoleModel(this, role, providerId, model);
+  }
+  clearProviderForRole(role) {
+    return clearWorkspaceProviderRole(this, role);
+  }
+  configureProviderRoute(role, setting, value) {
+    return configureWorkspaceProviderRoute(this, role, setting, value);
+  }
   async addProvider(input) {
     if (this.projection.active().role !== 'primary') {
       throw new ContractError('provider_primary_required', 'add providers from the Main conversation');
@@ -339,7 +410,9 @@ export class ExperienceEngine {
     await this._savePoolRecoverable();
     return globalNext.config.connectionRecords[id];
   }
-  deleteProvider(id) { return deleteWorkspaceProvider(this, id); }
+  deleteProvider(id) {
+    return deleteWorkspaceProvider(this, id);
+  }
   async testProvider(id) {
     this._requireMainProviderManagement();
     const config = this.activeConfig();
@@ -350,8 +423,14 @@ export class ExperienceEngine {
     if (result.configuration) await this.editProvider(id, result.configuration);
     return appliedProviderTestResult(result);
   }
-  async discoverProviderModels(input) { this._requireMainProviderManagement(); return discoverWorkspaceProviderModels(this, input); }
-  async qualifyProvider(input) { this._requireMainProviderManagement(); return qualifyWorkspaceProvider(this, input); }
+  async discoverProviderModels(input) {
+    this._requireMainProviderManagement();
+    return discoverWorkspaceProviderModels(this, input);
+  }
+  async qualifyProvider(input) {
+    this._requireMainProviderManagement();
+    return qualifyWorkspaceProvider(this, input);
+  }
   async toggleConfigSetting(setting) {
     const value = !booleanSettingValue(this.config, setting);
     const config = await this.#publishGlobalConfiguration((current) => withBooleanSetting(current, setting, value), configurationIntent('boolean', { setting, value }));
@@ -372,8 +451,12 @@ export class ExperienceEngine {
       (current) => withRecoverySettings(current, maxModelSteps, localLimit, ladder, turnWallClockMs), configurationIntent('recovery', { includeWallClock: arguments.length >= 4 }),
     )).recovery;
   }
-  async configureRuntimeLimits(values) { return (await this.#publishGlobalConfiguration((current) => withRuntimeLimits(current, values), configurationIntent('limits', values))).limits; }
-  async configureKeyBindings(bindings) { return validateKeyBindings((await this.#publishGlobalConfiguration((current) => withKeyBindings(current, bindings), configurationIntent('bindings'))).tui.keyBindings); }
+  async configureRuntimeLimits(values) {
+    return (await this.#publishGlobalConfiguration((current) => withRuntimeLimits(current, values), configurationIntent('limits', values))).limits;
+  }
+  async configureKeyBindings(bindings) {
+    return validateKeyBindings((await this.#publishGlobalConfiguration((current) => withKeyBindings(current, bindings), configurationIntent('bindings'))).tui.keyBindings);
+  }
   async #publishGlobalConfiguration(transform, intent) {
     const globalNext = transform(this.config);
     const entries = [];
@@ -382,10 +465,13 @@ export class ExperienceEngine {
       entries.push({ session, manifest: transform(current).manifest });
     }
     await publishWorkspaceConfiguration(this, entries, globalNext, intent);
-    this.onChange(); await this._savePoolRecoverable();
+    this.onChange();
+    await this._savePoolRecoverable();
     return globalNext.config;
   }
-  mcpStatus() { return configuredMcpStatus(this.config, this.activeEngine()); }
+  mcpStatus() {
+    return configuredMcpStatus(this.config, this.activeEngine());
+  }
   async addMcpServer(input) {
     this.#requirePrimaryMcpManagement();
     return withMcpCredentialMutation(this, () => this.#publishMcpConfiguration(withMcpServer(this.config, input)));
@@ -396,9 +482,18 @@ export class ExperienceEngine {
     this.#requirePrimaryMcpManagement();
     return withMcpCredentialMutation(this, () => saveManagedMcpCredential(this.dataPaths, id, token));
   }
-  listMcpCredentials() { this.#requirePrimaryMcpManagement(); return listManagedMcpCredentials(this.dataPaths); }
-  removeMcpCredential(reference, confirmUnshared = false) { this.#requirePrimaryMcpManagement(); return cleanupUnreferencedMcpCredential(this, reference, confirmUnshared, this.#creatingSessions); }
-  async editMcpServer(id, input) { this.#requirePrimaryMcpManagement(); return withMcpCredentialMutation(this, () => this.#publishMcpConfiguration(withMcpServerUpdate(this.config, id, input))); }
+  listMcpCredentials() {
+    this.#requirePrimaryMcpManagement();
+    return listManagedMcpCredentials(this.dataPaths);
+  }
+  removeMcpCredential(reference, confirmUnshared = false) {
+    this.#requirePrimaryMcpManagement();
+    return cleanupUnreferencedMcpCredential(this, reference, confirmUnshared, this.#creatingSessions);
+  }
+  async editMcpServer(id, input) {
+    this.#requirePrimaryMcpManagement();
+    return withMcpCredentialMutation(this, () => this.#publishMcpConfiguration(withMcpServerUpdate(this.config, id, input)));
+  }
   async setMcpEnabled(id, enabled) {
     this.#requirePrimaryMcpManagement();
     return withMcpCredentialMutation(this, () => this.#publishMcpConfiguration(withMcpEnabled(this.config, id, enabled)));
@@ -414,31 +509,90 @@ export class ExperienceEngine {
       secretBroker: this.secretBroker,
     }, id);
   }
-  async availableModels() { return availableWorkspaceModels(this); }
+  async availableModels() {
+    return availableWorkspaceModels(this);
+  }
 
-  async modelSweep(options = {}) { return sweepWorkspaceModels(this, options); }
+  async modelSweep(options = {}) {
+    return sweepWorkspaceModels(this, options);
+  }
 
-  async qualifyActiveModel() { return qualifyWorkspaceModel(this); }
-  webSearchStatus(test = false, profileId = null) { return webSearchStatus(this.#webSearchState(), test, profileId); }
-  configureWebSearch(endpoint, managed = false) { return configureWebSearch(this.#webSearchState(), endpoint, managed); }
-  addWebSearchProfile(displayName, endpoint, options = {}) { return addWebSearchProfile(this.#webSearchState(), displayName, endpoint, options); }
-  bindWebSearchProviderKey(provider, credential) { return bindWebSearchProviderKey(this.#webSearchState(), provider, credential); }
-  setWebSearchProviderState(profileId, disabled) { return setWebSearchProviderState(this.#webSearchState(), profileId, disabled); }
-  async enableWebSearch() { return enableWebSearch(this.#webSearchState()); }
-  setPrimaryWebSearchProfile(profileId) { return setPrimaryWebSearchProfile(this.#webSearchState(), profileId); }
-  deleteWebSearchProfile(profileId) { return deleteWebSearchProfile(this.#webSearchState(), profileId); }
-  async disableWebSearch() { return disableWebSearch(this.#webSearchState()); }
-  async resetWebSearch() { return resetWebSearch(this.#webSearchState()); }
-  async deployWebSearch() { return deployWebSearch(this.#webSearchState()); }
-  async removeWebSearchDeployment() { return removeWebSearchDeployment(this.#webSearchState()); }
-  manageWebSearch(action) { return manageWebSearch(this.#webSearchState(), action); }
-  gatewayCommand(args) { return runGatewayCommand(args, this.dataPaths); }
-  opencodeCommand(args) { return runOpencodeServiceCommand(args, this.dataPaths); } listSecrets() { this.#requirePrimarySecretManagement(); return listSecretsWithReferences(this.secretBroker, this.config); }
-  createSecret(input) { this.#requirePrimarySecretManagement(); return this.secretBroker.create(input); } renameSecret(id, label) { this.#requirePrimarySecretManagement(); return this.secretBroker.update(id, { label }); }
-  rotateSecret(id, fields) { this.#requirePrimarySecretManagement(); return this.secretBroker.rotate(id, fields); }
-  setSecretEnabled(id, enabled) { this.#requirePrimarySecretManagement(); return this.secretBroker.setEnabled(id, enabled); }
-  deleteSecret(id) { this.#requirePrimarySecretManagement(); return deleteUnreferencedSecret(this.secretBroker, this.config, id); }
-  webFetchCommand(args) { return runWebFetchCommand(args, this.dataPaths); } reportError(error) {
+  async qualifyActiveModel() {
+    return qualifyWorkspaceModel(this);
+  }
+  webSearchStatus(test = false, profileId = null) {
+    return webSearchStatus(this.#webSearchState(), test, profileId);
+  }
+  configureWebSearch(endpoint, managed = false) {
+    return configureWebSearch(this.#webSearchState(), endpoint, managed);
+  }
+  addWebSearchProfile(displayName, endpoint, options = {}) {
+    return addWebSearchProfile(this.#webSearchState(), displayName, endpoint, options);
+  }
+  bindWebSearchProviderKey(provider, credential) {
+    return bindWebSearchProviderKey(this.#webSearchState(), provider, credential);
+  }
+  setWebSearchProviderState(profileId, disabled) {
+    return setWebSearchProviderState(this.#webSearchState(), profileId, disabled);
+  }
+  async enableWebSearch() {
+    return enableWebSearch(this.#webSearchState());
+  }
+  setPrimaryWebSearchProfile(profileId) {
+    return setPrimaryWebSearchProfile(this.#webSearchState(), profileId);
+  }
+  deleteWebSearchProfile(profileId) {
+    return deleteWebSearchProfile(this.#webSearchState(), profileId);
+  }
+  async disableWebSearch() {
+    return disableWebSearch(this.#webSearchState());
+  }
+  async resetWebSearch() {
+    return resetWebSearch(this.#webSearchState());
+  }
+  async deployWebSearch() {
+    return deployWebSearch(this.#webSearchState());
+  }
+  async removeWebSearchDeployment() {
+    return removeWebSearchDeployment(this.#webSearchState());
+  }
+  manageWebSearch(action) {
+    return manageWebSearch(this.#webSearchState(), action);
+  }
+  gatewayCommand(args) {
+    return runGatewayCommand(args, this.dataPaths);
+  }
+  opencodeCommand(args) {
+    return runOpencodeServiceCommand(args, this.dataPaths);
+  }
+  listSecrets() {
+    this.#requirePrimarySecretManagement();
+    return listSecretsWithReferences(this.secretBroker, this.config);
+  }
+  createSecret(input) {
+    this.#requirePrimarySecretManagement();
+    return this.secretBroker.create(input);
+  }
+  renameSecret(id, label) {
+    this.#requirePrimarySecretManagement();
+    return this.secretBroker.update(id, { label });
+  }
+  rotateSecret(id, fields) {
+    this.#requirePrimarySecretManagement();
+    return this.secretBroker.rotate(id, fields);
+  }
+  setSecretEnabled(id, enabled) {
+    this.#requirePrimarySecretManagement();
+    return this.secretBroker.setEnabled(id, enabled);
+  }
+  deleteSecret(id) {
+    this.#requirePrimarySecretManagement();
+    return deleteUnreferencedSecret(this.secretBroker, this.config, id);
+  }
+  webFetchCommand(args) {
+    return runWebFetchCommand(args, this.dataPaths);
+  }
+  reportError(error) {
     this.projection.showNotice(error.code ?? 'console', error.message ?? 'Console input failed.');
     this.onChange();
   }
@@ -475,21 +629,31 @@ export class ExperienceEngine {
     await this._savePoolRecoverable();
     return { servers: next.config.mcpServers, restartRequired: true };
   }
-  _publishProviderCatalog(next) { return publishProviderCatalog(this, next); }
-  _publishSpecialistRoutes(next, intent) { return publishSpecialistRoutes(this, next, intent); }
+  _publishProviderCatalog(next) {
+    return publishProviderCatalog(this, next);
+  }
+  _publishSpecialistRoutes(next, intent) {
+    return publishSpecialistRoutes(this, next, intent);
+  }
   async _updateSession(session, manifest) {
     await session.engine.updateConfiguration({
       request_id: newId('tui_config'), type: 'configuration_update', manifest,
     });
   }
-  _projectRoute(sessionId, route) { projectSessionRoute(this, sessionId, route); }
+  _projectRoute(sessionId, route) {
+    projectSessionRoute(this, sessionId, route);
+  }
   _active() {
     const session = this.sessions.get(this.projection.activeId);
     if (!session) throw new ContractError('session_missing', 'no active conversation');
     return session;
   }
-  #savePool() { return this.tabPersistence.save(); }
-  _savePoolRecoverable() { return this.tabPersistence.recover(); }
+  #savePool() {
+    return this.tabPersistence.save();
+  }
+  _savePoolRecoverable() {
+    return this.tabPersistence.recover();
+  }
   #own(operation, sessionId) {
     const task = Promise.resolve(operation).catch((error) => presentSubmissionFailure(this, sessionId, error))
       .finally(() => this.#tasks.delete(task));

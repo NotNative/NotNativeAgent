@@ -9,8 +9,13 @@ export async function dispatchIntegrationAssistRequest(request, response, contex
   if (request.method !== 'POST') return send(response, 405, { error: { code: 'method_not_allowed', message: 'method is not supported for this endpoint' } });
   requireIntegrationPermission(context.principal, 'desktop.session.assist');
   let id;
-  try { id = decodeURIComponent(match[1]); requireExternalId(id, 'session_id'); }
-  catch { throw new ContractError('session_id_invalid', 'session id is invalid'); }
+  try {
+    id = decodeURIComponent(match[1]);
+    requireExternalId(id, 'session_id');
+  }
+  catch {
+    throw new ContractError('session_id_invalid', 'session id is invalid');
+  }
   if (!context.integrationEngineHost?.generateAssist) throw new ContractError('desktop_engine_unavailable', 'integration assist generation is unavailable');
   return send(response, 200, await context.integrationEngineHost.generateAssist(id, context.principal, await readJsonBody(request)));
 }

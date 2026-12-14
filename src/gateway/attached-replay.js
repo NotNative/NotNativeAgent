@@ -18,8 +18,11 @@ export class AttachedReplayState {
     this.suppressed = {};
   }
 
-  load(state) { this.routes = state.routes; this.replies = state.replies;
-    this.operations = state.operations; this.suppressed = state.suppressed; }
+  load(state) { this.routes = state.routes;
+  this.replies = state.replies;
+    this.operations = state.operations;
+    this.suppressed = state.suppressed;
+    }
 
   async beginControl(updateId, action, targetId, suppressedIds = []) {
     if (this.operations[updateId]) return;
@@ -30,7 +33,9 @@ export class AttachedReplayState {
       for (const id of suppressedIds) delete this.suppressed[id];
       throw retainedUpdateError('gateway_state_full');
     }
-    try { await this.save(); }
+    try {
+      await this.save();
+    }
     catch { delete this.operations[updateId];
       for (const id of suppressedIds) delete this.suppressed[id];
       throw retainedUpdateError('gateway_state_write_failed'); }
@@ -44,8 +49,13 @@ export class AttachedReplayState {
       delete this.routes[updateId];
       throw retainedUpdateError('gateway_state_full');
     }
-    try { await this.save(); }
-    catch { delete this.routes[updateId]; throw retainedUpdateError('gateway_state_write_failed'); }
+    try {
+      await this.save();
+    }
+    catch {
+      delete this.routes[updateId];
+      throw retainedUpdateError('gateway_state_write_failed');
+    }
     return route;
   }
 
@@ -57,8 +67,13 @@ export class AttachedReplayState {
       this.replies = prior;
       throw retainedUpdateError('gateway_reply_queue_full');
     }
-    try { await this.save(); }
-    catch { this.replies = prior; throw retainedUpdateError('gateway_state_write_failed'); }
+    try {
+      await this.save();
+    }
+    catch {
+      this.replies = prior;
+      throw retainedUpdateError('gateway_state_write_failed');
+    }
   }
 
   async drain() {
@@ -69,7 +84,9 @@ export class AttachedReplayState {
         // Invariant: delivery follows durable inbound acknowledgment, so a rejected submission cannot replay after its failure reply arrives.
         if (this.inbox().some((update) => Number(update.update_id) === item.updateId)) continue;
         if (this.config.authorized_user_ids.includes(item.userId)) {
-          try { await this.api.sendMessage(item.chatId, item.text, this.controller.signal, this.controls(item.alias)); }
+          try {
+            await this.api.sendMessage(item.chatId, item.text, this.controller.signal, this.controls(item.alias));
+          }
           catch (error) {
             this.logger.record({ type: 'gateway_reply_delivery_failed', code: error.code ?? 'telegram_unavailable', outcome: 'failed' });
             this.retryAt = Date.now() + telegramRetryDelayMs(error);
@@ -77,20 +94,28 @@ export class AttachedReplayState {
           }
         }
         this.replies = this.replies.filter((reply) => reply.updateId !== item.updateId);
-        try { await this.save(); }
+        try {
+          await this.save();
+        }
         catch (error) {
           this.logger.record({ type: 'gateway_state_failed', code: error.code ?? 'gateway_state_write_failed', outcome: 'failed' });
           this.stop();
           break;
         }
       }
-    })().finally(() => { this.draining = null; });
+    })().finally(() => {
+      this.draining = null;
+    });
     return this.draining;
   }
 }
 
-export function gatewayStateBytes(state) { return Buffer.byteLength(serializeAtomicJson(state)); }
-export function retainedUpdateError(code) { return Object.assign(new Error(code), { code, retainUpdate: true }); }
+export function gatewayStateBytes(state) {
+  return Buffer.byteLength(serializeAtomicJson(state));
+}
+export function retainedUpdateError(code) {
+  return Object.assign(new Error(code), { code, retainUpdate: true });
+}
 
 export async function loadGatewayState(path) {
   let content;
@@ -101,8 +126,12 @@ export async function loadGatewayState(path) {
     throw error;
   }
   let value;
-  try { value = JSON.parse(content); }
-  catch { throw new ContractError('gateway_state_invalid', 'Gateway state is malformed; startup stopped to preserve replay evidence'); }
+  try {
+    value = JSON.parse(content);
+  }
+  catch {
+    throw new ContractError('gateway_state_invalid', 'Gateway state is malformed; startup stopped to preserve replay evidence');
+  }
   if (![2, 3, 4].includes(value?.version) || !Number.isSafeInteger(value.offset) || value.offset < 0
     || !Array.isArray(value.inbox) || value.inbox.length > MAX_DURABLE_UPDATES
     || value.inbox.some((item) => !Number.isSafeInteger(item?.update_id) || item.update_id < 0 || item.update_id >= value.offset)) {
@@ -167,7 +196,9 @@ async function readBoundedState(path) {
       throw new ContractError('gateway_state_invalid', 'Gateway state exceeds its bound; startup stopped to preserve replay evidence');
     }
     return buffer.subarray(0, length).toString('utf8');
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 function boundedReply(text, alias) {

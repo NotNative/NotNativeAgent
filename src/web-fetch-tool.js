@@ -115,7 +115,9 @@ export class WebFetchClient {
       if (!textType(contentType)) throw new ContractError('web_fetch_type_rejected', `WebFetch does not admit ${contentType || 'unknown content'}`);
       const bytes = await readBounded(response);
       let text;
-      try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
         throw new ContractError('web_fetch_encoding_invalid', 'WebFetch response was not valid UTF-8');
       }
       return Object.freeze({ url: url.href, status: response.status, contentType, bytes: bytes.length, text });
@@ -124,7 +126,9 @@ export class WebFetchClient {
 }
 
 export class WebFetchDestinationPolicy {
-  constructor(configPath = null) { this.configPath = configPath; }
+  constructor(configPath = null) {
+    this.configPath = configPath;
+  }
   async classify(url) {
     if (this.configPath) {
       const config = await loadWebFetchConfig(this.configPath);
@@ -139,7 +143,11 @@ function normalizeUrl(value) {
   // Why: raw whitespace is invalid in every URL, so removing it is a mechanically safe repair of
   // model tokenization artifacts; the boundary still rejects any value that is not a bare HTTP(S) URL.
   let url;
-  try { url = new URL(removeUrlWhitespace(value)); } catch { throw invalid(); }
+  try {
+    url = new URL(removeUrlWhitespace(value));
+  } catch {
+    throw invalid();
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw invalid();
   url.hash = '';
   return url;
@@ -246,6 +254,12 @@ function textType(value) {
   return value.startsWith('text/') || ['application/json', 'application/xml'].includes(value) || value.endsWith('+json') || value.endsWith('+xml');
 }
 
-function isRedirect(status) { return [301, 302, 303, 307, 308].includes(status); }
-function invalid() { return new ContractError('tool_schema_invalid', 'web_fetch requires one HTTP(S) URL without embedded credentials'); }
-function blocked() { return new ContractError('web_fetch_destination_blocked', 'WebFetch destination is private or reserved and its exact origin is not trusted'); }
+function isRedirect(status) {
+  return [301, 302, 303, 307, 308].includes(status);
+}
+function invalid() {
+  return new ContractError('tool_schema_invalid', 'web_fetch requires one HTTP(S) URL without embedded credentials');
+}
+function blocked() {
+  return new ContractError('web_fetch_destination_blocked', 'WebFetch destination is private or reserved and its exact origin is not trusted');
+}

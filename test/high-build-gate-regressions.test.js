@@ -18,6 +18,7 @@ async function fixture(name, content, spaced = false) {
   await writeFile(join(root, 'scripts', name), content);
   if (name === 'quality-gates.js') {
     await writeFile(join(root, 'scripts', 'quality-source-files.js'), await source('quality-source-files.js'));
+    await writeFile(join(root, 'scripts', 'source-layout.js'), await source('source-layout.js'));
   }
   return root;
 }

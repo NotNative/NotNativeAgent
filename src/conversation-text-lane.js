@@ -67,7 +67,9 @@ export function buildConversationTextLane(transcript, authorityIntents = []) {
       content_sha256: createHash('sha256').update(content).digest('hex'),
     });
   }
-  selected.forEach((item, position) => { item.index = position; });
+  selected.forEach((item, position) => {
+    item.index = position;
+  });
   const contentBytes = MAX_TOTAL_BYTES - remaining;
   return Object.freeze({
     assembled_by: ASSEMBLED_BY, source: LANE_SOURCE,

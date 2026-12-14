@@ -37,7 +37,9 @@ export async function sweepWorkspaceModels(workspace, options = {}) {
     seen.add(key);
     rows.push(Object.freeze(row));
     // Why: rows appear as each connection answers so the surface fills instead of blocking.
-    try { onRow(rows.at(-1)); } catch { /* Invariant: a render failure cannot stop the sweep. */ }
+    try {
+      onRow(rows.at(-1));
+    } catch { /* Invariant: a render failure cannot stop the sweep. */ }
   };
   // Every configured selection is reachable evidence even when its endpoint cannot enumerate models.
   for (const profile of profiles) emit(rowFor(profile, profile.model, 'configured'));

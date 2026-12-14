@@ -11,7 +11,9 @@ export async function missingFinalNewline(path) {
     const { bytesRead } = await handle.read(last, 0, 1, size - 1);
     if (bytesRead !== 1) throw new ContractError('persistence_read_incomplete', 'journal final byte could not be read');
     return last[0] !== 0x0a;
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function writeFully(handle, buffer) {

@@ -29,7 +29,9 @@ export function configureEviction(workspace, options = {}) {
   workspace.eviction = state;
   if (idleMs === 0) return state;
   state.timer = setInterval(() => {
-    try { evictIdleSessions(workspace); }
+    try {
+      evictIdleSessions(workspace);
+    }
     catch { /* a sweep failure must never take the surface down */ }
   }, state.sweepMs);
   state.timer.unref?.();

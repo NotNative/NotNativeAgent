@@ -38,7 +38,9 @@ async function rollbackCreatedParents(createdRoot, leafParent) {
   const relation = relative(boundary, current);
   if (relation === '..' || relation.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(relation)) return null;
   while (true) {
-    try { await rmdir(current); }
+    try {
+      await rmdir(current);
+    }
     catch (error) {
       return ['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)
         ? null : error.code ?? 'tool_parent_rollback_failed';

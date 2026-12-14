@@ -181,7 +181,9 @@ export class ToolLoop {
     // Invariant: a sibling failure cannot erase a completed tool's durable result.
     for (const item of items) {
       if (item.finished || !item.result) continue;
-      try { await this.#commit(item, active); }
+      try {
+        await this.#commit(item, active);
+      }
       catch { /* Preserve the original step failure. */ }
     }
   }
@@ -333,14 +335,22 @@ export class ToolLoop {
         });
       }
       const group = items.slice(index, end);
-      for (const item of group) { assertTurnActive(active); await this.#review(item, active); }
+      for (const item of group) {
+        assertTurnActive(active);
+        await this.#review(item, active);
+      }
       const approved = group.filter((item) => item.decision?.outcome === 'approve');
-      if (approved.length === 0) { index = end; continue; }
+      if (approved.length === 0) {
+        index = end;
+        continue;
+      }
       this.state.transition('executing_tools', { trigger: 'approved_tools', turnId: active.turnId });
       // Invariant: every approval is obtained immediately before its execution group. A long
       // earlier tool cannot consume the approval lifetime of a later independent request.
       if (parallelGroup === null) {
-        await this.#execute(approved[0], active); index = end; continue;
+        await this.#execute(approved[0], active);
+        index = end;
+        continue;
       }
       const limit = boundedParallelLimit(
         await this.parallelLimit(parallelGroup, active.controller.signal),
@@ -409,7 +419,9 @@ function restoredPendingSettlements(records) {
 }
 
 function recordSettlementTelemetry(telemetry, status, detail, correlation) {
-  try { telemetry?.record('tool.settlement', status, detail, correlation); }
+  try {
+    telemetry?.record('tool.settlement', status, detail, correlation);
+  }
   catch { /* Observability cannot change a durable settlement outcome. */ }
 }
 

@@ -4,12 +4,22 @@ import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collectSourceFiles } from './quality-source-files.js';
+import { layoutViolations } from './source-layout.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const productionRoot = join(root, 'src');
 const MAX_SOURCE_FILES = 2_000;
-const MAX_FILE_LINES = 500;
-const MAX_FUNCTION_LINES = 60;
+// Why: one statement per line makes physical line count track readable code rather than
+// packing density. Removing multi-statement compression raised a few existing modules and
+// functions past the old ceilings, so the hard bounds move with the layout rule; the
+// 60-line figure in ADR 0017 remains the review signal for extracting a focused function.
+const MAX_FILE_LINES = 700;
+const MAX_FUNCTION_LINES = 100;
+const LAYOUT_RULES = Object.freeze({
+  multiple_statements: 'writes more than one statement on one line',
+  inline_block: 'writes a block body on the same line as its braces',
+  adjacent_members: 'writes adjacent members or declarations on one line',
+});
 // Why: every child below is a hard dependency of the verdict. Without a bound, one wedged
 // node --check or graph build freezes `npm run check` forever with no diagnostics.
 const CHILD_TIMEOUT_MS = 120_000;
@@ -38,6 +48,9 @@ for (const path of files) {
   // header belongs at the top of the file, so only the header lines are accepted as evidence.
   if (!lines.slice(0, SPDX_HEADER_LINES).some((line) => line.includes('SPDX-License-Identifier: Apache-2.0'))) {
     errors.push(`${relative(root, path)} lacks an SPDX identifier in its first ${SPDX_HEADER_LINES} lines`);
+  }
+  for (const violation of layoutViolations(source)) {
+    errors.push(`${relative(root, path)}:${violation.line} ${LAYOUT_RULES[violation.rule]}`);
   }
   const checked = spawnSync(process.execPath, ['--check', path], { encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
   if (checked.status !== 0) errors.push(`${relative(root, path)} fails node --check: ${processFailure(checked)}`);

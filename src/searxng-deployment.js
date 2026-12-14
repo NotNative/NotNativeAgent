@@ -67,7 +67,9 @@ export class SearxngDeployment {
 
   async remove() {
     const composePath = join(this.root, 'compose.yaml');
-    try { await access(this.root); } catch (error) {
+    try {
+      await access(this.root);
+    } catch (error) {
       if (error.code === 'ENOENT') {
         return Object.freeze({ removed: false, managed: true, endpoint: MANAGED_SEARXNG_ENDPOINT });
       }
@@ -149,7 +151,9 @@ export class SearxngDeployment {
         if (checked?.ok === true) return checked;
         latest = new ContractError('web_search_upstream_degraded',
           'Managed SearXNG did not return a usable search result');
-      } catch (error) { latest = error; }
+      } catch (error) {
+        latest = error;
+      }
       if (attempt + 1 < HEALTH_ATTEMPTS) await this.wait(HEALTH_POLL_INTERVAL_MS);
     }
     if (latest?.code === 'web_search_upstream_degraded') throw latest;
@@ -188,13 +192,18 @@ function isPortAvailable(port, host) {
 }
 
 async function writeIfMissing(path, content) {
-  try { await writeFile(path, content, { flag: 'wx', mode: 0o600 }); } catch (error) {
+  try {
+    await writeFile(path, content, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
 }
 
 async function fileExists(path) {
-  try { await access(path); return true; } catch (error) {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
     if (error.code === 'ENOENT') return false;
     throw error;
   }

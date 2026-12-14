@@ -28,7 +28,10 @@ export async function loadEarlierTranscriptPage(workspace, limit = 100) {
     // empty event page (tool_request-only records, uncommitted candidates, a page
     // ending at a conversation reset) must not consume the cursor.
     if (events.length === 0) {
-      if (page.hasMore) { view.beforeSequence = page.beforeSequence; view.hasMore = true; }
+      if (page.hasMore) {
+        view.beforeSequence = page.beforeSequence;
+        view.hasMore = true;
+      }
       else view.hasMore = false;
       return false;
     }
@@ -42,5 +45,7 @@ export async function loadEarlierTranscriptPage(workspace, limit = 100) {
     // Why: scroll paging is observability — a torn-down session or an unreadable
     // journal must not crash the wheel handler; the cursor stays put for a retry.
     return false;
-  } finally { IN_FLIGHT.delete(view); }
+  } finally {
+    IN_FLIGHT.delete(view);
+  }
 }

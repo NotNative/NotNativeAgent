@@ -32,8 +32,13 @@ export class NnmGovernanceReceipts {
     const sessions = new Set(input.sessionIds ?? []);
     const project = receiptProjectFingerprint(input.workspaceRoot);
     let content;
-    try { content = await this.read(this.path, 'utf8'); }
-    catch (error) { if (error?.code === 'ENOENT') return Object.freeze([]); throw error; }
+    try {
+      content = await this.read(this.path, 'utf8');
+    }
+    catch (error) {
+      if (error?.code === 'ENOENT') return Object.freeze([]);
+      throw error;
+    }
     assertBoundedReceiptContent(content);
     const found = new Map();
     const conflicted = new Set();
@@ -47,8 +52,14 @@ export class NnmGovernanceReceipts {
         // Why: NNM writes turn-analysis and hygiene receipts to the same journal.
         if (value?.contract === 'nnm.hygiene-receipt/1.0') continue;
         parsed = normalize(value);
-      } catch { malformedLines += 1; continue; }
-      if (conflicted.has(parsed.receipt_id)) { malformedLines += 1; continue; }
+      } catch {
+        malformedLines += 1;
+        continue;
+      }
+      if (conflicted.has(parsed.receipt_id)) {
+        malformedLines += 1;
+        continue;
+      }
       const previous = found.get(parsed.receipt_id);
       if (previous && !isDeepStrictEqual(previous, parsed)) {
         const sameAttribution = previous.session_id === parsed.session_id
@@ -56,13 +67,18 @@ export class NnmGovernanceReceipts {
         // Why: NNM reuses an ID when a failed analyzer attempt is retried for the same turn.
         if (!sameAttribution || previous.status === 'completed'
             || writerUtcTimestampKey(parsed.completed_at) <= writerUtcTimestampKey(previous.completed_at)) {
-          found.delete(parsed.receipt_id); conflicted.add(parsed.receipt_id); malformedLines += 1; continue;
+          found.delete(parsed.receipt_id);
+          conflicted.add(parsed.receipt_id);
+          malformedLines += 1;
+          continue;
         }
       }
       found.set(parsed.receipt_id, parsed);
     }
     if (malformedLines > 0) {
-      try { this.onDiagnostic?.({ code: 'nnm_receipt_lines_malformed', count: malformedLines }); }
+      try {
+        this.onDiagnostic?.({ code: 'nnm_receipt_lines_malformed', count: malformedLines });
+      }
       catch { /* Diagnostics cannot change receipt admission. */ }
     }
     return Object.freeze([...found.values()].filter((receipt) => receipt.project_fingerprint === project

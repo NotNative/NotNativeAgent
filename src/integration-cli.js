@@ -57,7 +57,9 @@ async function runActivatedIntegrationCommand(paths, options, activation) {
       host: '127.0.0.1', port: 0,
     });
   } catch (error) {
-    try { await lifecycle.close(); }
+    try {
+      await lifecycle.close();
+    }
     catch (shutdownError) {
       if (Object.isExtensible(error)) error.secondaryFailures = [...(error.secondaryFailures ?? []), shutdownError];
     }
@@ -70,8 +72,12 @@ async function runActivatedIntegrationCommand(paths, options, activation) {
     // Security: stdout is one readiness frame for the owning local process; the token is not logged.
     output.write(`${JSON.stringify({ type: 'ready', protocol: activation.protocol, endpoint, instance_id: instanceId, token })}\n`);
     await waitForShutdown(options.signal, service.server);
-  } catch (error) { failure = error; }
-  try { await closeIntegrationLifecycle(service, lifecycle); } catch (error) {
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await closeIntegrationLifecycle(service, lifecycle);
+  } catch (error) {
     if (!failure) failure = error;
     else if (Object.isExtensible(failure)) failure.secondaryFailures = [...(failure.secondaryFailures ?? []), error];
   }
@@ -81,8 +87,14 @@ async function runActivatedIntegrationCommand(paths, options, activation) {
 
 async function closeIntegrationLifecycle(service, lifecycle) {
   let failure;
-  try { await service.close(); } catch (error) { failure = error; }
-  try { await lifecycle.close(); } catch (error) {
+  try {
+    await service.close();
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await lifecycle.close();
+  } catch (error) {
     if (!failure) failure = error;
     else if (Object.isExtensible(failure)) failure.secondaryFailures = [...(failure.secondaryFailures ?? []), error];
   }
@@ -139,8 +151,12 @@ export async function createIntegrationEngineHost(paths, options = {}) {
   // Read again per request so the UI does not freeze a startup-only catalog.
   host.readIntegrationSkillsInventory = async () => {
     const skills = new SkillRegistry({ roots: skillRoots });
-    try { await skills.initialize(); }
-    catch { throw new ContractError('desktop_skills_unavailable', 'NNA skill discovery is unavailable'); }
+    try {
+      await skills.initialize();
+    }
+    catch {
+      throw new ContractError('desktop_skills_unavailable', 'NNA skill discovery is unavailable');
+    }
     return integrationSkillsInventory(skills.catalog());
   };
   return initializeIntegrationHost(host);
@@ -176,9 +192,14 @@ async function createSelectedIntegrationEngine(paths, options, startupConfig, ac
 }
 
 async function initializeIntegrationHost(host) {
-  try { await host.initialize(); return host; }
+  try {
+    await host.initialize();
+    return host;
+  }
   catch (error) {
-    try { await host.shutdown(); }
+    try {
+      await host.shutdown();
+    }
     catch (cleanup) {
       const cause = new AggregateError([error, cleanup], 'integration host initialization and cleanup failed.');
       throw new ContractError('desktop_setup_cleanup_failed', 'integration host cleanup failed. Restart the native process before retrying.', { cause });
@@ -207,13 +228,19 @@ async function readIntegrationManifest(path) {
       }
       if (size > INTEGRATION_MANIFEST_LIMIT) throw oversizedIntegrationManifest();
       bytes = buffer.subarray(0, size);
-    } finally { await file.close(); }
+    } finally {
+      await file.close();
+    }
   } catch (error) {
     if (error instanceof ContractError) throw error;
     throw new ContractError('desktop_manifest_unavailable', 'integration integration requires the NNA manifest', { cause: error });
   }
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-  catch (error) { throw new ContractError('desktop_manifest_invalid', 'integration integration manifest is invalid', { cause: error }); }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  }
+  catch (error) {
+    throw new ContractError('desktop_manifest_invalid', 'integration integration manifest is invalid', { cause: error });
+  }
 }
 
 function oversizedIntegrationManifest() {

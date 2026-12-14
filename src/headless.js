@@ -19,7 +19,8 @@ export async function runHeadless(input, output, diagnostics, options = {}) {
   let engine = null;
   let ingress = null;
   let cleanShutdown = false;
-  let activeRequestId = null; let unregisterFatalCleanup = () => undefined;
+  let activeRequestId = null;
+  let unregisterFatalCleanup = () => undefined;
   const owned = new Set();
   try {
     for await (const line of interruptibleLines(input, writer, () => options.maxLineBytes
@@ -30,7 +31,8 @@ export async function runHeadless(input, output, diagnostics, options = {}) {
       activeRequestId = command.request_id;
       if (!engine) {
         const initialized = await initialize(command, writer, logger, options);
-        engine = initialized.engine; unregisterFatalCleanup = options.fatalBoundary?.registerCleanup(() => engine.shutdown({ request_id: 'fatal_process_shutdown', type: 'shutdown' })) ?? unregisterFatalCleanup;
+        engine = initialized.engine;
+        unregisterFatalCleanup = options.fatalBoundary?.registerCleanup(() => engine.shutdown({ request_id: 'fatal_process_shutdown', type: 'shutdown' })) ?? unregisterFatalCleanup;
         ingress = initialized.ingress;
         continue;
       }
@@ -95,7 +97,9 @@ async function initialize(command, writer, logger, options) {
   const storeRoot = options.storeRoot ?? paths.sessions;
   if (command.require_existing_session === true) {
     if (!command.session_id) throw new ContractError('session_id_required', 'resuming a session requires session_id');
-    try { await access(join(storeRoot, `${sessionId}.journal.ndjson`)); }
+    try {
+      await access(join(storeRoot, `${sessionId}.journal.ndjson`));
+    }
     catch (error) {
       if (error?.code === 'ENOENT') throw new ContractError('session_missing', 'the requested durable session was not found');
       throw error;
@@ -127,7 +131,9 @@ async function refreshIngressWindow(engine) {
     const runtime = await engine.modelRuntime.resolve(engine.router, route);
     engine.ingressContextWindowTokens = Number.isSafeInteger(runtime.contextWindowTokens) && runtime.contextWindowTokens > 0
       ? runtime.contextWindowTokens : null;
-  } catch { engine.ingressContextWindowTokens = null; }
+  } catch {
+    engine.ingressContextWindowTokens = null;
+  }
 }
 
 function headlessWindowTokens(engine) {
@@ -212,7 +218,9 @@ async function dispatch(command, ingress, engine, writer, logger) {
 async function initializeLogger(options, diagnostics) {
   if (!options.logger && !options.logPath) return null;
   const logger = options.logger ?? new StructuredLog({ path: options.logPath });
-  try { return await logger.initialize(); }
+  try {
+    return await logger.initialize();
+  }
   catch {
     diagnostics.write('nna: structured_log_unavailable\n');
     return null;
@@ -234,7 +242,9 @@ export class ProtocolWriter {
     this.stream = stream;
     this.maxQueuedBytes = limits?.maxQueuedBytes ?? physicalWireAllowance(32000);
     this.maxLineBytes = limits?.maxLineBytes ?? physicalWireAllowance(32000);
-    this.failure = new Promise((_resolve, reject) => { this.#rejectFailure = reject; });
+    this.failure = new Promise((_resolve, reject) => {
+      this.#rejectFailure = reject;
+    });
     this.failure.catch(() => undefined);
     stream.on('error', (error) => this.#fail(error));
   }
@@ -249,7 +259,9 @@ export class ProtocolWriter {
     }
     this.#pendingBytes += bytes;
     const operation = this.#tail.then(() => this.#send(line))
-      .finally(() => { this.#pendingBytes -= bytes; });
+      .finally(() => {
+        this.#pendingBytes -= bytes;
+      });
     this.#tail = operation;
     return operation;
   }
@@ -258,9 +270,13 @@ export class ProtocolWriter {
     await this.#tail;
   }
 
-  get failed() { return this.#failure; }
+  get failed() {
+    return this.#failure;
+  }
 
-  get pendingBytes() { return this.#pendingBytes; }
+  get pendingBytes() {
+    return this.#pendingBytes;
+  }
 
   async #send(line) {
     if (this.#failure) throw this.#failure;

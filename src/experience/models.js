@@ -43,7 +43,9 @@ export async function qualifyWorkspaceModel(workspace) {
     const code = ['qualification_timeout', 'qualification_output_too_large'].includes(error?.code)
       ? error.code : 'qualification_unavailable';
     // Why: a failed transport is not evidence of a model dialect defect.
-    try { engine.telemetry?.record('model.qualification', 'failed', { code, model: route.model, provider_profile: route.profile.id }); }
+    try {
+      engine.telemetry?.record('model.qualification', 'failed', { code, model: route.model, provider_profile: route.profile.id });
+    }
     catch { /* Invariant: diagnostic failure cannot replace the qualification outcome. */ }
     throw new ContractError(code, 'Model qualification could not complete.');
   }

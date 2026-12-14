@@ -67,7 +67,8 @@ function migrateConnections(manifest) {
       connections.push(connection);
     }
     const selection = selectionRecord(provider, connection.id);
-    providerToConnection.set(provider.id ?? 'manifest-primary', selection.id);    selections.push(selection);
+    providerToConnection.set(provider.id ?? 'manifest-primary', selection.id);
+    selections.push(selection);
   }
   if (connections.length === 0) return;
   manifest.connections = connections;

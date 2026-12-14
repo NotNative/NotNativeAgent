@@ -19,7 +19,9 @@ async function layers(settings) {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
       result.push({ path, scope: resolve(path) === settings.customPath ? 'custom' : 'user', document: {} });
-    } finally { await handle?.close(); }
+    } finally {
+      await handle?.close();
+    }
   }
   return result;
 }
@@ -53,7 +55,8 @@ export async function writeProvider(settings, id, config, scope = 'user') {
 export async function removeProvider(settings, id, scope) {
   validateProviderID(id);
   if (!['user', 'custom', 'all'].includes(scope)) throw invalid('Remove provider configuration with scope=user, custom or all; remove keys through credential routes');
-  const entries = await layers(settings); let removed = false;
+  const entries = await layers(settings);
+  let removed = false;
   if (scope === 'custom' && !entries.some((entry) => entry.scope === scope)) throw invalid('The requested OpenCode configuration scope is not configured');
   const selected = entries.filter((entry) => scope === 'all' || entry.scope === scope);
   if (!selected.some((entry) => Object.hasOwn(entry.document.providers ?? {}, id))) return { success: true, removed: false, requiresReload: false };
@@ -68,7 +71,8 @@ export async function removeProvider(settings, id, scope) {
     for (const field of ['enabled_providers', 'disabled_providers']) {
       if (Array.isArray(document[field])) document[field] = document[field].filter((providerID) => providerID !== id);
     }
-    await persistAtomicJson(entry.path, document); removed ||= present;
+    await persistAtomicJson(entry.path, document);
+    removed ||= present;
   }
   return { success: true, removed, requiresReload: false };
 }

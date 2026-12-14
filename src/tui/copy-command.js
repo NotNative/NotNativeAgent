@@ -25,7 +25,9 @@ export async function handleCopyCommand(argument, workspace) {
   }
   let result;
   recordClipboard(workspace, 'started', { type: 'copy', source: 'command' });
-  try { result = await workspace.options.clipboard(response.content); }
+  try {
+    result = await workspace.options.clipboard(response.content);
+  }
   catch (error) {
     recordClipboard(workspace, 'failed', { type: 'copy', source: 'command', code: error?.code ?? 'clipboard_operation_failed' });
     throw error;

@@ -40,7 +40,9 @@ async function boundedProviderOperation(operationFactory, timeoutMs, code, messa
       reject(new ContractError(code, message, true));
     }, timeoutMs);
   });
-  try { return validate(await Promise.race([operation, timeout])); }
+  try {
+    return validate(await Promise.race([operation, timeout]));
+  }
   finally {
     clearTimeout(timer);
     if (!controller.signal.aborted) controller.abort();

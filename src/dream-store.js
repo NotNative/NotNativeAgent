@@ -44,7 +44,9 @@ export class DreamStore {
     this.initializing = null;
     this.closeRequested = false;
   }
-  setObserver(observer) { this.observe = typeof observer === 'function' ? observer : null; }
+  setObserver(observer) {
+    this.observe = typeof observer === 'function' ? observer : null;
+  }
   transaction(action) {
     this.#ready();
     if (typeof action !== 'function' || this.pendingObservations !== null) {
@@ -67,7 +69,11 @@ export class DreamStore {
       return value;
     } catch (error) {
       let rollbackFailure = null;
-      try { this.db.exec('ROLLBACK'); } catch (failure) { rollbackFailure = failure; }
+      try {
+        this.db.exec('ROLLBACK');
+      } catch (failure) {
+        rollbackFailure = failure;
+      }
       this.pendingObservations = null;
       if (rollbackFailure) throw new AggregateError([error, rollbackFailure], 'dream transaction and rollback failed');
       throw error;
@@ -174,7 +180,10 @@ export class DreamStore {
     if (!TERMINAL.has(state)) throw new ContractError('dream_state_invalid', 'dream run requires a terminal state');
     const current = this.run(id);
     if (!current) throw new ContractError('dream_run_missing', 'dream run does not exist');
-    if (TERMINAL.has(current.state)) { this.activeRunIds.delete(id); return current; }
+    if (TERMINAL.has(current.state)) {
+      this.activeRunIds.delete(id);
+      return current;
+    }
     const now = new Date().toISOString();
     const update = this.db.prepare(`UPDATE dream_runs SET state=?, finished_at=?, result_code=?,
       duration_ms=?, input_tokens=?, output_tokens=?, output_fingerprint=? WHERE id=? AND state=?`)
@@ -183,7 +192,10 @@ export class DreamStore {
     if (update.changes === 0) {
       const winner = this.run(id);
       if (!winner) throw new ContractError('dream_run_missing', 'dream run does not exist');
-      if (TERMINAL.has(winner.state)) { this.activeRunIds.delete(id); return winner; }
+      if (TERMINAL.has(winner.state)) {
+        this.activeRunIds.delete(id);
+        return winner;
+      }
       throw new ContractError('dream_state_invalid', 'dream run changed during completion');
     }
     const finished = this.run(id);
@@ -191,7 +203,10 @@ export class DreamStore {
     this.#observed('finished', finished);
     return finished;
   }
-  run(id) { this.#ready(); return this.db.prepare('SELECT * FROM dream_runs WHERE id = ?').get(id) ?? null; }
+  run(id) {
+    this.#ready();
+    return this.db.prepare('SELECT * FROM dream_runs WHERE id = ?').get(id) ?? null;
+  }
   recent(limit = 50) {
     this.#ready();
     const bounded = Number.isSafeInteger(limit) ? Math.max(1, Math.min(500, limit)) : 50;
@@ -369,7 +384,10 @@ export class DreamStore {
     };
   }
   close() {
-    if (this.initializing) { this.closeRequested = true; return; }
+    if (this.initializing) {
+      this.closeRequested = true;
+      return;
+    }
     if (!this.db) return;
     try {
       for (const id of this.activeRunIds) {
@@ -378,19 +396,31 @@ export class DreamStore {
       }
     } finally {
       this.activeRunIds.clear();
-      try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
+      try {
+        this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      }
       finally {
         // Why: nulled in nested finallys — a close() that throws must still leave the
         // store torn down, or #ready() keeps passing against a half-closed connection
         // and a later initialize() short-circuits on the stale db field.
-        try { this.db.close(); }
-        finally { this.db = null; this.ownerIdentity = null; }
+        try {
+          this.db.close();
+        }
+        finally {
+          this.db = null;
+          this.ownerIdentity = null;
+        }
       }
     }
   }
   #observed(phase, run) {
-    if (this.pendingObservations !== null) { this.pendingObservations.push({ phase, run }); return; }
-    try { this.observe?.(Object.freeze({ phase, run: Object.freeze({ ...run }) })); }
+    if (this.pendingObservations !== null) {
+      this.pendingObservations.push({ phase, run });
+      return;
+    }
+    try {
+      this.observe?.(Object.freeze({ phase, run: Object.freeze({ ...run }) }));
+    }
     catch { /* maintenance observability cannot break maintenance durability */ }
   }
   // Why: a re-entrancy shim — the coordinator's #commitStage already wraps whole
@@ -422,7 +452,9 @@ export class DreamStore {
     for (const row of this.db.prepare("SELECT * FROM dream_packets WHERE state='pending'").all()) this.#packetValue(row);
     for (const row of this.db.prepare('SELECT * FROM improvement_candidates').all()) this.#candidateValue(row);
   }
-  #ready() { if (!this.db || !this.ownerIdentity) throw new ContractError('dream_store_unavailable', 'dream state store is not initialized'); }
+  #ready() {
+    if (!this.db || !this.ownerIdentity) throw new ContractError('dream_store_unavailable', 'dream state store is not initialized');
+  }
   #assertNotClosing() {
     if (this.closeRequested) throw new ContractError('dream_store_unavailable', 'dream store closed during initialization');
   }
