@@ -1,8 +1,7 @@
 # Architecture decision 0075: desktop GUI surface retirement
 
-Status: accepted. Supersedes the desktop GUI distribution and operator surface of
-[ADR 0073](0073-desktop-surface-identity.md); that decision's `desktop` naming rule
-continues to govern the retained integration backend.
+Status: accepted. Supersedes the desktop GUI distribution and operator surface described by
+the retired desktop surface identity decision.
 
 ## Decision
 
@@ -43,8 +42,8 @@ for embedding; the Console, headless host protocol, and Telegram gateway are unc
 
 ## Compatibility
 
-This is a clean break on the same basis as ADR 0073: no meaningful installed base and
-no kept path that reads GUI state. Desktop state documents under `~/.nna` (activation
+This is a clean break: there is no meaningful installed base and no kept path that reads
+GUI state. Desktop state documents under `~/.nna` (activation
 journals, install slots, service identity, package registrations) are orphaned, not
 migrated; the uninstaller's marker-checked deletion of `~/.nna` already covers them.
 Stable error codes whose only owners are deleted components are removed from the
@@ -58,5 +57,5 @@ no recovery path depends on them.
 - The repository graph loses the activation, install, migration, and service-supervision
   clusters from the integration component.
 - `docs/DESKTOP_INTEGRATION.md` retires with the operator surface it documents.
-- Future hosted surfaces follow ADR 0073's identity rule and reach NNA through the
+- Future hosted surfaces use a name that describes what they are and reach NNA through the
   integration child or the OpenCode surface, not through an installed GUI package.

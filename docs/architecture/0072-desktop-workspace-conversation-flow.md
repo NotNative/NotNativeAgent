@@ -1,5 +1,10 @@
 # Desktop workspace and conversation flow
 
+Status: partially superseded by ADR 0075 and ADR 0076. The desktop GUI client, sidebar,
+composer, and presentation-storage contracts below retired with the desktop GUI. The retained
+integration backend continues the workspace admission, conversation creation, idempotency,
+fork, and session persistence contracts.
+
 The native admission service owns executable workspace identities. The desktop sidebar and
 composer consume one shared inventory projection. Concurrent readers share one request. A
 successful admission supersedes earlier reads; responses from a previous connection are discarded.

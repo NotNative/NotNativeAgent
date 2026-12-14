@@ -221,10 +221,11 @@ parks for operator attention after three equivalent failures while unique progre
 the generous step limit. Contributions and feedback are welcome and voluntary;
 they are not additional license conditions.
 
-See the [runtime architecture](docs/architecture/0001-runtime.md),
+See the [architecture decision index](docs/architecture/README.md), the
+[runtime architecture](docs/architecture/0001-runtime.md),
 [recovery architecture](docs/architecture/0003-recovery.md),
 [Reliability Engine architecture](docs/architecture/0013-reliability-engine.md),
-[generated repository graph](docs/architecture/repository-graph.md),
 [attachments, memory, and MCP architecture](docs/architecture/0004-attachments-memory-mcp.md),
 [operator-product architecture](docs/architecture/0005-operator-product.md), and
-[durable conversation work](docs/architecture/0008-conversation-work.md).
+[durable conversation work](docs/architecture/0008-conversation-work.md). Run
+`npm run graph:build` to generate the local repository graph.

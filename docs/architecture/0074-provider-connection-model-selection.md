@@ -1,6 +1,8 @@
 # Architecture decision 0074: provider connections and model selections
 
-Status: accepted for slice 0 (decision record). Slices 1-5 implement it.
+Status: accepted and implemented. The desktop surface notes below are historical after the
+desktop GUI retirement (ADR 0075); the connection, model selection, routing, and migration
+contracts remain active.
 
 This decision replaces the stored *provider profile* record with two records:
 a **provider connection** and a **model selection**. It also removes the

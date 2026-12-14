@@ -97,9 +97,9 @@ export function normalizeOpenCodeConfig(value) {
   }
   const username = normalizeUsername(value.username ?? DEFAULT_OPENCODE_CONFIG.username);
   const password = normalizeOptionalSecret(value.password);
-  // Why: binding beyond loopback is an explicit operator decision that keeps
-  // its auth surface active (ADR 0020); an unauthenticated exposed bind fails
-  // closed at configuration time instead of opening a network-listening agent.
+  // Why: binding beyond loopback is an explicit operator decision; an exposed
+  // bind must keep its auth surface active and fails closed at configuration
+  // time instead of opening a network-listening agent without credentials.
   if (!isLoopbackHostname(hostname) && !password) {
     throw new ContractError('opencode_bind_exposed_requires_password', 'an opencode bind beyond loopback requires Basic auth credentials');
   }

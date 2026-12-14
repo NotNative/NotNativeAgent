@@ -1,9 +1,7 @@
-# Git holds only the product code and user-facing docs. Everything below is
-# local-only development/evidence material (gate contracts stay: the two
-# terminology JSONs are re-included by their explicit paths and stay tracked).
+# Git holds the product code, active architecture decisions, and user-facing docs.
+# Local-only planning, retired decision history, and generated evidence stay ignored.
 /docs/planning/
 /desktop/docs/planning/
-/docs/architecture/*.md
 /docs/architecture/repository-graph.json
 /docs/architecture/repository-graph.md
 /docs/architecture/controlled-language-report.json

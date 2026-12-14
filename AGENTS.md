@@ -12,7 +12,8 @@
 
 - Runtime and Console code lives in `src/`.
 - Bundled skills and product assets live in `resources/`.
-- Architecture decisions and operator documentation live in `docs/`.
+- Active architecture decisions live in `docs/architecture/` (start at the index); operator documentation lives in `docs/`.
+  Retired decision history and planning artifacts stay local under ignored `docs/planning/`.
 - Tests live in `test/`.
 - Local development artifacts belong in ignored directories or `NNA.md`, never in shipped source.
 
@@ -20,7 +21,7 @@
 
 - Follow [ADR 0017](docs/architecture/0017-engineering-standards.md) for POWER10 and GUI-POWER10.
 - Follow [ADR 0016](docs/architecture/0016-controlled-technical-language.md) for NNA controlled technical language.
-- Read the applicable architecture decisions before changing a subsystem or public contract.
+- Read the applicable decisions in `docs/architecture/` before changing a subsystem or public contract.
 - Use `Why:`, `Invariant:`, `Compatibility:`, or `Security:` comments for durable, non-obvious rationale.
 - Do not add rationale comments that merely restate code or defend behavior that should be corrected.
 
