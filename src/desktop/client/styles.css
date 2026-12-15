@@ -172,6 +172,12 @@ a:hover { text-decoration: underline; }
   text-align: left;
 }
 .section-header.clickable:hover { color: var(--text); }
+.section-toggle {
+  display: inline-flex; align-items: center; gap: 5px; flex: 1; min-width: 0;
+  border: 0; background: transparent; padding: 4px 2px; color: var(--text-muted);
+  text-align: left; border-radius: 6px;
+}
+.section-toggle:hover { color: var(--text); background: var(--surface-3); }
 .section-title {
   display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.075em;

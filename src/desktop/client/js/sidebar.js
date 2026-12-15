@@ -1,24 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
+import { sidebarModel } from './sidebar-model.js';
 
 export function renderSidebar(root, app) {
   const { state } = app;
-  const projects = state.projects;
-  const visible = state.sessions.filter((session) => session.archivedAt === null);
-  const activeSessions = visible
-    .filter((session) => session.workState === 'open' && session.activeAt !== null)
-    .sort((left, right) => (right.activeAt ?? 0) - (left.activeAt ?? 0))
-    .slice(0, 30);
-  const chatSessions = sortSessions(visible.filter((session) => session.destination?.kind === 'chats'));
-  const archived = state.sessions
-    .filter((session) => session.archivedAt !== null)
-    .sort((left, right) => (right.archivedAt ?? 0) - (left.archivedAt ?? 0));
+  const model = sidebarModel(state.sessions, state.projects);
   const scroll = h('div', { class: 'sidebar-scroll' },
-    renderSection('Active', activeSessions, app, { empty: 'Open a chat to add it to Active.', showDestination: true }),
-    renderChatsSection(chatSessions, app),
-    renderProjectsSection(projects, visible, app),
-    renderArchiveSection(archived, state.trash, state, app));
+    renderActiveSection(model.active, state, app),
+    renderChatsSection(model.chats, state, app),
+    renderProjectsSection(state.projects, model.projectGroups, state, app),
+    renderArchiveSection(model.archived, state.trash, state, app));
   const connectionLabel = state.connection === 'connected' ? 'Service connected' : state.connection === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
   mount(root, h('div', { class: 'sidebar-inner' },
     h('div', { class: 'brand-row' },
@@ -48,67 +40,86 @@ export function renderSidebar(root, app) {
         h('span', null, themeLabel(state.preferences.theme)))))));
 }
 
-function renderSection(title, sessions, app, options = {}) {
-  const header = h('div', { class: 'section-header' },
-    h('span', { class: 'section-title' }, title, sessions.length ? h('span', { class: 'section-count' }, sessions.length) : null));
-  const body = sessions.length === 0
-    ? (options.empty ? h('div', { class: 'section-empty' }, options.empty) : null)
-    : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, options)));
-  return h('section', { class: `sidebar-section section-${title.toLowerCase()}`, attrs: { 'aria-label': title } }, header, body);
+function sectionOpen(state, key) {
+  return state.sidebar.collapsedSections?.has(key) !== true;
 }
 
-function renderChatsSection(sessions, app) {
-  const header = h('div', { class: 'section-header' },
-    h('span', { class: 'section-title' }, 'Chats', sessions.length ? h('span', { class: 'section-count' }, sessions.length) : null),
+function sectionHeader(app, state, key, title, count, options = {}) {
+  const open = key === 'archive' ? state.sidebar.showArchive === true : sectionOpen(state, key);
+  const toggle = () => {
+    if (key === 'archive') app.actions.toggleArchiveSection();
+    else app.actions.toggleSection(key);
+  };
+  return h('div', { class: 'section-header' },
     h('button', {
+      class: 'section-toggle', type: 'button', attrs: { 'aria-expanded': open ? 'true' : 'false' },
+      on: { click: toggle },
+    }, icon(open ? 'chevronDown' : 'chevron', 13),
+    h('span', { class: 'section-title' }, title, count ? h('span', { class: 'section-count' }, count) : null)),
+    options.action ?? null);
+}
+
+function renderActiveSection(sessions, state, app) {
+  const open = sectionOpen(state, 'active');
+  const header = sectionHeader(app, state, 'active', 'Active', sessions.length);
+  const body = !open ? null : (sessions.length === 0
+    ? h('div', { class: 'section-empty' }, 'Project chats you open stay here until marked complete.')
+    : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true }))));
+  return h('section', { class: 'sidebar-section section-active', attrs: { 'aria-label': 'Active' } }, header, body);
+}
+
+function renderChatsSection(sessions, state, app) {
+  const open = sectionOpen(state, 'chats');
+  const header = sectionHeader(app, state, 'chats', 'Chats', sessions.length, {
+    action: h('button', {
       class: 'icon-button section-add', type: 'button', title: 'New projectless chat',
       attrs: { 'aria-label': 'New projectless chat' },
       on: { click: () => {
         void app.actions.openNewSession('chats');
       } },
-    }, icon('plus', 15)));
-  const body = sessions.length === 0
+    }, icon('plus', 15)),
+  });
+  const body = !open ? null : (sessions.length === 0
     ? h('div', { class: 'section-empty' }, 'Projectless chats live here.')
-    : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, {})));
+    : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, {}))));
   return h('section', { class: 'sidebar-section section-chats', attrs: { 'aria-label': 'Chats' } }, header, body);
 }
 
-function renderProjectsSection(projects, sessions, app) {
-  const header = h('div', { class: 'section-header' },
-    h('span', { class: 'section-title' }, 'Projects', projects.length ? h('span', { class: 'section-count' }, projects.length) : null),
-    h('button', {
+function renderProjectsSection(projects, groups, state, app) {
+  const open = sectionOpen(state, 'projects');
+  const header = sectionHeader(app, state, 'projects', 'Projects', projects.length, {
+    action: h('button', {
       class: 'icon-button section-add', type: 'button', title: 'Add project folder',
       attrs: { 'aria-label': 'Add project folder' },
       on: { click: () => app.actions.openAddProjectDialog() },
-    }, icon('plus', 15)));
+    }, icon('plus', 15)),
+  });
+  if (!open) {
+    return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } }, header);
+  }
   if (projects.length === 0) {
     return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } },
       header, h('div', { class: 'section-empty' }, 'Add a trusted local folder to start project conversations.'));
   }
-  const groups = projects.map((project) => {
-    const collapsed = app.state.sidebar.collapsedProjects?.has(project.id) === true;
-    const own = sortSessions(sessions.filter((session) => session.destination?.kind === 'project' && session.destination.projectId === project.id));
+  const nodes = groups.map(({ project, sessions }) => {
+    const collapsed = state.sidebar.collapsedProjects?.has(project.id) === true;
     return h('div', { class: 'project-group' },
       h('button', {
         class: 'project-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
         title: project.directory,
         on: { click: () => app.actions.toggleProjectCollapsed(project.id) },
       }, icon(collapsed ? 'chevron' : 'chevronDown', 13), icon('folder', 15), h('span', { class: 'project-name' }, project.name),
-      h('span', { class: 'section-count' }, own.length)),
-      collapsed ? null : (own.length === 0
-        ? h('div', { class: 'section-empty nested' }, 'No chats yet.')
-        : h('div', { class: 'session-list' }, own.map((session) => renderSessionItem(session, app, {})))));
+      h('span', { class: 'section-count' }, sessions.length)),
+      collapsed ? null : (sessions.length === 0
+        ? h('div', { class: 'section-empty nested' }, 'No completed chats yet.')
+        : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, {})))));
   });
-  return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } }, header, groups);
+  return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } }, header, nodes);
 }
 
 function renderArchiveSection(archived, trash, state, app) {
   const open = state.sidebar.showArchive === true;
-  const header = h('button', {
-    class: 'section-header clickable', type: 'button', attrs: { 'aria-expanded': open ? 'true' : 'false' },
-    on: { click: () => app.actions.toggleArchiveSection() },
-  }, icon(open ? 'chevronDown' : 'chevron', 13), h('span', { class: 'section-title' }, 'Archive'),
-  h('span', { class: 'section-count' }, archived.length + trash.length));
+  const header = sectionHeader(app, state, 'archive', 'Archive', archived.length + trash.length);
   if (!open) return h('section', { class: 'sidebar-section section-archive' }, header);
   const nodes = [];
   if (archived.length > 0) {
@@ -157,9 +168,7 @@ function renderSessionItem(session, app, options) {
     running ? h('span', { class: 'status-dot pulse' }) : done ? icon('check', 12) : h('span', { class: 'status-dot' })),
   h('span', { class: 'session-text' },
     h('span', { class: 'session-title' }, session.title),
-    options.showDestination || session.draft
-      ? h('span', { class: 'session-sub' }, [session.draft ? 'Draft' : null, options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · '))
-      : null));
+    h('span', { class: 'session-sub' }, [session.draft ? 'Draft' : null, options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · '))));
   return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''}` },
     main,
     h('div', { class: 'session-actions' },
@@ -180,13 +189,6 @@ function renderSessionItem(session, app, options) {
           app.actions.openSessionMenu(session.id, event.currentTarget);
         } },
       }, icon('more', 15))));
-}
-
-function sortSessions(sessions) {
-  return [...sessions].sort((left, right) => {
-    if (left.workState !== right.workState) return left.workState === 'done' ? 1 : -1;
-    return (right.lastActivityAt ?? right.updatedAt ?? 0) - (left.lastActivityAt ?? left.updatedAt ?? 0);
-  });
 }
 
 function themeLabel(theme) {

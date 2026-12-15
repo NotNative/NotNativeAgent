@@ -245,6 +245,12 @@ export function installActionUtilities(app, actions) {
       state.sidebar.mobileOpen = open === undefined ? !state.sidebar.mobileOpen : open;
       app.renderLayout();
     },
+    toggleSection(key) {
+      const collapsed = state.sidebar.collapsedSections;
+      if (collapsed.has(key)) collapsed.delete(key);
+      else collapsed.add(key);
+      app.renderSidebar();
+    },
     openSessionMenu(sessionId, anchor) {
       app.openSessionMenu(sessionId, anchor);
     },

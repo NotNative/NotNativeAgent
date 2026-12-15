@@ -18,12 +18,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 
 ## Layout
 
-- **Left sidebar** — global **New session** (`Ctrl+N`), **Active** (sessions opened in the
-  GUI), **Chats** (projectless chats, header `+` starts a projectless draft), **Projects**
-  (header `+` adds and trusts a local folder), **Archive** with restore, and **Recently
-  deleted** with restore. Opening a session marks it Active; the check action marks it done
-  and moves it below open sessions; rename, fork, compact, revert/unrevert, archive, and
-  delete live in the session menu.
+- **Left sidebar** - global **New session** (`Ctrl+N`) and collapsible section headers
+  with dropdown arrows. **Active** holds project chats until they are marked complete;
+  **Chats** holds projectless chats (header `+` starts a projectless draft); **Projects**
+  groups folders (header `+` adds and trusts a local folder) and files completed project
+  chats under their project; **Archive** restores archived sessions and **Recently deleted**
+  sessions. Each session appears in exactly one section: project chats stay in Active until
+  the check action marks them complete, which moves them to their project group; projectless
+  chats stay in Chats with completed ones at the bottom. Rename, fork, compact,
+  revert/unrevert, archive, and delete live in the session menu.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and
   the workspace panel toggle.
