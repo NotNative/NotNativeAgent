@@ -7,6 +7,7 @@ import { createScratch, disposeScratch } from './scratch.js';
 import { ensureUserDataPaths, userDataPaths } from '../src/product.js';
 import { startDesktopService } from '../src/desktop/service/service.js';
 import { TypedSessionEngine } from './typed-provider-fixture.js';
+import { SecretBroker } from '../src/secret-broker.js';
 
 async function startProviderlessFixture(t, options = {}) {
   const root = await createScratch('nna-desktop-providers-');
@@ -190,4 +191,28 @@ test('successful file tools expose changed-file metadata and recorded diffs', as
   assert.match(recorded.value.diff, /\+hello/u);
   const changes = await fx.api('GET', `/api/sessions/${session.id}/changes`);
   assert.equal(changes.value.recorded.some((entry) => entry.path === 'notes.txt'), true);
+});
+
+test('secret-broker-backed provider credentials resolve for discovery and turns', async (t) => {
+  const fx = await startProviderlessFixture(t);
+  const broker = new SecretBroker({
+    vaultPath: fx.paths.secretVault, keyPath: fx.paths.secretKey, auditPath: fx.paths.secretAudit,
+  });
+  const secret = await broker.create({ label: 'Desktop provider key', kind: 'api_key', fields: { api_key: 'vault-secret-value' } });
+  const created = await fx.api('POST', '/api/providers', {
+    profile_id: 'vault-local', endpoint: 'http://127.0.0.1:9/v1', model: 'model-a',
+    credential: { source: 'secret', secret_id: secret.id, field: 'api_key' },
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.value.profile.credential, { source: 'secret', secret_id: secret.id, field: 'api_key' });
+  assert.equal((await fx.api('POST', '/api/providers/vault-local/discover')).status, 200);
+  const session = (await fx.api('POST', '/api/sessions', { destination: { kind: 'chats' } })).value.session;
+  const prompt = await fx.api('POST', `/api/sessions/${session.id}/prompt`, { content: 'Hello with a vault key' });
+  assert.equal(prompt.status, 202);
+  const finished = await waitFor(async () => {
+    const messages = await fx.api('GET', `/api/sessions/${session.id}/messages`);
+    return messages.value.session.status === 'idle' && messages.value.turns[0]?.finalAnswer ? messages : null;
+  });
+  assert.equal(finished.value.turns[0].finalAnswer.content, 'Provider reply.');
+  assert.equal(finished.value.turns[0].outcome.outcome, 'completed');
 });

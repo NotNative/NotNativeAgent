@@ -34,6 +34,7 @@ export class DesktopSessionHost {
     this.eventBus = options.eventBus;
     this.providerFactory = options.providerFactory;
     this.semanticReviewer = options.semanticReviewer;
+    this.secretBroker = options.secretBroker;
     this.engineClass = options.engineClass ?? SessionEngine;
     this.maxHot = options.maxHot ?? DEFAULT_HOT_ENGINES;
     this.uploads = new IntegrationAttachmentUploads();
@@ -449,6 +450,7 @@ export class DesktopSessionHost {
       questionBroker,
       providerFactory: this.providerFactory,
       semanticReviewer: this.semanticReviewer,
+      secretBroker: this.secretBroker,
       hookRoot: this.paths.hooks,
       hookRoots: runtimeHookRoots(this.paths, {
         trusted: true,

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveManifest } from '../../config.js';
 import { ContractError, newId } from '../../ids.js';
 import { VERSION } from '../../product.js';
+import { SecretBroker } from '../../secret-broker.js';
 import { DesktopAuth, CSRF_HEADER } from './auth.js';
 import { DesktopEventBus } from './event-bus.js';
 import { DesktopServiceLock } from './lock.js';
@@ -88,15 +89,20 @@ async function createServiceResources(options, paths, manifestPath) {
   const projects = await new DesktopProjectStore({ path: paths.desktopProjects, trustedWorkspacesPath: paths.trustedWorkspaces }).initialize();
   const sessions = await new DesktopSessionStore({ sessionsPath: paths.desktopSessions, trashRoot: paths.desktopTrash }).initialize();
   const preferences = await new DesktopPreferences(paths.desktopPreferences).initialize();
+  const secretBroker = options.secretBroker ?? new SecretBroker({
+    vaultPath: paths.secretVault,
+    keyPath: paths.secretKey,
+    auditPath: paths.secretAudit,
+  });
   const providers = new DesktopProviderService({
-    manifestPath, configRoot: paths.config, environment: options.environment, fetch: options.providerFetch, secretBroker: options.secretBroker,
+    manifestPath, configRoot: paths.config, environment: options.environment, fetch: options.providerFetch, secretBroker,
   });
   const eventBus = new DesktopEventBus({ ringLimit: options.eventRingLimit, heartbeatMs: options.heartbeatMs });
   const instanceId = newId('desktop');
   const startedAt = Date.now();
   const host = new DesktopSessionHost({
     paths, sessions, projects, manifestPath, eventBus, providerFactory: options.providerFactory,
-    semanticReviewer: options.semanticReviewer, engineClass: options.engineClass, maxHot: options.maxHot,
+    semanticReviewer: options.semanticReviewer, engineClass: options.engineClass, maxHot: options.maxHot, secretBroker,
   });
   const terminals = new DesktopTerminalManager({ eventBus, spawnProcess: options.spawnProcess, platform: options.platform });
   const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
