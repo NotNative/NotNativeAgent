@@ -276,6 +276,7 @@ async function dispatchSessionAction(context, request, response, id, action, sub
   if (action === 'unarchive') return sendJson(response, 200, { session: await context.host.archive(id, false) });
   if (action === 'done') return sendJson(response, 200, { session: await context.host.setDone(id, true) });
   if (action === 'reopen') return sendJson(response, 200, { session: await context.host.setDone(id, false) });
+  if (action === 'track') return sendJson(response, 200, { session: await context.host.track(id) });
   if (action === 'compact') return sendJson(response, 200, await context.host.compact(id));
   if (action === 'fork') return sendJson(response, 201, { session: await context.host.fork(id, body) });
   if (action === 'revert') return sendJson(response, 200, await context.host.revert(id, body));

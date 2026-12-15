@@ -233,10 +233,13 @@ app.openSessionMenu = (sessionId, anchor) => {
   if (!session) return;
   const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Session actions' } },
     menuItem('edit', 'Rename…', () => app.actions.openRenameDialog(sessionId)),
-    menuItem(session.workState === 'done' ? 'check' : 'check', session.workState === 'done' ? 'Reopen session' : 'Mark done',
+    menuItem(session.workState === 'done' && session.destination?.kind === 'project' ? 'eye' : 'check',
+      session.workState === 'done' ? (session.destination?.kind === 'project' ? 'Track as in work' : 'Mark not done') : 'Mark done',
       () => {
         app.closeSessionMenu();
-        void app.actions.setDone(sessionId, session.workState !== 'done');
+        if (session.workState !== 'done') void app.actions.setDone(sessionId, true);
+        else if (session.destination?.kind === 'project') void app.actions.trackSession(sessionId);
+        else void app.actions.setDone(sessionId, false);
       }),
     menuItem('git', 'Fork session', () => {
       app.closeSessionMenu();

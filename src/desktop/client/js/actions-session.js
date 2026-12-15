@@ -210,7 +210,17 @@ export function installSessionConfigActions(app, actions) {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/${done ? 'done' : 'reopen'}`);
         upsertSession(result.session);
         app.renderAll();
-        actions.toast(done ? 'Moved to done.' : 'Reopened in Active.');
+        actions.toast(done ? 'Moved to done.' : 'Moved back to open.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async trackSession(sessionId) {
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/track`);
+        upsertSession(result.session);
+        app.renderAll();
+        actions.toast('Tracking in Active.');
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
       }

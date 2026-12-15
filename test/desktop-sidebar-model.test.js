@@ -44,7 +44,7 @@ test('sidebar shows each session in one section and keeps project chats active u
   assert.equal(new Set(visibleIds).size, visibleIds.length);
 });
 
-test('reopening a completed project chat moves it back to Active', () => {
+test('a completed project chat stays filed until it is explicitly tracked back to Active', () => {
   const projects = [{ id: 'project_a', name: 'Alpha', directory: '/alpha' }];
   const done = session('alpha_chat', { kind: 'project', projectId: 'project_a' }, 'done');
   assert.equal(sidebarModel([done], projects).active.length, 0);

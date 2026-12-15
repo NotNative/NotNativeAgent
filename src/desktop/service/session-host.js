@@ -56,13 +56,11 @@ export class DesktopSessionHost {
     const session = this.sessions.get(sessionId);
     return this.describe(session);
   }
-
   markActive(sessionId) {
     const session = this.sessions.get(sessionId);
     if (session.activeAt !== null) return this.describe(session);
     return this.#patchSession(sessionId, { activeAt: Date.now() });
   }
-
   async messages(sessionId) {
     const ctx = await this.ensureContext(sessionId);
     const session = this.sessions.get(sessionId);
@@ -75,13 +73,11 @@ export class DesktopSessionHost {
       waiting: ctx.waiting,
     };
   }
-
   async transcriptUpdated(sessionId) {
     const ctx = await this.ensureContext(sessionId);
     const activeTurnId = ctx.engine.active && !ctx.engine.active.finalized ? ctx.engine.active.turnId : null;
     return projectTranscript(ctx.engine.transcript, ctx.engine.latestTurnOutcome, activeTurnId);
   }
-
   async submitPrompt(sessionId, input) {
     const ctx = await this.ensureContext(sessionId);
     this.#assertIdle(ctx, 'desktop_session_busy', 'session is busy; wait for the active turn');
@@ -109,7 +105,6 @@ export class DesktopSessionHost {
     this.#publishState(ctx, true);
     return { accepted: true, request_id: requestId };
   }
-
   async steer(sessionId, content) {
     const ctx = await this.ensureContext(sessionId);
     if (typeof content !== 'string' || !content.trim()) {
@@ -120,14 +115,12 @@ export class DesktopSessionHost {
     this.#publishState(ctx, false);
     return result;
   }
-
   async interrupt(sessionId) {
     const ctx = await this.ensureContext(sessionId);
     const command = { version: '1.0', type: 'cancel', request_id: newId('desktop_cancel') };
     const result = await ctx.ingress.submit(command, 'local-operator');
     return result;
   }
-
   async decidePermission(sessionId, token, body) {
     const ctx = await this.ensureContext(sessionId);
     const meta = ctx.permissionMeta.get(token);
@@ -143,7 +136,6 @@ export class DesktopSessionHost {
     this.#publishState(ctx, false);
     return result;
   }
-
   async answerQuestion(sessionId, token, answers) {
     const ctx = await this.ensureContext(sessionId);
     const command = {
@@ -157,7 +149,6 @@ export class DesktopSessionHost {
     this.#publishState(ctx, false);
     return result;
   }
-
   async declineQuestion(sessionId, token, reason = 'dismissed') {
     const ctx = await this.ensureContext(sessionId);
     const command = {
@@ -171,7 +162,6 @@ export class DesktopSessionHost {
     this.#publishState(ctx, false);
     return result;
   }
-
   async uploadAttachment(sessionId, input) {
     const ctx = await this.ensureContext(sessionId);
     if (ctx.engine.config?.attachments?.enabled !== true) {
@@ -228,6 +218,14 @@ export class DesktopSessionHost {
 
   async setDone(sessionId, done) {
     return this.#patchSession(sessionId, { workState: done ? 'done' : 'open' });
+  }
+
+  async track(sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (session.destination?.kind !== 'project') {
+      throw new ContractError('desktop_track_invalid', 'only project conversations can be tracked as Active');
+    }
+    return this.#patchSession(sessionId, { workState: 'open', activeAt: Date.now() });
   }
 
   async deleteSession(sessionId) {

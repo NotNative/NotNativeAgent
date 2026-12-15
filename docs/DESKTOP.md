@@ -25,7 +25,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   chats under their project; **Archive** restores archived sessions and **Recently deleted**
   sessions. Each session appears in exactly one section: project chats stay in Active until
   the check action marks them complete, which moves them to their project group; projectless
-  chats stay in Chats with completed ones at the bottom. Rename, fork, compact,
+  chats stay in Chats with completed ones at the bottom. Opening a completed project chat
+  does not move it back to Active; only its hover **Track as in work** (eye) action does.
+  Rename, fork, compact,
   revert/unrevert, archive, and delete live in the session menu.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and

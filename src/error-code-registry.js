@@ -130,6 +130,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'desktop_terminal_missing',
     'desktop_trash_invalid',
     'desktop_trash_missing',
+    'desktop_track_invalid',
     'permission_timeout_invalid',
     'settings_invalid',
     'work_goal_invalid']),

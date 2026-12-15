@@ -214,6 +214,13 @@ test('desktop projects and sessions support drafts, goals, prompts, model, postu
   const done = await fx.api('POST', `/api/sessions/${session.id}/done`);
   assert.equal(done.value.session.workState, 'done');
   assert.equal((await fx.api('POST', `/api/sessions/${session.id}/reopen`)).value.session.workState, 'open');
+  const projectDraft = await fx.api('POST', '/api/sessions', {
+    destination: { kind: 'project', projectId: project.value.project.id },
+  });
+  await fx.api('POST', `/api/sessions/${projectDraft.value.session.id}/done`);
+  const tracked = await fx.api('POST', `/api/sessions/${projectDraft.value.session.id}/track`);
+  assert.equal(tracked.value.session.workState, 'open');
+  assert.ok(tracked.value.session.activeAt > 0);
   const archived = await fx.api('POST', `/api/sessions/${session.id}/archive`, { archived: true });
   assert.ok(archived.value.session.archivedAt > 0);
   const unarchived = await fx.api('POST', `/api/sessions/${session.id}/unarchive`);

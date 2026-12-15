@@ -158,6 +158,7 @@ function renderSessionItem(session, app, options) {
   const selected = app.state.selectedId === session.id;
   const running = ['running', 'waiting'].includes(session.status);
   const done = session.workState === 'done';
+  const projectSession = session.destination?.kind === 'project';
   const main = h('button', {
     class: 'session-main', type: 'button',
     on: { click: () => {
@@ -172,10 +173,17 @@ function renderSessionItem(session, app, options) {
   return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''}` },
     main,
     h('div', { class: 'session-actions' },
-      h('button', {
+      projectSession && done ? h('button', {
+        class: 'icon-button track-button', type: 'button',
+        title: 'Track as in work', attrs: { 'aria-label': 'Track as in work' },
+        on: { click: (event) => {
+          event.stopPropagation();
+          void app.actions.trackSession(session.id);
+        } },
+      }, icon('eye', 14)) : h('button', {
         class: `icon-button check-button ${done ? 'checked' : ''}`, type: 'button',
-        title: done ? 'Reopen session' : 'Mark done',
-        attrs: { 'aria-label': done ? 'Reopen session' : 'Mark done' },
+        title: done ? 'Mark not done' : 'Mark done',
+        attrs: { 'aria-label': done ? 'Mark not done' : 'Mark done' },
         on: { click: (event) => {
           event.stopPropagation();
           void app.actions.setDone(session.id, !done);
