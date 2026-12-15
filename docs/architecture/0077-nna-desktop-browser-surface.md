@@ -18,8 +18,13 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   independent selected-session and view state.
 - Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
   (destination, directory, model, review posture, Active/done/archive/draft state),
-  projectless chat roots, preferences, recoverable trash, and the service lock. Provider
-  configuration stays in the shared `~/.nna/config/manifest.json` used by the Console.
+  projectless chat roots, preferences, durable scheduled-task records, recoverable trash,
+  and the service lock. Provider configuration stays in the shared
+  `~/.nna/config/manifest.json` used by the Console.
+- An in-process scheduler fires due scheduled tasks through the same session creation and
+  canonical ingress paths as operator prompts. A scheduled run creates a normal session;
+  reviewer, journal, waiting, and cancellation stay unchanged, and failures are bounded and
+  recorded on the task record.
 - Every session owns its provider/model selection and review posture. Sessions are durable
   before the first prompt; a projectless chat receives a managed workspace under the chats
   root.

@@ -6,6 +6,7 @@ const EVENT_TYPES = [
   'resync', 'session.created', 'session.updated', 'session.deleted', 'session.error',
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
+  'scheduled.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -129,16 +130,28 @@ function routeEvent(app, type, event) {
     app.renderAll();
     return;
   }
+  routeAuxiliaryEvent(app, type, event);
+}
+
+function routeAuxiliaryEvent(app, type, event) {
+  const { state } = app;
   if (type === 'preferences.changed') {
     state.preferences = event.preferences ?? state.preferences;
     app.applyPreferences();
     app.renderAll();
+    return;
+  }
+  if (type === 'scheduled.changed') {
+    if (state.dialogs?.type === 'scheduled' || state.scheduledTasks.loaded) {
+      void app.actions.refreshScheduledTasks();
+    }
   }
 }
 
 function handleResync(app) {
   const { state } = app;
   void app.actions.refreshSessions().then(() => app.actions.refreshProviders()).catch(() => undefined);
+  if (state.dialogs?.type === 'scheduled') void app.actions.refreshScheduledTasks();
   if (state.selectedId && !state.newSession) void app.actions.loadSession(state.selectedId, { silent: true });
 }
 

@@ -3,6 +3,7 @@ import { installBootActions, installNewSessionActions, installNewSessionSendActi
 import { installSessionNavigationActions, installConversationActions, installAttachmentActions, installSessionConfigActions, installSessionLifecycleActions, installWaitingActions, installTranscriptActions, installViewActions } from './actions-session.js';
 import { installPanelActions, installFileActions, installDiffActions, installTerminalActions } from './actions-workspace.js';
 import { installSettingsNavigationActions, installProviderActions } from './actions-settings.js';
+import { installScheduledActions } from './actions-scheduled.js';
 import { installWorkActions } from './actions-work.js';
 
 export function createActions(app) {
@@ -26,6 +27,7 @@ export function createActions(app) {
   installTerminalActions(app, actions);
   installSettingsNavigationActions(app, actions);
   installProviderActions(app, actions);
+  installScheduledActions(app, actions);
   installWorkActions(app, actions);
   return actions;
 }

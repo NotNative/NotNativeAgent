@@ -33,7 +33,15 @@ export function renderSidebar(root, app) {
           class: 'footer-button', type: 'button', on: { click: () => app.actions.openSettings() },
         }, icon('settings', 15), h('span', null, 'Settings')),
         h('button', {
-          class: 'footer-button', type: 'button', title: 'Cycle theme', on: { click: () => {
+          class: 'footer-button', type: 'button', title: 'Scheduled tasks',
+          on: {
+            click: () => {
+              void app.actions.openScheduledTasks();
+            },
+          },
+        }, icon('clock', 15), h('span', null, 'Scheduled')),
+        h('button', {
+          class: 'footer-button footer-theme', type: 'button', title: 'Cycle theme', on: { click: () => {
             void app.actions.cycleTheme();
           } },
         }, icon(state.preferences.theme === 'dark' ? 'moon' : 'sun', 15),

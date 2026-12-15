@@ -14,6 +14,8 @@ import { DesktopServiceLock } from './lock.js';
 import { DesktopPreferences } from './preferences.js';
 import { DesktopProjectStore } from './projects.js';
 import { DesktopProviderService } from './providers.js';
+import { DesktopScheduledTasks } from './scheduled-tasks.js';
+import { createDesktopSession } from './session-create.js';
 import { DesktopSessionHost } from './session-host.js';
 import { DesktopSessionStore } from './sessions.js';
 import { DesktopTerminalManager } from './terminal-manager.js';
@@ -52,6 +54,7 @@ export async function startDesktopService(options = {}) {
     return serviceHandle({ server, address, baseUrl, resources, lock });
   } catch (error) {
     if (server && server.listening) await new Promise((resolve) => server.close(() => resolve()));
+    await resources?.scheduledTasks?.stop?.().catch(() => undefined);
     resources?.eventBus?.closeAll?.();
     await resources?.host.shutdown?.().catch(() => undefined);
     await lock.release().catch(() => undefined);
@@ -78,8 +81,12 @@ function serviceHandle(parts) {
     eventBus: resources.eventBus, host: resources.host, projects: resources.projects,
     sessions: resources.sessions, preferences: resources.preferences,
     providers: resources.providers, terminals: resources.terminals,
+    scheduledTasks: resources.scheduledTasks,
     close: () => {
-      closing ??= closeService({ server, eventBus: resources.eventBus, host: resources.host, terminals: resources.terminals, lock });
+      closing ??= closeService({
+        server, eventBus: resources.eventBus, host: resources.host,
+        terminals: resources.terminals, scheduledTasks: resources.scheduledTasks, lock,
+      });
       return closing;
     },
   });
@@ -105,16 +112,31 @@ async function createServiceResources(options, paths, manifestPath) {
     semanticReviewer: options.semanticReviewer, engineClass: options.engineClass, maxHot: options.maxHot, secretBroker,
   });
   const terminals = new DesktopTerminalManager({ eventBus, spawnProcess: options.spawnProcess, platform: options.platform });
+  const sessionContext = { paths, projects, sessions, providers, host, eventBus };
+  const scheduledTasks = await new DesktopScheduledTasks({
+    path: paths.desktopScheduledTasks,
+    clock: options.clock,
+    pollMs: options.scheduledTasksPollMs,
+    projects,
+    host,
+    eventBus,
+    createSession: (body) => createDesktopSession(sessionContext, body),
+  }).initialize();
+  scheduledTasks.start();
   const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const baseContext = {
-    paths, manifestPath, projects, sessions, preferences, providers, eventBus, host, terminals, auth,
+    paths, manifestPath, projects, sessions, preferences, providers, eventBus, host, terminals,
+    scheduledTasks, auth,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
       name: 'NNA Desktop', product: 'NotNativeAgent', version: VERSION, protocol: 1, instanceId, startedAt,
       capabilities: { events: true, workspace: true, terminal: true, providers: true, themes: ['system', 'light', 'dark'] },
     }),
   };
-  return { projects, sessions, preferences, providers, eventBus, host, terminals, auth, baseContext, instanceId, startedAt };
+  return {
+    projects, sessions, preferences, providers, scheduledTasks, eventBus, host, terminals,
+    auth, baseContext, instanceId, startedAt,
+  };
 }
 
 export async function ensureDesktopManifest(manifestPath) {
@@ -174,6 +196,7 @@ async function handleRequest(request, response, baseContext, clientRoot, auth) {
 }
 
 async function closeService(parts) {
+  await parts.scheduledTasks.stop().catch(() => undefined);
   parts.terminals.closeAll();
   await parts.host.shutdown().catch(() => undefined);
   parts.eventBus.closeAll();

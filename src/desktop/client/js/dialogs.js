@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount } from './dom.js';
 import { renderSettingsDialog } from './settings.js';
+import { renderScheduledDialog } from './scheduled.js';
 
 export function renderDialogs(root, app) {
   const dialog = app.state.dialogs;
@@ -16,6 +17,7 @@ export function renderDialogs(root, app) {
   else if (dialog.type === 'deleteSession') content = renderDeleteSession(app, dialog);
   else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
   else if (dialog.type === 'settings') content = renderSettingsDialog(app, dialog);
+  else if (dialog.type === 'scheduled') content = renderScheduledDialog(app, dialog);
   else content = null;
   if (!content) {
     mount(root);
@@ -29,7 +31,7 @@ export function renderDialogs(root, app) {
   }, content);
   mount(root, overlay);
   const firstInput = overlay.querySelector('input, textarea, select');
-  if (firstInput && dialog.type !== 'settings') {
+  if (firstInput && !['settings', 'scheduled'].includes(dialog.type)) {
     requestAnimationFrame(() => firstInput.focus());
   }
 }

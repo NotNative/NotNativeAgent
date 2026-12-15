@@ -52,6 +52,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, appearance (System / Light / Dark, density, reduced motion), trusted
   projects, service status, and MCP readout.
+- **Scheduled tasks** — the sidebar footer opens a durable task dialog. A task stores a
+  name, one prompt, a schedule (`once`, `interval` in minutes, or `daily` local time), a
+  destination (Chats or a trusted project), an optional per-task model, and a review
+  posture. The dialog lists next/last run, status and last error; it can create, edit,
+  pause/resume, run now (even while paused), open the last run's session, and delete.
+  Each scheduled run creates a normal NNA session and submits the prompt through normal
+  ingress, so reviewer, authority, journal, waiting, and cancellation behavior stay in
+  effect. A one-time task pauses after its scheduled occurrence; a failed run records the
+  bounded error on the task without stopping other tasks.
 
 ## Data and configuration
 
@@ -62,6 +71,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   review posture, Active/done/archive state, draft state, and lineage.
 - `desktop/chats/<sessionId>/` — managed workspaces for projectless chats.
 - `desktop/preferences.json` — theme and density.
+- `desktop/scheduled-tasks.json` — durable scheduled-task definitions and bounded
+  runtime state (next/last run, status, error, last session id). A stale `running`
+  record recovers as an error when the service restarts.
 - `desktop/trash/` — recoverable deleted session metadata and journal copies.
 - `desktop/locks/` — single-service lock.
 - `config/manifest.json` — shared provider connections, model selections, routes, and
@@ -86,11 +98,14 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `/terminals` (create, input, stop, transcript).
 - Providers and settings: `/api/providers`, `/api/providers/primary`,
   `/api/providers/:id/{discover,test}`, `/api/settings`, `/api/preferences`.
+- Scheduled tasks: `GET/POST /api/scheduled-tasks`, `GET/PATCH/DELETE
+  /api/scheduled-tasks/:id`, `POST /api/scheduled-tasks/:id/run`. Task bodies are
+  bounded; scheduled mutations publish `scheduled.changed`.
 - Events: `GET /api/events` SSE with monotonic sequence, replay ring, `Last-Event-ID`
   cursor, and `resync` when the cursor falls outside the ring. Event families include
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
-  `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`, and
-  `preferences.changed`.
+  `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
+  `preferences.changed`, and `scheduled.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace
@@ -101,5 +116,7 @@ results for the shared service.
 Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktrees,
 session move, Git staging/commit/branch UI, rich editor, PTY, STT, Lead sessions, agent-type
 selection, `@` mentions/message editing/queueing, browser preview, hosted remote/RBAC
-clients, custom theme packages, and sidebar customization. Extensibility seams remain in the
-engine skill/hook/MCP and protocol boundaries.
+clients, custom theme packages, sidebar customization, scheduled-task existing-session
+targeting, cron expressions, markdown loop discovery/files, conditional shell checks, and
+per-run worktree isolation. Extensibility seams remain in the engine skill/hook/MCP and
+protocol boundaries.

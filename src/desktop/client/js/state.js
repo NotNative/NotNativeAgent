@@ -41,6 +41,10 @@ export const state = {
   },
   terminal: { activeId: null, output: '', status: 'idle' },
   dialogs: null,
+  scheduledTasks: {
+    tasks: [], loaded: false, loading: false, reload: false,
+    editingId: null, form: null, confirmDeleteId: null, error: null, busy: false,
+  },
   settingsUi: { tab: 'providers', form: null, models: {}, message: null, busy: false },
   toasts: [],
   connection: 'connecting',
