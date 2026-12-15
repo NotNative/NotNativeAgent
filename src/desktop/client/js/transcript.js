@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: Apache-2.0
+import { h, icon, mount, prettyJson, formatDuration, clear } from './dom.js';
+import { renderMarkdown } from './markdown.js';
+import {
+  aggregateChangedFiles, buildWorkItems, groupLabel, isFinalToolStatus, statusTone,
+  summarizeCalls, toolTarget, toolTitle,
+} from './transcript-groups.js';
+
+export function renderTranscript(container, app) {
+  const { state } = app;
+  if (!state.selectedId || state.newSession) return;
+  const data = state.sessionData.get(state.selectedId);
+  if (!data) return;
+  const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 140;
+  const forceBottom = data.scrollToBottom === true;
+  if (data.loading && !data.loaded) {
+    mount(container, h('div', { class: 'transcript-state' }, h('span', { class: 'spinner' }), 'Loading conversation…'));
+    return;
+  }
+  if (data.error && data.turns.length === 0) {
+    mount(container, h('div', { class: 'transcript-state error' }, icon('alert'), data.error));
+    return;
+  }
+  if (data.turns.length === 0 && !data.live && !data.optimisticPrompt) {
+    mount(container, renderSessionEmpty(data));
+    return;
+  }
+  const nodes = [];
+  data.turns.forEach((turn, index) => {
+    nodes.push(renderTurn(turn, index, app, data));
+  });
+  if (data.optimisticPrompt && !data.live) {
+    nodes.push(renderOptimistic(data.optimisticPrompt));
+  }
+  if (data.live) nodes.push(renderLiveTurn(data, app));
+  for (const echo of data.steeringEcho) {
+    nodes.push(h('article', { class: 'message-row user steering-echo' }, renderUserBubble(echo, true)));
+  }
+  mount(container, h('div', { class: 'transcript-list' }, nodes));
+  if (forceBottom) {
+    data.scrollToBottom = false;
+    container.scrollTop = container.scrollHeight;
+  } else if (nearBottom) {
+    container.scrollTop = container.scrollHeight;
+  }
+}
+
+function renderSessionEmpty(data) {
+  return h('div', { class: 'session-empty' },
+    h('div', { class: 'session-empty-mark' }, icon('spark', 28)),
+    h('h2', null, 'Ready when you are'),
+    h('p', null, `Send a message below to start this conversation in ${data.session?.directory ? 'this workspace' : 'NNA'}.`));
+}
+
+function renderTurn(turn, index, app, data) {
+  const key = turnKey(turn, index);
+  const finalIndex = turn.finalAnswer?.itemIndex ?? -1;
+  const workBlocks = turn.blocks.filter((block) => !(block.type === 'message' && block.role === 'assistant' && block.itemIndex === finalIndex));
+  const workItems = buildWorkItems(workBlocks);
+  const hasWork = workItems.length > 0;
+  const expanded = app.state.expandedTurns.has(key);
+  const collapsed = hasWork && turn.finalAnswer && !expanded;
+  const nodes = [];
+  if (turn.prompt) nodes.push(h('article', { class: 'message-row user' }, renderUserBubble(turn.prompt, false)));
+  else if (turn.blocks.some((block) => block.type === 'message' && block.role === 'user')) {
+    for (const block of turn.blocks) {
+      if (block.type === 'message' && block.role === 'user') {
+        nodes.push(h('article', { class: 'message-row user' }, renderUserBubble({ content: block.content, steering: block.steering }, true)));
+      }
+    }
+  }
+  const assistantWorkBlocks = turn.blocks.filter((block) => !(block.type === 'message' && block.role === 'user' && !block.steering));
+  const filteredWork = buildWorkItems(assistantWorkBlocks.filter((block) => !(block.type === 'message' && block.role === 'assistant' && block.itemIndex === finalIndex)));
+  if (hasWork && !collapsed) {
+    nodes.push(renderWorkSection(turn, key, filteredWork, app, { live: false, statusText: turn.state === 'active' ? 'Working' : null, data }));
+  } else if (hasWork && collapsed) {
+    nodes.push(renderFold(turn, key, app, filteredWork));
+  }
+  if (turn.finalAnswer) {
+    nodes.push(h('div', { class: 'final-answer markdown-body', html: renderMarkdown(turn.finalAnswer.content) }));
+  } else if (turn.outcome?.text && turn.state !== 'active') {
+    nodes.push(h('div', { class: 'final-answer markdown-body', html: renderMarkdown(turn.outcome.text) }));
+  }
+  if (turn.outcome?.outcome && turn.outcome.outcome !== 'completed' && turn.state !== 'active') {
+    nodes.push(h('div', { class: `turn-outcome tone-${outcomeTone(turn.outcome.outcome)}` },
+      icon('alert'), h('span', null, `Turn ${turn.outcome.outcome.replaceAll('_', ' ')}${turn.outcome.failure?.message ? ` — ${turn.outcome.failure.message}` : ''}`)));
+  }
+  if (turn.changedFiles?.length > 0) nodes.push(renderChangedFiles(turn.changedFiles, app, null));
+  return h('section', { class: 'turn', dataset: { turnId: turn.id } }, nodes);
+}
+
+function renderOptimistic(prompt) {
+  return h('section', { class: 'turn live-turn optimistic' },
+    h('article', { class: 'message-row user' }, renderUserBubble(prompt, false)),
+    h('div', { class: 'working-card' }, h('div', { class: 'working-head' }, h('span', { class: 'spinner' }), h('span', null, 'Sending…'))));
+}
+
+function renderLiveTurn(data, app) {
+  const live = data.live;
+  const key = `live:${live.turnId}`;
+  const items = buildWorkItems(live.blocks);
+  const nodes = [];
+  if (data.optimisticPrompt) {
+    nodes.push(h('article', { class: 'message-row user' }, renderUserBubble(data.optimisticPrompt, false)));
+  }
+  nodes.push(renderWorkSection({ id: live.turnId, outcome: live.outcome }, key, items, app, {
+    live: true,
+    statusText: live.statusText || 'Working',
+    data,
+  }));
+  nodes.push(h('div', { class: 'streaming-cursor', attrs: { 'aria-hidden': 'true' } }));
+  return h('section', { class: 'turn live-turn', dataset: { turnId: live.turnId } }, nodes);
+}
+
+function renderUserBubble(prompt, steering) {
+  const attachmentNodes = (prompt.attachments ?? []).map((attachment) => (
+    h('span', { class: 'attachment-chip static' }, icon('paperclip', 12), attachment.filename ?? 'attachment')
+  ));
+  return h('div', { class: 'user-bubble' },
+    steering ? h('div', { class: 'bubble-caption' }, 'Steered the running turn') : null,
+    h('div', { class: 'bubble-text' }, prompt.content ?? ''),
+    attachmentNodes.length ? h('div', { class: 'attachment-row' }, attachmentNodes) : null);
+}
+
+function renderWorkSection(turn, key, items, app, options) {
+  const { live, statusText, data } = options;
+  const showAllKey = `earlier:${key}`;
+  const showAll = app.state.expandedTurns.has(showAllKey);
+  const visible = live && !showAll && items.length > 6 ? items.slice(-6) : items;
+  const hiddenCount = items.length - visible.length;
+  const headText = statusText ?? 'Work';
+  const lastGroupIndex = visible.reduce((last, item, index) => (item.type === 'tools' ? index : last), -1);
+  const nodes = [h('div', { class: 'working-head' },
+    live ? h('span', { class: 'spinner' }) : icon('spark', 14),
+    h('span', null, headText),
+    live && turn.outcome ? h('span', { class: `badge tone-${outcomeTone(turn.outcome.outcome)}` }, turn.outcome.outcome.replaceAll('_', ' ')) : null)];
+  if (hiddenCount > 0) {
+    nodes.push(h('button', {
+      class: 'link-button earlier-toggle', type: 'button',
+      on: { click: () => app.actions.toggleTurnKey(showAllKey) },
+    }, `Show ${hiddenCount} earlier work item${hiddenCount === 1 ? '' : 's'}`));
+  }
+  if (live && showAll && items.length > 6) {
+    nodes.push(h('button', {
+      class: 'link-button earlier-toggle', type: 'button',
+      on: { click: () => app.actions.toggleTurnKey(showAllKey) },
+    }, 'Show less'));
+  }
+  for (let index = 0; index < visible.length; index += 1) {
+    const item = visible[index];
+    if (item.type === 'tools') {
+      const isLast = index === lastGroupIndex;
+      nodes.push(renderGroup(item, key, app, { live, isLast, data, sessionId: data?.session?.id ?? app.state.selectedId }));
+    } else if (item.type === 'text') {
+      nodes.push(h('div', { class: 'work-text markdown-body', html: renderMarkdown(item.content) }));
+    } else if (item.type === 'note') {
+      nodes.push(h('div', { class: 'work-note' }, icon('spark', 13), item.content));
+    }
+  }
+  return h('div', { class: 'working-card' }, nodes);
+}
+
+function renderFold(turn, key, app, items) {
+  const calls = items.filter((item) => item.type === 'tools').flatMap((item) => item.items);
+  const summary = summarizeCalls(calls);
+  return h('button', {
+    class: 'turn-fold', type: 'button', attrs: { 'aria-expanded': 'false' },
+    on: { click: () => app.actions.toggleTurnKey(key) },
+  }, icon('chevron', 14), h('span', { class: 'fold-title' }, summary));
+}
+
+function renderGroup(group, turnKeyValue, app, options) {
+  const groupKey = `${turnKeyValue}:${group.key}`;
+  const { live, isLast, data, sessionId } = options;
+  const open = groupOpen(app, groupKey, live, isLast);
+  const calls = group.items ?? [];
+  const files = group.phase === 'edit' ? aggregateChangedFiles(calls) : [];
+  const head = h('button', {
+    class: 'group-head', type: 'button', attrs: { 'aria-expanded': open ? 'true' : 'false' },
+    on: { click: () => app.actions.toggleGroup(groupKey, open) },
+  },
+  icon(open ? 'chevronDown' : 'chevron', 14),
+  h('span', { class: 'group-label' }, groupLabel(group)),
+  files.length > 0 ? h('span', { class: 'group-files' }, files.slice(0, 3).map((file) => (
+    h('span', { class: 'file-pill', title: file.path }, file.path.split('/').at(-1))
+  ))) : null);
+  const body = open ? h('div', { class: 'group-body' }, calls.map((call) => renderToolRow(call, turnKeyValue, app, data, sessionId))) : null;
+  return h('div', { class: `activity-group phase-${group.phase}` }, head, body);
+}
+
+function groupOpen(app, key, live, isLast) {
+  if (app.state.openGroups.has(key)) return true;
+  if (app.state.collapsedGroups.has(key)) return false;
+  return !live || isLast;
+}
+
+function renderToolRow(call, turnKeyValue, app, data, sessionId) {
+  const callKey = `${turnKeyValue}:${call.id}`;
+  const expanded = app.state.expandedCalls.has(callKey);
+  const tone = statusTone(call.status);
+  const files = call.changedFiles ?? [];
+  const target = toolTarget(call);
+  const title = toolTitle(call.tool, call);
+  const stats = files.map((file) => file).reduce((sum, file) => ({
+    additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions,
+  }), { additions: 0, deletions: 0 });
+  const showStats = files.length > 0 && (stats.additions > 0 || stats.deletions > 0);
+  const button = h('button', {
+    class: `tool-row tone-${tone}`, type: 'button', attrs: { 'aria-expanded': expanded ? 'true' : 'false' },
+    on: {
+      click: () => {
+        app.actions.toggleCall(callKey, call, sessionId);
+      },
+    },
+  },
+  statusGlyph(call.status),
+  h('span', { class: 'tool-title' }, title),
+  target && !title.includes(target) ? h('span', { class: 'tool-target', title: target }, target) : null,
+  showStats ? h('span', { class: 'diff-stats' },
+    h('span', { class: 'add' }, `+${stats.additions}`),
+    h('span', { class: 'del' }, `−${stats.deletions}`)) : null,
+  call.result?.elapsedMs ? h('span', { class: 'tool-elapsed' }, formatDuration(call.result.elapsedMs)) : null,
+  icon(expanded ? 'chevronDown' : 'chevron', 13));
+  if (!expanded) return h('div', { class: 'tool-row-wrap' }, button);
+  const details = [];
+  if (call.tool === 'fs_edit_text' || call.tool === 'fs_edit_lines' || call.tool === 'fs_write_text' || call.tool === 'fs_delete_file') {
+    const path = files[0]?.path || call.changedFiles?.[0]?.path || pathFromArguments(call.arguments);
+    if (path) details.push(renderInlineDiff(data, sessionId, path, app));
+  } else {
+    details.push(h('div', { class: 'tool-detail' },
+      h('div', { class: 'detail-label' }, 'Arguments'),
+      h('pre', { class: 'detail-pre' }, prettyJson(call.arguments))));
+  }
+  if (call.result?.content) {
+    details.push(h('div', { class: 'tool-detail' },
+      h('div', { class: 'detail-label' }, call.status === 'denied' ? 'Reviewer guidance' : 'Result'),
+      h('pre', { class: 'detail-pre result' }, call.result.content)));
+  }
+  if (call.result?.reviewOutcome || call.result?.reasonCode) {
+    details.push(h('div', { class: 'tool-review-line' },
+      icon('shield', 13),
+      h('span', null, [call.result.reviewOutcome, call.result.reasonCode].filter(Boolean).join(' · '))));
+  }
+  return h('div', { class: 'tool-row-wrap expanded' }, button, h('div', { class: 'tool-details' }, details));
+}
+
+function renderInlineDiff(data, sessionId, path, app) {
+  const key = `${sessionId}:${path}`;
+  let cached = app.state.diffCache.get(key);
+  if (!cached) {
+    cached = { loading: true, diff: '', source: null };
+    app.state.diffCache.set(key, cached);
+    void app.actions.loadDiff(sessionId, path, key);
+  }
+  if (cached.loading) return h('div', { class: 'inline-diff loading' }, 'Loading diff…');
+  if (cached.error) return h('div', { class: 'inline-diff error' }, cached.error);
+  if (!cached.diff) return h('div', { class: 'inline-diff empty' }, 'No textual diff is available for this file.');
+  return h('div', { class: 'inline-diff' },
+    h('div', { class: 'inline-diff-head' }, h('span', null, path), cached.source === 'recorded' ? h('span', { class: 'badge' }, 'NNA recorded') : null),
+    renderDiffLines(cached.diff));
+}
+
+export function renderDiffLines(diff) {
+  const lines = String(diff).split('\n');
+  const pre = h('pre', { class: 'diff-pre' });
+  for (const line of lines) {
+    let cls = 'diff-line';
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) cls += ' meta';
+    else if (line.startsWith('@@')) cls += ' hunk';
+    else if (line.startsWith('+')) cls += ' add';
+    else if (line.startsWith('-')) cls += ' del';
+    pre.appendChild(h('div', { class: cls }, line || ' '));
+  }
+  return pre;
+}
+
+function renderChangedFiles(files, app, extraClass) {
+  return h('div', { class: `changed-files ${extraClass ?? ''}` },
+    icon('edit', 13),
+    h('span', { class: 'changed-files-label' }, `${files.length} file${files.length === 1 ? '' : 's'} changed`),
+    files.slice(0, 6).map((file) => h('button', {
+      class: 'file-pill clickable', type: 'button', title: `Open ${file.path} in Changes`,
+      on: { click: () => app.actions.openChanges(file.path) },
+    }, file.path.split('/').at(-1),
+    h('span', { class: 'diff-stats' }, h('span', { class: 'add' }, `+${file.additions}`), h('span', { class: 'del' }, `−${file.deletions}`)))),
+    files.length > 6 ? h('span', { class: 'muted' }, `+${files.length - 6} more`) : null,
+    h('button', { class: 'link-button', type: 'button', on: { click: () => app.actions.openChanges(null) } }, 'Open Changes'));
+}
+
+function renderCallDetailsPlaceholder() {
+  return null;
+}
+
+function statusGlyph(status) {
+  const tone = statusTone(status);
+  if (tone === 'running' || tone === 'pending') {
+    return h('span', { class: `status-glyph ${tone}`, title: status ?? 'running' },
+      ['review_pending', 'requested', 'escalation_pending'].includes(status)
+        ? icon('clock', 13) : h('span', { class: 'spinner small' }));
+  }
+  return h('span', { class: `status-glyph ${tone}`, title: status ?? '' },
+    icon(tone === 'success' ? 'check' : 'x', 13));
+}
+
+function turnKey(turn, index) {
+  return `turn:${turn.id ?? index}`;
+}
+
+function outcomeTone(outcome) {
+  if (outcome === 'completed') return 'success';
+  if (['blocked', 'needs_input', 'incomplete'].includes(outcome)) return 'warning';
+  if (outcome === 'cancelled') return 'neutral';
+  return 'error';
+}
+
+function pathFromArguments(args) {
+  if (!args || typeof args !== 'object') return '';
+  for (const key of ['path', 'file_path', 'filePath']) {
+    if (typeof args[key] === 'string') return args[key].replaceAll('\\', '/');
+  }
+  return '';
+}

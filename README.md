@@ -15,16 +15,33 @@ one-shot mode, optional durable goal/task progress, and recoverable session-data
 native-platform, and live-server release validation remains pending; see
 [release readiness](docs/RELEASE_READINESS.md).
 
-## Desktop GUI surface: retired
+## NNA Desktop
 
-The desktop GUI surface is retired. Its operator commands (`nna desktop ...`), installed-package
-contract, and activation/install/supervision machinery are removed. The integration backend that
-hosted it stays on main, tested: its `integration-*` modules serve the authenticated
-`nna integration serve` child for NNO hosted operation under the unchanged
+NNA Desktop is the local browser surface for daily operation:
+
+```sh
+nna ui
+```
+
+It starts one foreground loopback service for `~/.nna`, opens the browser at an authenticated
+launch URL, and serves a dependency-free UI with the Projects/Chats/Active/Archive sidebar, a
+composer-first new-session screen (destination, attachments, model, review posture, durable goal),
+the transcript with OpenChamber-style activity groups and turn folds, an indefinite waiting dock
+for questions and reviewer approvals, Trajectory and Context views, and Files/Changes/Terminal
+workspace panels. Provider settings and sessions share the Console's `~/.nna` configuration and
+engine journals. See [the NNA Desktop guide](docs/DESKTOP.md) and
+[ADR 0077](docs/architecture/0077-nna-desktop-browser-surface.md).
+
+## Earlier installed GUI surface: retired
+
+The earlier NND desktop GUI surface is retired. Its operator commands (`nna desktop ...`),
+installed-package contract, and activation/install/supervision machinery are removed. The
+integration backend that hosted it stays on main, tested: its `integration-*` modules serve the
+authenticated `nna integration serve` child for NNO hosted operation under the unchanged
 [NNO contract](docs/NNO_INTEGRATION.md). Its route paths, permission scopes, and error codes still
 carry the historic `desktop` spelling because clients depend on them; the implementation names do
 not. For embedding NNA in a host application, use the
-[OpenCode surface](docs/OPENCODE_PROTOCOL.md), which replaced the GUI surface. See
+[OpenCode surface](docs/OPENCODE_PROTOCOL.md). See
 [ADR 0075](docs/architecture/0075-desktop-gui-surface-retirement.md) and
 [ADR 0076](docs/architecture/0076-integration-naming-for-retained-backend.md).
 

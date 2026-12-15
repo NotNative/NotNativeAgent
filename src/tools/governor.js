@@ -8,6 +8,7 @@ import { normalizeToolReasonCode } from './reason-code.js';
 import { validReviewOutcome } from './tool-result-contract.js';
 import { settleUndeliveredApproval } from '../reviewer-delivery.js';
 
+const INTERACTIVE_SURFACES = new Set(['interactive_tui', 'desktop']);
 // This outer event boundary must remain above the largest configured semantic-review
 // deadline. The reviewer owns the operative timeout; this is only a stuck-handler backstop.
 const REVIEW_SETTLEMENT_GRACE_MS = 5_000;
@@ -98,7 +99,7 @@ export class ToolGovernor {
             requestId: request.id,
           });
         }
-        if (!this.permissionBroker || context.surface !== 'interactive_tui') {
+        if (!this.permissionBroker || !INTERACTIVE_SURFACES.has(context.surface)) {
           return Object.freeze({
             outcome: 'deny_with_guidance', reasonCode: 'interactive_escalation_unavailable',
             guidance: 'This operation requires an authenticated interactive decision.', requestId: request.id,

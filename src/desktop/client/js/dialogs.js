@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+import { h, icon, mount } from './dom.js';
+import { renderSettingsDialog } from './settings.js';
+
+export function renderDialogs(root, app) {
+  const dialog = app.state.dialogs;
+  if (!dialog) {
+    mount(root);
+    root.classList.add('empty');
+    return;
+  }
+  root.classList.remove('empty');
+  let content;
+  if (dialog.type === 'addProject') content = renderAddProject(app);
+  else if (dialog.type === 'rename') content = renderRename(app, dialog);
+  else if (dialog.type === 'deleteSession') content = renderDeleteSession(app, dialog);
+  else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
+  else if (dialog.type === 'settings') content = renderSettingsDialog(app, dialog);
+  else content = null;
+  if (!content) {
+    mount(root);
+    return;
+  }
+  const overlay = h('div', {
+    class: 'dialog-overlay', attrs: { role: 'presentation' },
+    on: { mousedown: (event) => {
+      if (event.target === overlay && !dialog.locked) app.actions.closeDialog();
+    } },
+  }, content);
+  mount(root, overlay);
+  const firstInput = overlay.querySelector('input, textarea, select');
+  if (firstInput && dialog.type !== 'settings') {
+    requestAnimationFrame(() => firstInput.focus());
+  }
+}
+
+function dialogShell(title, body, footer, options = {}) {
+  return h('div', {
+    class: `dialog-card ${options.wide ? 'wide' : ''} ${options.className ?? ''}`.trim(),
+    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+  },
+  h('div', { class: 'dialog-head' },
+    h('h2', null, title),
+    h('button', {
+      class: 'icon-button', type: 'button', attrs: { 'aria-label': 'Close dialog' },
+      on: { click: () => options.onClose?.() },
+    }, icon('x', 16))),
+  h('div', { class: 'dialog-body' }, body),
+  footer ? h('div', { class: 'dialog-footer' }, footer) : null);
+}
+
+function renderAddProject(app) {
+  const directory = h('input', {
+    class: 'input', type: 'text', placeholder: 'C:\\path\\to\\project',
+    attrs: { 'aria-label': 'Project folder path', name: 'directory', autocomplete: 'off' },
+  });
+  const name = h('input', {
+    class: 'input', type: 'text', placeholder: 'Optional display name',
+    attrs: { 'aria-label': 'Project display name', name: 'name', autocomplete: 'off' },
+  });
+  const form = h('form', {
+    class: 'form-stack',
+    on: {
+      submit: (event) => {
+        event.preventDefault();
+        void app.actions.addProject(directory.value.trim(), name.value.trim());
+      },
+    },
+  },
+  h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Folder path'),
+    directory, h('span', { class: 'field-hint' }, 'A trusted local directory. NNA can read and edit files inside it.')),
+  h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Name'), name),
+  h('button', { class: 'visually-hidden', type: 'submit' }, 'Add'));
+  return dialogShell('Add project folder', form, [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button primary', type: 'button',
+      on: { click: () => {
+        void app.actions.addProject(directory.value.trim(), name.value.trim());
+      } },
+    }, 'Trust and add'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderRename(app, dialog) {
+  const input = h('input', {
+    class: 'input', type: 'text', value: dialog.title ?? '',
+    attrs: { 'aria-label': 'Session title', name: 'title' },
+    on: {
+      keydown: (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          void app.actions.renameSession(dialog.sessionId, input.value.trim());
+        }
+      },
+    },
+  });
+  return dialogShell('Rename session', h('label', { class: 'field' },
+    h('span', { class: 'field-label' }, 'Title'), input), [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button primary', type: 'button',
+      on: { click: () => {
+        void app.actions.renameSession(dialog.sessionId, input.value.trim());
+      } },
+    }, 'Rename'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderNewFile(app, dialog) {
+  const input = h('input', {
+    class: 'input', type: 'text', placeholder: 'notes.md',
+    attrs: { 'aria-label': 'New file name', name: 'name' },
+    on: {
+      keydown: (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          void app.actions.createNewFile(input.value.trim());
+        }
+      },
+    },
+  });
+  const prefix = dialog.directory ? `${dialog.directory}/` : '';
+  return dialogShell('New file', h('label', { class: 'field' },
+    h('span', { class: 'field-label' }, `Path in workspace · ${prefix}`),
+    input, h('span', { class: 'field-hint' }, 'Creates an empty text file inside the current folder.')),
+  [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button primary', type: 'button',
+      on: { click: () => {
+        void app.actions.createNewFile(input.value.trim());
+      } },
+    }, 'Create file'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderDeleteSession(app, dialog) {
+  return dialogShell('Delete session?', h('div', { class: 'confirm-body' },
+    icon('trash', 22),
+    h('p', null, `“${dialog.title}” will be moved to Recently deleted in the sidebar. You can restore it later.`),
+    h('p', { class: 'muted' }, 'The project folder and its files are not changed.')), [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button danger', type: 'button',
+      on: { click: () => {
+        void app.actions.deleteSession(dialog.sessionId);
+      } },
+    }, icon('trash', 14), 'Delete session'),
+  ], { onClose: () => app.actions.closeDialog() });
+}

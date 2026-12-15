@@ -11,7 +11,7 @@ export const VERSION = '20261214-1';
 const USER_DATA_FILE_KEYS = new Set([
   'modelDialects', 'dreamState', 'nnmGovernanceReceipts', 'webSearchConfig', 'webFetchConfig',
   'gatewayConfig', 'opencodeConfig', 'providerCredentials', 'mcpCredentials', 'secretVault', 'secretKey', 'secretAudit',
-  'trustedWorkspaces', 'updateState',
+  'trustedWorkspaces', 'updateState', 'desktopProjects', 'desktopSessions', 'desktopPreferences',
 ]);
 
 export function userDataPaths(options = {}) {
@@ -59,6 +59,13 @@ export function userDataPaths(options = {}) {
     gatewayWorkspace: join(root, 'gateway', 'workspace'),
     updateState: join(root, 'runtime', 'update-state.json'),
     updateRoot: join(root, 'runtime', 'updates'),
+    desktop: join(root, 'desktop'),
+    desktopProjects: join(root, 'desktop', 'projects.json'),
+    desktopSessions: join(root, 'desktop', 'sessions.json'),
+    desktopPreferences: join(root, 'desktop', 'preferences.json'),
+    desktopChats: join(root, 'desktop', 'chats'),
+    desktopTrash: join(root, 'desktop', 'trash'),
+    desktopLocks: join(root, 'desktop', 'locks'),
   });
 }
 

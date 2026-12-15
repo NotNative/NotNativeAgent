@@ -7,6 +7,7 @@ import { externalBrowserGuidance } from './reliability/external-browser.js';
 import { classify, resolvedOutsideWorkspace } from './reviewer-classification.js';
 import { recordAndSettleAuthorization } from './reviewer-delivery.js';
 import { elapsedMs } from './timing.js';
+const INTERACTIVE_SURFACES = new Set(['interactive_tui', 'desktop']);
 const OUTCOMES = new Set(['approve', 'deny_with_guidance', 'hard_deny', 'escalate_to_operator']);
 const REVIEWER_SERVICE_FAILURES = new Set([
   'mandatory_review_failed', 'turn_cancelled', 'provider_reasoning_control_rejected', 'semantic_review_unavailable', 'semantic_review_timeout',
@@ -199,7 +200,7 @@ function normalizeCandidate(value, request, context) {
   }
   if (value.outcome === 'approve') return semanticApproval(value, request, context);
   if (value.outcome === 'hard_deny') return hardDeny(value.reason_code ?? 'semantic_hard_deny', request);
-  if (value.outcome === 'escalate_to_operator' && context.surface !== 'interactive_tui') {
+  if (value.outcome === 'escalate_to_operator' && !INTERACTIVE_SURFACES.has(context.surface)) {
     return deny('headless_escalation_forbidden', 'Noninteractive review cannot escalate for permission.', request);
   }
   if (value.outcome === 'escalate_to_operator') {

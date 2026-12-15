@@ -1,0 +1,485 @@
+// SPDX-License-Identifier: Apache-2.0
+import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, saveRightState } from './state.js';
+import { attachmentDescriptors, attachmentDisplay, attachmentMime, readFileAsDataUrl, pathFromArgs } from './action-helpers.js';
+
+export function installSessionNavigationActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async selectSession(sessionId, options = {}) {
+      if (!findSession(sessionId) && !options.silentMark) await actions.refreshSessions();
+      if (!findSession(sessionId)) return;
+      if (state.newSession && state.newSession.id !== sessionId) state.newSession = null;
+      if (state.newSession && state.newSession.id === sessionId) {
+        persistView('chat');
+      } else {
+        selectSessionState(sessionId);
+      }
+      state.sidebar.mobileOpen = false;
+      state.right.files = null;
+      state.right.openFile = null;
+      state.right.changes = null;
+      state.right.diff = null;
+      state.right.searchResults = null;
+      state.right.terminals = null;
+      state.terminal.activeId = null;
+      state.terminal.output = '';
+      if (options.silentMark !== true) {
+        try {
+          const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/active`);
+          upsertSession(result.session);
+        } catch {
+          // Why: opening a chat still works if the activity stamp write fails; the transcript load reports real errors.
+        }
+      }
+      const data = ensureSessionData(sessionId);
+      data.scrollToBottom = true;
+      await Promise.all([actions.loadSession(sessionId), actions.loadSkills(sessionId)]);
+      app.renderAll();
+      if (state.right.open) await actions.loadRightTab();
+    },
+    async loadSession(sessionId, options = {}) {
+      const data = ensureSessionData(sessionId);
+      if (data.loading) return;
+      data.loading = true;
+      data.error = null;
+      if (!options.silent) app.renderTranscript();
+      try {
+        const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/messages`);
+        data.turns = result.turns ?? [];
+        data.outcome = result.outcome ?? null;
+        data.waiting = result.waiting ?? [];
+        data.session = result.session;
+        data.status = result.session?.status ?? data.status;
+        data.loaded = true;
+        data.live = null;
+        data.optimisticPrompt = null;
+        data.steeringEcho = [];
+        upsertSession(result.session);
+        void actions.loadContext(true, true);
+      } catch (error) {
+        data.error = error.message || error.code;
+      } finally {
+        data.loading = false;
+        if (state.selectedId === sessionId) {
+          app.renderAll();
+        }
+      }
+    },
+    scheduleSessionReload(sessionId) {
+      if (state.selectedId !== sessionId) return;
+      const refreshTimers = app.actionTimers ?? (app.actionTimers = new Map());
+      const prior = refreshTimers.get(sessionId);
+      if (prior) clearTimeout(prior);
+      const timer = setTimeout(() => {
+        refreshTimers.delete(sessionId);
+        void actions.loadSession(sessionId, { silent: true });
+      }, 90);
+      refreshTimers.set(sessionId, timer);
+    },
+  });
+}
+
+export function installConversationActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async sendPrompt(sessionId, content) {
+      const data = ensureSessionData(sessionId);
+      const attachments = attachmentDescriptors(state, sessionId);
+      try {
+        const response = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { content, attachments });
+        if (response.accepted === false) {
+          actions.toast(response.duplicate ? 'That prompt was already accepted.' : 'Session is busy.', 'warning');
+          return;
+        }
+        state.composer.drafts.set(sessionId, '');
+        state.composer.attachments.set(sessionId, []);
+        data.optimisticPrompt = { content, attachments: attachmentDisplay(state, sessionId, attachments) };
+        data.live = null;
+        data.steeringEcho = [];
+        data.status = 'running';
+        data.scrollToBottom = true;
+        state.composer.drafts.delete(sessionId);
+        app.renderWaitingDock();
+        app.renderComposer();
+        app.renderTranscript();
+        app.renderTopbar();
+        app.renderSidebar();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+        app.renderComposer();
+      }
+    },
+    async steer(sessionId, content) {
+      try {
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/steer`, { content });
+        state.composer.drafts.delete(sessionId);
+        const data = ensureSessionData(sessionId);
+        data.steeringEcho.push({ content });
+        app.renderComposer();
+        app.renderTranscript();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async interrupt(sessionId) {
+      try {
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/interrupt`);
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  });
+}
+
+export function installAttachmentActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async uploadFiles(sessionId, files) {
+      const maxBytes = 1_000_000;
+      for (const file of files) {
+        const mime = attachmentMime(file);
+        if (!mime) {
+          state.composer.attachmentNotice = `${file.name} is not a supported attachment (use PNG, JPEG, GIF, WebP, or text/plain).`;
+          app.renderWaitingDock();
+          continue;
+        }
+        if (file.size > maxBytes) {
+          state.composer.attachmentNotice = `${file.name} is larger than the 1 MB attachment limit.`;
+          app.renderWaitingDock();
+          continue;
+        }
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          const uploadId = `up_${crypto.randomUUID().replaceAll('-', '')}`;
+          const receipt = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/attachments`, {
+            upload_id: uploadId, filename: file.name, mime_type: mime, data_url: dataUrl,
+          });
+          const list = state.composer.attachments.get(sessionId) ?? [];
+          list.push(receipt);
+          state.composer.attachments.set(sessionId, list);
+          state.composer.attachmentNotice = null;
+          app.renderWaitingDock();
+        } catch (error) {
+          state.composer.attachmentNotice = `Attachment ${file.name} failed: ${error.message || error.code}`;
+          app.renderWaitingDock();
+        }
+      }
+    },
+    removeAttachment(sessionId, uploadId) {
+      const list = state.composer.attachments.get(sessionId) ?? [];
+      state.composer.attachments.set(sessionId, list.filter((item) => item.upload_id !== uploadId));
+    },
+    async loadSkills(sessionId) {
+      if (state.composer.skillsLoadedFor === sessionId) return;
+      try {
+        const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/skills`);
+        state.composer.skills = result.skills ?? [];
+        state.composer.skillsLoadedFor = sessionId;
+      } catch {
+        state.composer.skills = [];
+      }
+    },
+  });
+}
+
+export function installSessionConfigActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async setModel(sessionId, model) {
+      try {
+        const result = await api.put(`/api/sessions/${encodeURIComponent(sessionId)}/model`, { model });
+        upsertSession(result.session);
+        app.renderAll();
+        actions.toast('Model selection saved.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async setPosture(sessionId, posture) {
+      try {
+        const result = await api.put(`/api/sessions/${encodeURIComponent(sessionId)}/posture`, { posture });
+        upsertSession(result.session);
+        app.renderAll();
+        actions.toast(`Review posture: ${posture}.`);
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async setDone(sessionId, done) {
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/${done ? 'done' : 'reopen'}`);
+        upsertSession(result.session);
+        app.renderAll();
+        actions.toast(done ? 'Moved to done.' : 'Reopened in Active.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async archiveSession(sessionId) {
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/archive`, { archived: true });
+        upsertSession(result.session);
+        if (state.selectedId === sessionId) {
+          state.selectedId = null;
+          selectSessionState(null);
+          state.newSession = null;
+        }
+        app.closeSessionMenu();
+        app.renderAll();
+        actions.toast('Session archived.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async unarchive(sessionId) {
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/unarchive`);
+        upsertSession(result.session);
+        app.renderAll();
+        actions.toast('Session restored from archive.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async restoreTrash(sessionId) {
+      try {
+        const result = await api.post(`/api/trash/${encodeURIComponent(sessionId)}/restore`);
+        upsertSession(result.session);
+        await actions.refreshTrash();
+        app.renderAll();
+        actions.toast('Session restored from Recently deleted.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  });
+}
+
+export function installSessionLifecycleActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    openDeleteDialog(sessionId) {
+      const session = findSession(sessionId);
+      if (!session) return;
+      app.closeSessionMenu();
+      state.dialogs = { type: 'deleteSession', sessionId, title: session.title };
+      app.renderDialogs();
+    },
+    async deleteSession(sessionId) {
+      try {
+        await api.delete(`/api/sessions/${encodeURIComponent(sessionId)}`);
+        removeSession(sessionId);
+        state.dialogs = null;
+        state.newSession = state.newSession?.id === sessionId ? null : state.newSession;
+        await actions.refreshTrash();
+        app.renderAll();
+        actions.toast('Session moved to Recently deleted.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async compactSession(sessionId) {
+      try {
+        app.closeSessionMenu();
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/compact`);
+        actions.toast('Conversation compacted.');
+        if (state.selectedId === sessionId) await actions.loadSession(sessionId);
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async forkSession(sessionId) {
+      try {
+        app.closeSessionMenu();
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/fork`, {});
+        upsertSession(result.session);
+        actions.toast('Forked into a new session.');
+        await actions.selectSession(result.session.id);
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async revertSession(sessionId) {
+      try {
+        app.closeSessionMenu();
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/revert`, {});
+        actions.toast('Last turn reverted.');
+        if (state.selectedId === sessionId) await actions.loadSession(sessionId);
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async unrevertSession(sessionId) {
+      try {
+        app.closeSessionMenu();
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/unrevert`);
+        actions.toast('Reverted turn restored.');
+        if (state.selectedId === sessionId) await actions.loadSession(sessionId);
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    openRenameDialog(sessionId) {
+      const session = findSession(sessionId);
+      if (!session) return;
+      app.closeSessionMenu();
+      state.dialogs = { type: 'rename', sessionId, title: session.title };
+      app.renderDialogs();
+    },
+    async renameSession(sessionId, title) {
+      if (!title) {
+        actions.toast('Title cannot be empty.', 'error');
+        return;
+      }
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/rename`, { title });
+        upsertSession(result.session);
+        state.dialogs = null;
+        app.renderAll();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  });
+}
+
+export function installWaitingActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async decidePermission(waitingId, choice, toolRequestId) {
+      const sessionId = state.selectedId;
+      if (!sessionId) return;
+      try {
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/waiting/${encodeURIComponent(waitingId)}/decision`, {
+          choice, tool_request_id: toolRequestId,
+        });
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async answerQuestion(waitingId, answers) {
+      const sessionId = state.selectedId;
+      if (!sessionId) return;
+      try {
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/waiting/${encodeURIComponent(waitingId)}/question`, { answers });
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async declineQuestion(waitingId) {
+      const sessionId = state.selectedId;
+      if (!sessionId) return;
+      try {
+        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/waiting/${encodeURIComponent(waitingId)}/decline`, { reason: 'dismissed' });
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  });
+}
+
+export function installTranscriptActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    toggleTurnKey(key) {
+      if (state.expandedTurns.has(key)) state.expandedTurns.delete(key);
+      else state.expandedTurns.add(key);
+      app.renderTranscript();
+    },
+    toggleGroup(key, currentlyOpen) {
+      if (currentlyOpen) {
+        state.openGroups.delete(key);
+        state.collapsedGroups.add(key);
+      } else {
+        state.collapsedGroups.delete(key);
+        state.openGroups.add(key);
+      }
+      app.renderTranscript();
+    },
+    toggleCall(key, call, sessionId) {
+      if (state.expandedCalls.has(key)) state.expandedCalls.delete(key);
+      else {
+        state.expandedCalls.add(key);
+        const path = call.changedFiles?.[0]?.path || pathFromArgs(call.arguments);
+        if (path && sessionId && ['fs_edit_text', 'fs_edit_lines', 'fs_write_text', 'fs_delete_file'].includes(call.tool)) {
+          void actions.loadDiff(sessionId, path, `${sessionId}:${path}`);
+        }
+      }
+      app.renderTranscript();
+    },
+    async loadDiff(sessionId, path, cacheKey) {
+      state.diffCache.set(cacheKey, { loading: true, diff: '', source: null });
+      try {
+        const git = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/git/diff?path=${encodeURIComponent(path)}`);
+        if (git.repository && git.diff) {
+          state.diffCache.set(cacheKey, { loading: false, diff: git.diff, source: 'git' });
+        } else {
+          const recorded = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/recorded/diff?path=${encodeURIComponent(path)}`);
+          state.diffCache.set(cacheKey, { loading: false, diff: recorded.diff || git.diff || '', source: recorded.diff ? 'recorded' : 'git' });
+        }
+      } catch (error) {
+        state.diffCache.set(cacheKey, { loading: false, diff: '', source: null, error: error.message || error.code });
+      }
+      if (state.selectedId === sessionId) app.renderTranscript();
+    },
+    openChanges(path) {
+      state.right.open = true;
+      state.right.tab = 'changes';
+      saveRightState();
+      app.renderLayout();
+      void actions.refreshChanges().then(() => {
+        if (path) void actions.openDiff(path);
+      });
+    },
+  });
+}
+
+export function installViewActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    setView(view) {
+      persistView(view);
+      app.renderTopbar();
+      app.renderCenterView();
+      const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
+      if (!data) return;
+      if (view === 'trajectory' && !data.trajectoryLoaded) void actions.loadTrajectory();
+      if (view === 'context' && !data.contextLoaded) void actions.loadContext();
+    },
+    async loadContext(force = false, silent = false) {
+      const sessionId = state.selectedId;
+      if (!sessionId) return;
+      const data = ensureSessionData(sessionId);
+      if (data.contextLoaded && !force) return;
+      try {
+        const context = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
+        data.context = context;
+        data.contextLoaded = true;
+        if (!silent && state.selectedId === sessionId && state.view === 'context') app.renderCenterView();
+        app.renderTopbar();
+        if (state.contextPopoverOpen) app.renderPopover();
+      } catch (error) {
+        data.context = null;
+        data.error = error.message || error.code;
+        if (!silent) actions.toast(data.error, 'error');
+      }
+    },
+    async loadTrajectory(force = false) {
+      const sessionId = state.selectedId;
+      if (!sessionId) return;
+      const data = ensureSessionData(sessionId);
+      if (data.trajectoryLoaded && !force) return;
+      if (state.view === 'trajectory') app.renderCenterView();
+      try {
+        const trajectory = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/trajectory`);
+        data.trajectory = trajectory;
+        data.trajectoryLoaded = true;
+        if (state.selectedId === sessionId && state.view === 'trajectory') app.renderCenterView();
+      } catch (error) {
+        data.trajectory = null;
+        data.error = error.message || error.code;
+        actions.toast(data.error, 'error');
+      }
+    },
+  });
+}

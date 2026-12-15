@@ -24,6 +24,7 @@ import { runWebBrowseCommand } from './web-browse-cli.js';
 import { runUpdateCommand } from './update-cli.js';
 import { runIntegrationCommand } from './integration-cli.js';
 import { runOpencodeCommand, opencodeCommandResult } from './opencode/cli-operation.js';
+import { runDesktopUiCommand } from './desktop/ui-cli.js';
 import { WIRED_OPENCODE_VERSION } from './opencode/version.js';
 import { installProcessFatalBoundary } from './process-fatal-boundary.js';
 import { cliErrorCode } from './cli-error-code.js';
@@ -107,6 +108,12 @@ try {
     const mapped = opencodeCommandResult(options, result);
     if (mapped.output !== null) process.stdout.write(`${mapped.output}\n`);
     if (mapped.exitCode !== 0) process.exitCode = mapped.exitCode;
+  }
+  else if (options.mode === 'ui') {
+    const paths = await runtimePaths();
+    process.exitCode = await runDesktopUiCommand(options, paths, {
+      output: process.stdout, diagnostics: process.stderr,
+    });
   }
   else if (options.mode === 'update') {
     process.exitCode = await runUpdateCommand(options.prompt, await runtimePaths(), {
@@ -220,6 +227,7 @@ function help() {
     '  nna webfetch status|trust ORIGIN|revoke ORIGIN',
     '  nna webbrowse status|verify               Inspect optional Playwright Chromium runtime',
     '  nna provider status|discover ENDPOINT|configure ENDPOINT MODEL',
+    '  nna ui [--port PORT] [--no-open]        Start the NNA Desktop browser surface',
     '  nna integration serve                    Start the ephemeral NNO integration service',
     '  nna opencode start|stop|status',
     '                                           Start or inspect the surface; start also launches OpenChamber',

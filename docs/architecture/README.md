@@ -49,3 +49,4 @@ see [ADR 0076](0076-integration-naming-for-retained-backend.md) and
 - [ADR 0074](0074-provider-connection-model-selection.md) — provider connections and model selections.
 - [ADR 0075](0075-desktop-gui-surface-retirement.md) — desktop GUI surface retirement.
 - [ADR 0076](0076-integration-naming-for-retained-backend.md) — integration naming for the retained backend.
+- [ADR 0077](0077-nna-desktop-browser-surface.md) ? NNA Desktop browser surface.

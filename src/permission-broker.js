@@ -6,16 +6,22 @@ import { safeToolArguments } from './tools/presentation.js';
 
 const ONE_SHOT_CHOICES = Object.freeze(['allow_once', 'deny', 'cancel']);
 const PERMISSION_CHOICES = Object.freeze(['allow_once', 'allow_session', 'allow_workspace', 'deny', 'cancel']);
+const DEFAULT_TIMEOUT_MS = 120_000;
+const DECISION_TTL_MS = 14_400_000;
 
 export class InteractivePermissionBroker {
   #pending = new Map();
 
   constructor(options = {}) {
     this.output = options.output ?? (async () => undefined);
-    this.timeoutMs = options.timeoutMs ?? 120_000;
+    this.timeoutMs = options.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : options.timeoutMs;
+    if (this.timeoutMs !== null && (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1)) {
+      throw new ContractError('permission_timeout_invalid', 'permission timeout must be a positive integer or null');
+    }
     this.maxPending = options.maxPending ?? 16;
+    this.decisionTtlMs = this.timeoutMs ?? DECISION_TTL_MS;
     this.preauthorizations = new PreauthorizationRegistry({
-      ...options.preauthorization, decisionTtlMs: this.timeoutMs,
+      ...options.preauthorization, decisionTtlMs: this.decisionTtlMs,
     });
   }
 
@@ -27,19 +33,20 @@ export class InteractivePermissionBroker {
       throw new ContractError('permission_queue_full', 'interactive permission queue is full');
     }
     const token = newId('permission');
-    const expiresAt = Date.now() + this.timeoutMs;
+    const expiresAt = this.timeoutMs === null ? Number.MAX_SAFE_INTEGER : Date.now() + this.timeoutMs;
     const deferred = createDeferred();
     const pending = { token, request, escalation, context, expiresAt, deferred, oneShot, settled: false };
     this.#pending.set(token, pending);
     const abort = () => this.#resolveDenied(pending, 'operator_cancelled');
     signal.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => this.#resolveDenied(pending, 'operator_timeout'), this.timeoutMs);
+    const timer = this.timeoutMs === null ? null
+      : setTimeout(() => this.#resolveDenied(pending, 'operator_timeout'), this.timeoutMs);
     try {
       if (signal.aborted) this.#resolveDenied(pending, 'operator_cancelled');
       else await this.output(promptRecord(pending));
       return await deferred.promise;
     } finally {
-      clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
       signal.removeEventListener('abort', abort);
       this.#pending.delete(token);
     }
@@ -47,7 +54,7 @@ export class InteractivePermissionBroker {
 
   decide(command, principal) {
     const pending = this.#pending.get(command.permission_token);
-    if (!pending || pending.settled || pending.expiresAt <= Date.now()) {
+    if (!pending || pending.settled || (this.timeoutMs !== null && pending.expiresAt <= Date.now())) {
       throw new ContractError('permission_stale', 'permission request is stale or unavailable');
     }
     if (command.tool_request_id !== pending.request.id) {
@@ -60,16 +67,16 @@ export class InteractivePermissionBroker {
     const grant = ['allow_session', 'allow_workspace'].includes(command.choice)
       ? this.preauthorizations.grant(command.choice, pending.request, pending.context, principal) : null;
     const decision = grant ? this.preauthorizations.decision(grant, pending.request)
-      : operatorDecision(command.choice, pending.request, principal, null, this.timeoutMs);
+      : operatorDecision(command.choice, pending.request, principal, null, this.decisionTtlMs);
     if (!this.#settle(pending, decision)) throw new ContractError('permission_stale', 'permission request is stale or unavailable');
     return { accepted: true, permission_token: pending.token, outcome: decision.outcome };
   }
 
   snapshot() {
     const now = Date.now();
-    return Object.freeze([...this.#pending.values()].filter((item) => !item.settled && item.expiresAt > now).map((item) => Object.freeze({
+    return Object.freeze([...this.#pending.values()].filter((item) => !item.settled && (this.timeoutMs === null || item.expiresAt > now)).map((item) => Object.freeze({
       token: item.token, requestId: item.request.id, tool: item.request.toolName,
-      expiresAt: item.expiresAt, summary: safeToolArguments(item.request.args),
+      expiresAt: this.timeoutMs === null ? null : item.expiresAt, summary: safeToolArguments(item.request.args),
     })));
   }
 
@@ -82,7 +89,7 @@ export class InteractivePermissionBroker {
   }
 
   #resolveDenied(pending, reason) {
-    this.#settle(pending, operatorDecision('cancel', pending.request, 'engine', reason, this.timeoutMs));
+    this.#settle(pending, operatorDecision('cancel', pending.request, 'engine', reason, this.decisionTtlMs));
   }
 
   #settle(pending, decision) {
@@ -102,7 +109,7 @@ function promptRecord(pending) {
     reversibility: verifiedRecovery(pending.request) ? 'verified_checkpoint' : 'not_verified',
     blast_radius: definition.scope, risk: 'review_required',
     reason_code: pending.escalation.reasonCode, guidance: pending.escalation.guidance,
-    arguments: safeToolArguments(pending.request.args), expires_at: pending.expiresAt,
+    arguments: safeToolArguments(pending.request.args), expires_at: pending.expiresAt === Number.MAX_SAFE_INTEGER ? null : pending.expiresAt,
     choices: pending.oneShot ? ONE_SHOT_CHOICES : PERMISSION_CHOICES,
   };
 }
@@ -112,7 +119,7 @@ function verifiedRecovery(request) {
   return checkpoint?.verified === true && typeof checkpoint.id === 'string' && checkpoint.id.length > 0;
 }
 
-function operatorDecision(choice, request, principal, forcedReason = null, ttlMs = 120_000) {
+function operatorDecision(choice, request, principal, forcedReason = null, ttlMs = DEFAULT_TIMEOUT_MS) {
   const approved = choice === 'allow_once';
   const reasonCode = forcedReason ?? (approved ? 'operator_allow_once' : choice === 'deny' ? 'operator_denied' : 'operator_cancelled');
   return Object.freeze({

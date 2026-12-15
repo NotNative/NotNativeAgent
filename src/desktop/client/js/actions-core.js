@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: Apache-2.0
+import { newSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView } from './state.js';
+import { attachmentDescriptors, attachmentDisplay } from './action-helpers.js';
+
+export function installBootActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    toast(message, tone = 'neutral') {
+      const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      state.toasts.push({ id, message: String(message ?? 'Done'), tone });
+      app.renderToasts();
+      setTimeout(() => {
+        state.toasts = state.toasts.filter((toast) => toast.id !== id);
+        app.renderToasts();
+      }, tone === 'error' ? 6000 : 3500);
+    },
+    dismissAttachmentNotice() {
+      state.composer.attachmentNotice = null;
+      app.renderWaitingDock();
+    },
+    async loadInitial() {
+      const [info, prefs, projects, sessions, providers, settings, trash] = await Promise.all([
+        api.get('/api/info'), api.get('/api/preferences'), api.get('/api/projects'), api.get('/api/sessions'),
+        api.get('/api/providers'), api.get('/api/settings'), api.get('/api/trash'),
+      ]);
+      state.info = info;
+      state.preferences = prefs.preferences;
+      state.projects = projects.projects;
+      state.sessions = sessions.sessions;
+      state.providers = providers;
+      state.configSettings = settings.settings;
+      state.trash = trash.trash;
+      app.applyPreferences();
+      if (state.selectedId && !findSession(state.selectedId)) {
+        selectSessionState(null);
+      }
+      app.renderAll();
+      if (state.selectedId) await actions.selectSession(state.selectedId, { silentMark: true });
+    },
+    async refreshSessions() {
+      const result = await api.get('/api/sessions');
+      state.sessions = result.sessions;
+      app.renderSidebar();
+    },
+    async refreshTrash() {
+      const result = await api.get('/api/trash');
+      state.trash = result.trash;
+    },
+    async refreshProviders() {
+      const [providers, settings] = await Promise.all([api.get('/api/providers'), api.get('/api/settings')]);
+      state.providers = providers;
+      state.configSettings = settings.settings;
+      app.renderSidebar();
+      app.renderTopbar();
+    },
+  });
+}
+
+export function installNewSessionActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async openNewSession(target) {
+      try {
+        state.dialogs = null;
+        const current = findSession(state.selectedId);
+        let destination = { kind: 'chats' };
+        if (target === 'chats') destination = { kind: 'chats' };
+        else if (target && typeof target === 'object' && target.kind) destination = target;
+        else if (typeof target === 'string' && target) destination = { kind: 'project', projectId: target };
+        else if (current?.destination?.kind === 'project') destination = current.destination;
+        const result = await api.post('/api/sessions', { destination });
+        const activated = await api.post(`/api/sessions/${encodeURIComponent(result.session.id)}/active`);
+        const session = activated.session ?? result.session;
+        upsertSession(session);
+        selectSessionState(session.id);
+        state.newSession = { id: session.id, session, goal: '', goalOpen: false, sending: false };
+        state.sidebar.mobileOpen = false;
+        state.composer.attachments.set(session.id, []);
+        state.composer.drafts.set(session.id, '');
+        await actions.loadSkills(session.id);
+        app.renderAll();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async discardDraft() {
+      const draft = state.newSession;
+      if (!draft) return;
+      try {
+        await api.delete(`/api/sessions/${encodeURIComponent(draft.id)}`);
+        removeSession(draft.id);
+        state.newSession = null;
+        selectSessionState(null);
+        await actions.refreshTrash();
+        app.renderAll();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async setDraftDestination(value) {
+      const draft = state.newSession;
+      if (!draft) return;
+      const destination = value ? { kind: 'project', projectId: value } : { kind: 'chats' };
+      await actions.patchDraft({ destination });
+    },
+    async setDraftModel(model) {
+      const draft = state.newSession;
+      if (!draft) return;
+      try {
+        const result = await api.put(`/api/sessions/${encodeURIComponent(draft.id)}/model`, { model });
+        upsertSession(result.session);
+        draft.session = result.session;
+        app.renderAll();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async setDraftPosture(posture) {
+      const draft = state.newSession;
+      if (!draft) return;
+      try {
+        const result = await api.put(`/api/sessions/${encodeURIComponent(draft.id)}/posture`, { posture });
+        upsertSession(result.session);
+        draft.session = result.session;
+        app.renderAll();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async patchDraft(changes) {
+      const draft = state.newSession;
+      if (!draft) return;
+      try {
+        const result = await api.patch(`/api/sessions/${encodeURIComponent(draft.id)}`, changes);
+        upsertSession(result.session);
+        draft.session = result.session;
+        app.renderAll();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  });
+}
+
+export function installNewSessionSendAction(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async sendNewSession() {
+      const draft = state.newSession;
+      if (!draft || draft.sending) return;
+      const content = (state.composer.drafts.get(draft.id) ?? '').trim();
+      if (!content) {
+        actions.toast('Write a prompt before sending.', 'error');
+        return;
+      }
+      draft.sending = true;
+      app.renderCenterView();
+      try {
+        if (draft.goal?.trim()) {
+          await api.put(`/api/sessions/${encodeURIComponent(draft.id)}/work/goal`, { objective: draft.goal.trim() });
+        }
+        await api.post(`/api/sessions/${encodeURIComponent(draft.id)}/prompt`, {
+          content,
+          attachments: attachmentDescriptors(state, draft.id),
+        });
+        const session = draft.session ?? findSession(draft.id);
+        const data = newSessionData(session);
+        data.loaded = true;
+        data.status = 'running';
+        data.optimisticPrompt = { content, attachments: attachmentDisplay(state, draft.id) };
+        state.sessionData.set(draft.id, data);
+        state.composer.drafts.delete(draft.id);
+        state.composer.attachments.delete(draft.id);
+        state.newSession = null;
+        selectSessionState(draft.id);
+        persistView('chat');
+        app.renderAll();
+      } catch (error) {
+        draft.sending = false;
+        actions.toast(error.message || error.code, 'error');
+        app.renderAll();
+      }
+    },
+  });
+}
+
+export function installProjectDialogActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    openAddProjectDialog() {
+      state.sidebar.mobileOpen = false;
+      state.dialogs = { type: 'addProject' };
+      app.renderDialogs();
+    },
+    async addProject(directory, name) {
+      if (!directory) {
+        actions.toast('Enter a project folder path.', 'error');
+        return;
+      }
+      try {
+        const result = await api.post('/api/projects', { directory, name: name || undefined });
+        if (!state.projects.some((item) => item.id === result.project.id)) state.projects.push(result.project);
+        state.dialogs = null;
+        app.renderAll();
+        actions.toast(`Trusted project ${result.project.name}.`);
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async removeProject(projectId) {
+      try {
+        await api.delete(`/api/projects/${encodeURIComponent(projectId)}`);
+        state.projects = state.projects.filter((item) => item.id !== projectId);
+        app.renderAll();
+        actions.toast('Project removed. Its folder was not changed.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    toggleProjectCollapsed(projectId) {
+      const set = state.sidebar.collapsedProjects;
+      if (set.has(projectId)) set.delete(projectId);
+      else set.add(projectId);
+      app.renderSidebar();
+    },
+    toggleArchiveSection() {
+      state.sidebar.showArchive = !state.sidebar.showArchive;
+      app.renderSidebar();
+    },
+  });
+}
+
+export function installActionUtilities(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    rerenderDialogs() {
+      app.renderDialogs();
+    },
+    closeDialog() {
+      if (state.dialogs?.locked) return;
+      state.dialogs = null;
+      app.renderDialogs();
+    },
+    toggleSidebar(open) {
+      state.sidebar.mobileOpen = open === undefined ? !state.sidebar.mobileOpen : open;
+      app.renderLayout();
+    },
+    openSessionMenu(sessionId, anchor) {
+      app.openSessionMenu(sessionId, anchor);
+    },
+    closeSessionMenu() {
+      app.closeSessionMenu();
+    },
+    closeContextPopover() {
+      app.closeContextPopover();
+    },
+  });
+}

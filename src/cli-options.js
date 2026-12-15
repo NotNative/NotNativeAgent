@@ -43,7 +43,10 @@ export function parseCli(argv) {  let mode = 'tui';
     else if (value === '--provider-credential-env') options.providerCredentialEnv = credentialName(argv[++index], value);
     else if (value === '--no-color') options.color = false;
     else if (value === '--reduced-motion') options.reducedMotion = true;
-    else if (serveOptionToken(value, argv, index, options)) continue;
+    else if (serveOptionToken(value, argv, index, options)) {
+      if (value === '--hostname' || value === '--port') index += 1;
+      continue;
+    }
     // Why the actions guard excludes an action already chosen by the mode itself: a
     // bare `serve` sets serveAction, and a later word that names an action is a
     // second action — still an error, never silently ignored. Action words stay
@@ -53,6 +56,7 @@ export function parseCli(argv) {  let mode = 'tui';
       options.serveAction = value;
     }
     else if (value === '--json' && mode === 'skills') options.prompt.push(value);
+    else if (value === '--no-open' && mode === 'ui') options.prompt.push(value);
     else if (value === '--check' && mode === 'update') options.prompt.push(value);
     else if (mode === 'uninstall' && ['--delete-user-data', '--keep-user-data'].includes(value)) options.prompt.push(value);
     else if (value.startsWith('-')) throw new ContractError('invalid_option', `unknown option ${value}`);
@@ -106,8 +110,8 @@ function assertModeOptions(options, mode) {
   if (options.serveStdioLease && mode !== 'opencode') {
     throw new ContractError('invalid_option', '--stdio is only valid with opencode');
   }
-  if ((options.serveHostname !== null || options.servePort !== null) && mode !== 'opencode') {
-    throw new ContractError('invalid_option', '--hostname and --port are only valid with opencode');
+  if ((options.serveHostname !== null || options.servePort !== null) && !['opencode', 'ui'].includes(mode)) {
+    throw new ContractError('invalid_option', '--hostname and --port are only valid with opencode or ui');
   }
 }
 
@@ -135,7 +139,7 @@ const MODES = new Set([
   'webfetch', 'webbrowse', 'provider', 'secrets', 'uninstall', 'help', 'version', '--help', '-h', '--version', '-v',
   // Why `serve` is a mode: it is the argv a host uses when it spawns this binary in
   // place of opencode.exe, so it has to be accepted with no product prefix.
-  'update', 'integration', 'opencode', 'serve',
+  'update', 'integration', 'opencode', 'serve', 'ui',
 ]);
 
 // Why: `run` is the managed runtime entry point used by the wiring service's
@@ -195,11 +199,14 @@ export const INVOCATION_VOCABULARY = Object.freeze({
       modes: '*', headless: true, option: 'reducedMotion',
       effect: 'enables reduced terminal motion for this invocation' }),
     Object.freeze({ flag: '--hostname', aliases: Object.freeze([]), argument: 'value',
-      modes: Object.freeze(['opencode']), headless: false, option: 'serveHostname',
+      modes: Object.freeze(['opencode', 'ui']), headless: false, option: 'serveHostname',
       effect: 'binds the opencode serve listener host for this invocation' }),
     Object.freeze({ flag: '--port', aliases: Object.freeze([]), argument: 'value',
-      modes: Object.freeze(['opencode']), headless: false, option: 'servePort',
+      modes: Object.freeze(['opencode', 'ui']), headless: false, option: 'servePort',
       effect: 'binds the opencode serve listener TCP port (1-65535) for this invocation' }),
+    Object.freeze({ flag: '--no-open', aliases: Object.freeze([]), argument: 'none',
+      modes: Object.freeze(['ui']), headless: false, option: 'prompt',
+      effect: 'starts the NNA Desktop service without opening the default browser' }),
     Object.freeze({ flag: '--check', aliases: Object.freeze([]), argument: 'none',
       modes: Object.freeze(['update']), headless: false, option: 'prompt',
       effect: 'requests the update check for the update subcommand' }),

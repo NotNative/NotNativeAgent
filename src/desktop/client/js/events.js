@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: Apache-2.0
+import { ensureSessionData, upsertSession, removeSession } from './state.js';
+import { phaseForTool, statusTone } from './transcript-groups.js';
+
+const EVENT_TYPES = [
+  'resync', 'session.created', 'session.updated', 'session.deleted', 'session.error',
+  'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
+  'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
+];
+const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
+const STATE_LABELS = new Map([
+  ['preparing', 'Preparing'], ['invoking_model', 'Thinking'], ['reasoning', 'Reasoning'],
+  ['streaming_model', 'Responding'], ['recovering', 'Recovering'], ['evaluating_completion', 'Wrapping up'],
+]);
+
+export function connectEventStream(app) {
+  const source = new EventSource('/api/events');
+  const handle = (type, event) => {
+    let payload;
+    try {
+      payload = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    routeEvent(app, type, payload);
+  };
+  for (const type of EVENT_TYPES) {
+    source.addEventListener(type, (event) => handle(type, event));
+  }
+  source.onopen = () => {
+    const reconnected = app.state.connection !== 'connecting';
+    app.state.connection = 'connected';
+    app.renderSidebar();
+    if (reconnected) void app.actions.refreshSessions().then(() => app.actions.refreshProviders()).catch(() => undefined);
+  };
+  source.onerror = () => {
+    app.state.connection = 'reconnecting';
+    app.renderSidebar();
+  };
+  return source;
+}
+
+function routeEvent(app, type, event) {
+  const { state } = app;
+  if (type === 'resync') return handleResync(app);
+  if (type === 'session.created' || type === 'session.updated') {
+    const session = event.session;
+    if (session) upsertSession(session);
+    if (state.newSession && session?.id === state.newSession.id) state.newSession.session = session;
+    const selected = state.selectedId === (session?.id ?? event.sessionId);
+    const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
+    if (selected && session && data) {
+      const priorStatus = data.status;
+      data.session = session;
+      if (Array.isArray(session.waiting)) data.waiting = session.waiting;
+      if (typeof session.status === 'string') data.status = session.status;
+      if (priorStatus !== data.status) {
+        app.renderComposer();
+        app.renderWaitingDock();
+      }
+    }
+    app.renderSidebar();
+    app.renderTopbar();
+    if (state.newSession && state.newSession.id === session?.id) app.renderLanding();
+    return;
+  }
+  if (type === 'session.deleted') {
+    if (!state.newSession || state.newSession.id !== event.sessionId) {
+      removeSession(event.sessionId);
+      if (state.selectedId === event.sessionId) {
+        state.selectedId = null;
+        app.renderAll();
+      } else {
+        app.renderSidebar();
+      }
+    }
+    void app.actions.refreshTrash().then(() => app.renderSidebar()).catch(() => undefined);
+    return;
+  }
+  if (type === 'session.error') return showSessionError(app, event);
+  if (type === 'engine.output') {
+    handleEngineOutput(app, event);
+    return;
+  }
+  if (type === 'waiting.changed') {
+    const data = ensureSessionData(event.sessionId);
+    data.waiting = event.waiting ?? [];
+    if (state.selectedId === event.sessionId) {
+      if (data.optimisticPrompt && !data.live && (event.waiting?.length ?? 0) > 0) {
+        data.live = { turnId: `waiting_${Date.now()}`, blocks: [], statusText: 'Waiting for you', outcome: null };
+        app.scheduleTranscriptRender();
+      }
+      app.renderWaitingDock();
+      app.renderTopbar();
+    }
+    return;
+  }
+  if (type === 'transcript.invalidated' || type === 'turn.completed') {
+    if (state.selectedId === event.sessionId && !state.newSession) {
+      app.actions.scheduleSessionReload(event.sessionId);
+    }
+    return;
+  }
+  if (type === 'terminal.output') {
+    app.actions.appendTerminalOutput(event);
+    return;
+  }
+  if (type === 'terminal.exit') {
+    if (state.selectedId !== event.sessionId) return;
+    const list = state.right.terminals ?? [];
+    const terminal = list.find((item) => item.id === event.terminalId);
+    if (terminal) {
+      terminal.status = event.code === null && !event.signal ? 'failed' : 'exited';
+      terminal.exitCode = event.code ?? null;
+    }
+    if (state.right.tab === 'terminal') app.renderRightPanel();
+    return;
+  }
+  if (type === 'config.changed') {
+    if (event.providers) state.providers = event.providers;
+    if (event.settings) state.configSettings = event.settings;
+    void app.actions.refreshProviders().then(() => {
+      if (state.dialogs?.type === 'settings') app.renderDialogs();
+    }).catch(() => undefined);
+    return;
+  }
+  if (type === 'projects.changed') {
+    state.projects = event.projects ?? state.projects;
+    app.renderAll();
+    return;
+  }
+  if (type === 'preferences.changed') {
+    state.preferences = event.preferences ?? state.preferences;
+    app.applyPreferences();
+    app.renderAll();
+  }
+}
+
+function handleResync(app) {
+  const { state } = app;
+  void app.actions.refreshSessions().then(() => app.actions.refreshProviders()).catch(() => undefined);
+  if (state.selectedId && !state.newSession) void app.actions.loadSession(state.selectedId, { silent: true });
+}
+
+function showSessionError(app, event) {
+  app.actions.toast(event.error?.message || event.error?.code || 'Session error', 'error');
+}
+
+function handleEngineOutput(app, event) {
+  const { state } = app;
+  const sessionId = event.sessionId;
+  if (sessionId !== state.selectedId) return;
+  const record = event.output;
+  if (!record || typeof record !== 'object') return;
+  const data = ensureSessionData(sessionId);
+  if (record.type === 'stream_delta') {
+    if (record.delta_type !== 'text' && record.delta_type !== 'recovery_attention' && record.delta_type !== 'recovery_explanation') return;
+    ensureLive(data, record.turn_id);
+    const blocks = data.live.blocks;
+    const last = blocks.at(-1);
+    if (last?.type === 'message' && last.role === 'assistant') {
+      last.content += record.text ?? '';
+    } else if (typeof record.text === 'string' && record.text) {
+      blocks.push({ type: 'message', role: 'assistant', content: record.text, itemIndex: -1 });
+    }
+    app.scheduleTranscriptRender();
+    return;
+  }
+  if (record.type === 'tool_status') {
+    ensureLive(data, record.turn_id);
+    updateLiveTool(data.live, record);
+    app.scheduleTranscriptRender();
+    return;
+  }
+  if (record.type === 'review_status') {
+    if (!data.live) return;
+    const call = findLiveCall(data.live, record.tool_request_id) ?? findLiveCall(data.live, record.provider_call_id);
+    if (call) {
+      call.result = { ...(call.result ?? {}), reviewOutcome: record.outcome ?? null, reasonCode: record.reason_code ?? null };
+      call.status = record.outcome === 'escalate_to_operator' ? 'review_pending' : call.status === 'requested' ? 'review_pending' : call.status;
+      app.scheduleTranscriptRender();
+    }
+    return;
+  }
+  if (record.type === 'state_status') {
+    ensureLive(data, record.turn_id);
+    data.live.statusText = STATE_LABELS.get(record.semantic_state) ?? 'Working';
+    app.scheduleTranscriptRender();
+    return;
+  }
+  if (record.type === 'turn_result') {
+    if (data.live) data.live.outcome = { outcome: record.outcome };
+    data.status = 'idle';
+    app.scheduleTranscriptRender();
+    app.renderComposer();
+    app.renderWaitingDock();
+    app.renderTopbar();
+    return;
+  }
+  if (record.type === 'context_status' || record.type === 'context_usage') {
+    if (data.context) data.context.contextUsage = data.context.contextUsage ?? null;
+  }
+}
+
+function ensureLive(data, turnId) {
+  const id = turnId || data.live?.turnId || 'live';
+  if (!data.live || data.live.turnId !== id) {
+    data.live = { turnId: id, blocks: [], statusText: data.live?.statusText ?? 'Working', outcome: null };
+  }
+}
+
+function updateLiveTool(live, record) {
+  const id = record.provider_call_id ?? record.tool_request_id ?? `${record.tool}:${Date.now()}`;
+  let call = findLiveCall(live, record.tool_request_id) ?? findLiveCall(live, record.provider_call_id) ?? findLiveCall(live, id);
+  if (!call) {
+    call = {
+      id, tool: record.tool ?? 'tool', phase: phaseForTool(record.tool),
+      arguments: record.arguments ?? null, status: record.status ?? 'requested',
+      target: record.target ?? null, result: null, changedFiles: [], itemIndex: -1,
+    };
+    live.blocks.push({ type: 'tool', call });
+  }
+  if (record.tool_request_id) call.toolRequestId = record.tool_request_id;
+  if (record.provider_call_id) call.providerCallId = record.provider_call_id;
+  if (record.arguments) call.arguments = record.arguments;
+  if (record.target) call.target = record.target;
+  if (record.status) call.status = record.status;
+  if (record.review_path) call.reviewPath = record.review_path;
+  if (record.display_content || record.reason_code || record.outcome) {
+    call.result = {
+      ...(call.result ?? {}),
+      ...(record.display_content ? { content: record.display_content } : {}),
+      ...(record.reason_code ? { reasonCode: record.reason_code } : {}),
+      ...(record.review_outcome ? { reviewOutcome: record.review_outcome } : {}),
+      ...(Number.isFinite(record.elapsed_ms) ? { elapsedMs: record.elapsed_ms } : {}),
+    };
+  }
+  const tone = statusTone(call.status);
+  if (tone === 'success' && EDIT_TOOLS.has(call.tool)) call.changedFiles = liveChangedFiles(call);
+  else if (tone === 'error') call.changedFiles = [];
+}
+
+function findLiveCall(live, id) {
+  if (!id) return null;
+  for (const block of live.blocks) {
+    if (block.type === 'tool' && (block.call.id === id || block.call.toolRequestId === id || block.call.providerCallId === id)) return block.call;
+  }
+  return null;
+}
+
+function liveChangedFiles(call) {
+  const args = call.arguments;
+  if (!args || typeof args !== 'object') return [];
+  const path = args.path || args.file_path || args.filePath || args.file;
+  if (!path) return [];
+  if (call.tool === 'fs_write_text') return [{ path: String(path).replaceAll('\\', '/'), additions: lineCount(args.content), deletions: 0, operations: [call.tool] }];
+  if (call.tool === 'fs_edit_text') {
+    return [{
+      path: String(path).replaceAll('\\', '/'),
+      additions: lineCount(args.new_text ?? args.newText ?? args.content),
+      deletions: lineCount(args.old_text ?? args.oldText ?? args.find ?? args.search),
+      operations: [call.tool],
+    }];
+  }
+  return [{ path: String(path).replaceAll('\\', '/'), additions: 0, deletions: 0, operations: [call.tool] }];
+}
+
+function lineCount(value) {
+  if (typeof value !== 'string' || value.length === 0) return 0;
+  const lines = value.replace(/\r\n/gu, '\n').split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  return lines.length;
+}

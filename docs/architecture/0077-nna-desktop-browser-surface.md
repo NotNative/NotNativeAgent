@@ -1,0 +1,52 @@
+# Architecture decision 0077: NNA Desktop browser surface
+
+Status: accepted.
+
+## Decision
+
+NNA Desktop is the local browser surface for NotNativeAgent, started by `nna ui`. It is a
+fresh implementation under `src/desktop/` and does not restore the retired NND packages
+from [ADR 0075](0075-desktop-gui-surface-retirement.md).
+
+- One foreground service per `~/.nna` data root owns a loopback HTTP/1.1 + SSE endpoint,
+  serves dependency-free static UI assets, and enforces per-launch token exchange,
+  same-site cookie credentials, CSRF, JSON content type, and strict loopback `Host` and
+  `Origin` checks.
+- The service wraps `SessionEngine` and `CanonicalIngress` directly with a session registry
+  that loads engines lazily from the durable journal and evicts idle engines. Multiple
+  browser windows attach to the same engine through one event stream; each client keeps
+  independent selected-session and view state.
+- Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
+  (destination, directory, model, review posture, Active/done/archive/draft state),
+  projectless chat roots, preferences, recoverable trash, and the service lock. Provider
+  configuration stays in the shared `~/.nna/config/manifest.json` used by the Console.
+- Every session owns its provider/model selection and review posture. Sessions are durable
+  before the first prompt; a projectless chat receives a managed workspace under the chats
+  root.
+- Operator waits are indefinite. `InteractivePermissionBroker` accepts `timeoutMs: null`
+  and reports a null expiry; `QuestionBroker` already waits without a timeout. Desktop
+  surfaces count as interactive for reviewer escalation and tool governance.
+- Tool results and transcripts expose structured metadata (activity phase, changed paths,
+  per-file line stats, result status, reviewer outcome) so the UI derives grouped activity
+  and turn folds without parsing prose.
+- The UI is vanilla ES modules and CSS with theme values as CSS custom properties
+  (System/Light/Dark), OpenChamber-like layout and interaction grammar, and no runtime
+  dependency.
+
+## Compatibility
+
+- The existing Console, headless host, OpenCode compatibility surface, NNO integration
+  child, and their wire contracts are unchanged.
+- Service API is versioned as protocol `1` under `/api/*`; auth token rotates each service
+  start. Error responses use `{ "error": { "code", "message", "retryable" } }`.
+- Old installed-GUI state remains retired; `nna desktop` is not reintroduced.
+
+## Consequences
+
+- New `src/desktop/{service,client}` modules add HTTP/SSE, session hosting, workspace
+  endpoints, and the browser UI.
+- `src/permission-broker.js` supports no-deadline pending requests while preserving its
+  bounded default for other surfaces.
+- `src/reviewer.js` and `src/tools/governor.js` treat the `desktop` engine surface as
+  interactive for escalation and operator permission requests.
+- Operator documentation lives in [DESKTOP.md](../DESKTOP.md).

@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: Apache-2.0
+const STORAGE = {
+  selected: 'nna.desktop.selected',
+  view: 'nna.desktop.view',
+  rightOpen: 'nna.desktop.rightOpen',
+  rightTab: 'nna.desktop.rightTab',
+  rightWidth: 'nna.desktop.rightWidth',
+};
+
+export const state = {
+  info: null,
+  preferences: { theme: 'system', density: 'comfortable', reduceMotion: false },
+  projects: [],
+  sessions: [],
+  trash: [],
+  providers: { profiles: [], primary: { providerId: null, model: null }, providerless: true },
+  configSettings: null,
+  selectedId: readStorage(STORAGE.selected, null),
+  view: readStorage(STORAGE.view, 'chat'),
+  newSession: null,
+  contextPopoverOpen: false,
+  sessionData: new Map(),
+  expandedTurns: new Set(),
+  openGroups: new Set(),
+  collapsedGroups: new Set(),
+  expandedCalls: new Set(),
+  diffCache: new Map(),
+  sidebar: { mobileOpen: false, showArchive: false, collapsedProjects: new Set() },
+  right: {
+    open: readStorage(STORAGE.rightOpen, typeof window !== 'undefined' && window.innerWidth > 1180 ? 'true' : 'false') !== 'false',
+    tab: readStorage(STORAGE.rightTab, 'files'),
+    width: Number(readStorage(STORAGE.rightWidth, '380')) || 380,
+    files: null,
+    changes: null,
+    terminals: null,
+    openFile: null,
+    fileError: null,
+    diff: null,
+    search: '',
+    searchResults: null,
+  },
+  terminal: { activeId: null, output: '', status: 'idle' },
+  dialogs: null,
+  settingsUi: { tab: 'providers', form: null, models: {}, message: null, busy: false },
+  toasts: [],
+  connection: 'connecting',
+  composer: { drafts: new Map(), attachments: new Map(), attachmentNotice: null, skills: null },
+};
+
+export function newSessionData(session = null) {
+  return {
+    session,
+    status: session?.status ?? 'idle',
+    waiting: session?.waiting ?? [],
+    turns: [],
+    outcome: null,
+    loaded: false,
+    loading: false,
+    live: null,
+    steeringEcho: [],
+    optimisticPrompt: null,
+    context: null,
+    contextLoaded: false,
+    trajectory: null,
+    trajectoryLoaded: false,
+    error: null,
+  };
+}
+
+export function ensureSessionData(sessionId) {
+  let data = state.sessionData.get(sessionId);
+  if (!data) {
+    data = newSessionData(findSession(sessionId));
+    state.sessionData.set(sessionId, data);
+  }
+  return data;
+}
+
+export function findSession(sessionId) {
+  return state.sessions.find((session) => session.id === sessionId) ?? null;
+}
+
+export function upsertSession(session) {
+  if (!session || !session.id) return;
+  const index = state.sessions.findIndex((item) => item.id === session.id);
+  if (index >= 0) state.sessions[index] = session;
+  else state.sessions.push(session);
+  const data = state.sessionData.get(session.id);
+  if (data) {
+    data.session = session;
+    if (typeof session.status === 'string') data.status = session.status;
+    if (Array.isArray(session.waiting)) data.waiting = session.waiting;
+  }
+  if (state.newSession?.id === session.id) state.newSession.session = session;
+}
+
+export function removeSession(sessionId) {
+  state.sessions = state.sessions.filter((session) => session.id !== sessionId);
+  state.sessionData.delete(sessionId);
+  if (state.selectedId === sessionId) {
+    state.selectedId = null;
+    saveStorage(STORAGE.selected, '');
+  }
+}
+
+export function destinationLabel(session) {
+  if (!session || session.destination?.kind !== 'project') return 'Chats';
+  const project = state.projects.find((item) => item.id === session.destination.projectId);
+  return project?.name ?? 'Project';
+}
+
+export function modelLabel(model) {
+  if (!model) return 'Default model';
+  const profile = state.providers.profiles.find((item) => item.providerId === model.providerId || item.profile_id === model.providerId);
+  if (!profile) return `${model.providerId} / ${model.model}`;
+  const name = profile.displayName || profile.display_name || profile.providerId || profile.profile_id;
+  const selectedModel = profile.model || model.model;
+  return `${name} · ${selectedModel}`;
+}
+
+export function profileFields(profile) {
+  return {
+    providerId: profile.providerId ?? profile.profile_id,
+    model: profile.model ?? profile.model,
+    name: profile.displayName ?? profile.display_name ?? profile.providerId ?? profile.profile_id,
+    endpoint: profile.endpoint,
+    credentialEnv: profile.credential_env ?? profile.credentialEnv ?? '',
+    revision: profile.profile_revision ?? null,
+    active: profile.active === true,
+  };
+}
+
+export function selectSessionState(sessionId) {
+  state.selectedId = sessionId;
+  saveStorage(STORAGE.selected, sessionId ?? '');
+}
+
+export function setView(view) {
+  state.view = view;
+  saveStorage(STORAGE.view, view);
+}
+
+export const persistView = setView;
+
+export function saveRightState() {
+  saveStorage(STORAGE.rightOpen, state.right.open ? 'true' : 'false');
+  saveStorage(STORAGE.rightTab, state.right.tab);
+  saveStorage(STORAGE.rightWidth, String(state.right.width));
+}
+
+export function readStorage(key, fallback) {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : value;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Why: storage may be unavailable in privacy modes; view state is a convenience, not authority.
+  }
+}
