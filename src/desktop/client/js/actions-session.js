@@ -262,6 +262,17 @@ export function installSessionConfigActions(app, actions) {
         actions.toast(error.message || error.code, 'error');
       }
     },
+    async setPinned(sessionId, pinned) {
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/${pinned ? 'pin' : 'unpin'}`);
+        upsertSession(result.session);
+        app.closeSessionMenu();
+        app.renderAll();
+        actions.toast(pinned ? 'Session pinned.' : 'Session unpinned.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
     async archiveSession(sessionId) {
       try {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/archive`, { archived: true });

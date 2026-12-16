@@ -56,6 +56,7 @@ export class DesktopSessionStore {
         workState: 'open',
         activeAt: null,
         archivedAt: null,
+        pinnedAt: null,
         draft: true,
         parentSessionId: input.parentSessionId ?? null,
         createdAt: now,
@@ -88,6 +89,12 @@ export class DesktopSessionStore {
         throw new ContractError('desktop_session_invalid', 'archivedAt must be a timestamp or null');
       }
       next.archivedAt = changes.archivedAt;
+    }
+    if (Object.hasOwn(changes, 'pinnedAt')) {
+      if (changes.pinnedAt !== null && !Number.isSafeInteger(changes.pinnedAt)) {
+        throw new ContractError('desktop_session_invalid', 'pinnedAt must be a timestamp or null');
+      }
+      next.pinnedAt = changes.pinnedAt;
     }
     if (Object.hasOwn(changes, 'draft')) next.draft = changes.draft === true;
     if (Object.hasOwn(changes, 'activeAt')) next.activeAt = changes.activeAt;
@@ -217,6 +224,7 @@ function validateStoredSession(value) {
     workState: validatedWorkState(value.workState ?? 'open'),
     activeAt: Number.isSafeInteger(value.activeAt) ? value.activeAt : null,
     archivedAt: Number.isSafeInteger(value.archivedAt) ? value.archivedAt : null,
+    pinnedAt: Number.isSafeInteger(value.pinnedAt) ? value.pinnedAt : null,
     draft: value.draft !== false,
     parentSessionId: typeof value.parentSessionId === 'string' ? value.parentSessionId : null,
     createdAt: Number.isSafeInteger(value.createdAt) ? value.createdAt : Date.now(),

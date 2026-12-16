@@ -2,6 +2,7 @@
 import { h, icon, mount, clear } from './dom.js';
 import { DesktopApi } from './api.js';
 import { state, ensureSessionData, findSession, destinationLabel, modelLabel } from './state.js';
+import { isPinnedSession, pinToggleLabel } from './sidebar-model.js';
 import { createActions } from './actions.js';
 import { renderSidebar } from './sidebar.js';
 import { renderTranscript } from './transcript.js';
@@ -237,7 +238,12 @@ app.openSessionMenu = (sessionId, anchor) => {
   app.closeContextPopover();
   const session = findSession(sessionId);
   if (!session) return;
+  const pinned = isPinnedSession(session);
   const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Session actions' } },
+    menuItem('pin', pinToggleLabel(session), () => {
+      app.closeSessionMenu();
+      void app.actions.setPinned(sessionId, !pinned);
+    }),
     menuItem('edit', 'Rename…', () => app.actions.openRenameDialog(sessionId)),
     menuItem(session.workState === 'done' && session.destination?.kind === 'project' ? 'eye' : 'check',
       session.workState === 'done' ? (session.destination?.kind === 'project' ? 'Track as in work' : 'Mark not done') : 'Mark done',

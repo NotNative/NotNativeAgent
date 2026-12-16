@@ -17,7 +17,7 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   browser windows attach to the same engine through one event stream; each client keeps
   independent selected-session and view state.
 - Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
-  (destination, directory, model, review posture, Active/done/archive/draft state),
+  (destination, directory, model, review posture, Active/done/archive/pinned/draft state),
   projectless chat roots, preferences, durable scheduled-task records, durable bounded
   per-session queued follow-up messages, recoverable trash, and the service lock.
   Provider configuration stays in the shared `~/.nna/config/manifest.json` used by the

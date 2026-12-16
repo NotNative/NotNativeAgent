@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
-import { filterSidebarSessions, sidebarModel } from './sidebar-model.js';
+import { filterSidebarSessions, isPinnedSession, pinToggleLabel, sidebarModel } from './sidebar-model.js';
 
 export function renderSidebar(root, app) {
   const { state } = app;
@@ -92,6 +92,7 @@ function renderSidebarScroll(state, app) {
   return h('div', { class: 'sidebar-scroll' },
     searchActive && filteredSessions.length === 0
       ? h('div', { class: 'section-empty sidebar-search-empty' }, `No sessions match “${query.trim()}”.`) : null,
+    renderPinnedSection(model.pinned, state, app),
     renderActiveSection(model.active, state, app),
     renderChatsSection(model.chats, state, app),
     renderProjectsSection(state.projects, model.projectGroups, state, app, searchActive),
@@ -132,6 +133,15 @@ function sectionHeader(app, state, key, title, count, options = {}) {
     }, icon(open ? 'chevronDown' : 'chevron', 13),
     h('span', { class: 'section-title' }, title, count ? h('span', { class: 'section-count' }, count) : null)),
     options.action ?? null);
+}
+
+function renderPinnedSection(sessions, state, app) {
+  if (sessions.length === 0) return null;
+  const open = sectionOpen(state, 'pinned');
+  const header = sectionHeader(app, state, 'pinned', 'Pinned', sessions.length);
+  const body = !open ? null
+    : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true })));
+  return h('section', { class: 'sidebar-section section-pinned', attrs: { 'aria-label': 'Pinned' } }, header, body);
 }
 
 function renderActiveSection(sessions, state, app) {
@@ -234,6 +244,7 @@ function renderSessionItem(session, app, options) {
   const selected = app.state.selectedId === session.id;
   const running = ['running', 'waiting'].includes(session.status);
   const done = session.workState === 'done';
+  const pinned = isPinnedSession(session);
   const projectSession = session.destination?.kind === 'project';
   const main = h('button', {
     class: 'session-main', type: 'button',
@@ -245,10 +256,21 @@ function renderSessionItem(session, app, options) {
     running ? h('span', { class: 'status-dot pulse' }) : done ? icon('check', 12) : h('span', { class: 'status-dot' })),
   h('span', { class: 'session-text' },
     h('span', { class: 'session-title' }, session.title),
-    h('span', { class: 'session-sub' }, [session.draft ? 'Draft' : null, options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · '))));
-  return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''}` },
+    h('span', { class: 'session-sub' }, pinned
+      ? h('span', { class: 'session-pin-mark', title: 'Pinned' }, icon('pin', 10)) : null,
+    h('span', { class: 'session-sub-text' },
+      [session.draft ? 'Draft' : null, options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ')))));
+  return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''}` },
     main,
     h('div', { class: 'session-actions' },
+      h('button', {
+        class: `icon-button pin-button ${pinned ? 'active' : ''}`, type: 'button',
+        title: pinToggleLabel(session), attrs: { 'aria-label': pinToggleLabel(session), 'aria-pressed': pinned ? 'true' : 'false' },
+        on: { click: (event) => {
+          event.stopPropagation();
+          void app.actions.setPinned(session.id, !pinned);
+        } },
+      }, icon('pin', 13)),
       projectSession && done ? h('button', {
         class: 'icon-button track-button', type: 'button',
         title: 'Track as in work', attrs: { 'aria-label': 'Track as in work' },

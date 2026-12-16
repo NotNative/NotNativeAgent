@@ -22,14 +22,16 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   with dropdown arrows. **Active** holds project chats until they are marked complete;
   **Chats** holds projectless chats (header `+` starts a projectless draft); **Projects**
   groups folders (header `+` adds and trusts a local folder) and files completed project
-  chats under their project; **Archive** restores archived sessions and **Recently deleted**
-  sessions. Each session appears in exactly one section: project chats stay in Active until
-  the check action marks them complete, which moves them to their project group; projectless
-  chats stay in Chats with completed ones at the bottom. Opening a completed project chat
-  does not move it back to Active; only its hover **Track as in work** (eye) action does.
-  Rename, fork, compact,
-  revert/unrevert, archive, and delete live in the session menu. The sidebar filter
-  narrows sessions by title and destination without changing session data.
+  chats under their project; **Pinned** holds sessions pinned by the operator; **Archive**
+  restores archived sessions and **Recently deleted** sessions. Each session appears in
+  exactly one section: pinned sessions move to Pinned until unpinned, and otherwise project
+  chats stay in Active until the check action marks them complete, which moves them to
+  their project group; projectless chats stay in Chats with completed ones at the bottom.
+  Opening a completed project chat does not move it back to Active; only its hover
+  **Track as in work** (eye) action does. Pin or unpin from the row pin action or session
+  menu. Pinned state is durable service metadata and survives reload and service restart.
+  Rename, fork, compact, revert/unrevert, archive, and delete live in the session menu. The
+  sidebar filter narrows sessions by title and destination without changing session data.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and
   the workspace panel toggle.
@@ -78,7 +80,7 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 
 - `desktop/projects.json` — trusted project registry.
 - `desktop/sessions.json` — durable session metadata: destination, directory, model,
-  review posture, Active/done/archive state, draft state, and lineage.
+  review posture, Active/done/archive/pinned state, draft state, and lineage.
 - `desktop/chats/<sessionId>/` — managed workspaces for projectless chats.
 - `desktop/preferences.json` — theme and density.
 - `desktop/scheduled-tasks.json` — durable scheduled-task definitions and bounded
@@ -105,8 +107,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - Projects: `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/:id`,
   `POST /api/projects/:id/trust`.
 - Sessions: `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/:id`, actions
-  `active`, `rename`, `archive`, `unarchive`, `done`, `reopen`, `compact`, `fork`, `revert`,
-  `unrevert`; `GET /api/trash`, `POST /api/trash/:id/restore`.
+  `active`, `rename`, `pin`, `unpin`, `archive`, `unarchive`, `done`, `reopen`, `compact`,
+  `fork`, `revert`, `unrevert`; `GET /api/trash`, `POST /api/trash/:id/restore`.
 - Conversation: `GET /api/sessions/:id/messages`, `POST .../prompt`, `POST .../steer`,
   `POST .../interrupt`, `POST .../attachments`; waiting decisions at
   `/api/sessions/:id/waiting/:waitingId/{decision,question,decline}`.

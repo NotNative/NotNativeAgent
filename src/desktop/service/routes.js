@@ -222,7 +222,9 @@ async function dispatchSessionAction(context, request, response, id, action, sub
   }
   if (subaction !== null) throw new HttpError(404, 'desktop_endpoint_missing', 'session endpoint was not found');
   if (request.method !== 'POST') throw methodNotAllowed(['POST']);
-  const body = ['compact', 'unrevert'].includes(action) ? {} : await readJsonBody(request);
+  const body = ['compact', 'unrevert', 'pin', 'unpin'].includes(action) ? {} : await readJsonBody(request);
+  if (action === 'pin') return sendJson(response, 200, { session: await context.host.pin(id) });
+  if (action === 'unpin') return sendJson(response, 200, { session: await context.host.unpin(id) });
   if (action === 'rename') return sendJson(response, 200, { session: await context.host.rename(id, body.title) });
   if (action === 'archive') return sendJson(response, 200, { session: await context.host.archive(id, body.archived !== false) });
   if (action === 'unarchive') return sendJson(response, 200, { session: await context.host.archive(id, false) });

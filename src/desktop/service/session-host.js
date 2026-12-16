@@ -236,6 +236,18 @@ export class DesktopSessionHost {
     return this.#patchSession(sessionId, { workState: 'open', activeAt: Date.now() });
   }
 
+  async pin(sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (session.pinnedAt !== null) return this.describe(session);
+    return this.#patchSession(sessionId, { pinnedAt: Date.now() });
+  }
+
+  async unpin(sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (session.pinnedAt === null) return this.describe(session);
+    return this.#patchSession(sessionId, { pinnedAt: null });
+  }
+
   async deleteSession(sessionId) {
     const session = this.sessions.get(sessionId);
     const ctx = this.#contexts.get(sessionId);
