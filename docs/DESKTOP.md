@@ -43,8 +43,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Waiting dock** — one slot above the composer, in priority order: reviewer
   permission/escalation, NNA question, attachment notice. Operator waits have no fixed
   timeout; they end on answer/decline or when the turn is cancelled or invalidated.
-- **Composer** — text, steer while running, cancel, `/` skills completion, attachments,
-  per-session model selector, and review-posture selector.
+- **Composer** — text, explicit **Steer** or **Queue** while a turn runs, cancel, `/`
+  skills completion, attachments, per-session model selector, review-posture selector,
+  and a queued-follow-up list with per-item remove and clear-all. A queued prompt stays
+  durable in the service, sends after the current turn settles, and keeps steering
+  distinct. If a queued dispatch fails, the item stays visible with a bounded error and
+  retries with backoff; after five failed attempts it is marked failed until removed.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
   **Changes** (read-only Git working tree vs `HEAD`, per-file unified diff, recent log, and
   NNA-recorded file changes), and **Terminal** (streaming `child_process` shell console;
@@ -74,6 +78,10 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - `desktop/scheduled-tasks.json` — durable scheduled-task definitions and bounded
   runtime state (next/last run, status, error, last session id). A stale `running`
   record recovers as an error when the service restarts.
+- `desktop/message-queue.json` — durable per-session queued follow-ups (bounded content,
+  attachments, timestamps, attempts, error, queued/failed state). The file is written
+  atomically with owner-only permissions; service restart dispatches persisted queued
+  items through normal ingress when their session is idle.
 - `desktop/trash/` — recoverable deleted session metadata and journal copies.
 - `desktop/locks/` — single-service lock.
 - `config/manifest.json` — shared provider connections, model selections, routes, and
@@ -92,6 +100,12 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - Conversation: `GET /api/sessions/:id/messages`, `POST .../prompt`, `POST .../steer`,
   `POST .../interrupt`, `POST .../attachments`; waiting decisions at
   `/api/sessions/:id/waiting/:waitingId/{decision,question,decline}`.
+- Message queue: `GET/POST/DELETE /api/sessions/:id/queue`,
+  `DELETE /api/sessions/:id/queue/:itemId`. Queue bodies are bounded (content up to
+  131072 bytes, at most 16 attachments, 20 items per session, 200 items total) and
+  mutations publish `queue.changed` with the session queue snapshot. Queued order is
+  preserved; each item dispatches once through canonical ingress after the previous turn
+  settles.
 - Session data: `/model`, `/posture`, `/work`, `/work/goal`, `/work/tasks`, `/skills`,
   `/context`, `/trajectory`, `/mcp`.
 - Workspace: `/files`, `/file`, `/git/diff`, `/git/log`, `/changes`, `/recorded/diff`,
@@ -105,7 +119,7 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   cursor, and `resync` when the cursor falls outside the ring. Event families include
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
-  `preferences.changed`, and `scheduled.changed`.
+  `preferences.changed`, `scheduled.changed`, and `queue.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace
@@ -115,7 +129,7 @@ results for the shared service.
 
 Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktrees,
 session move, Git staging/commit/branch UI, rich editor, PTY, STT, Lead sessions, agent-type
-selection, `@` mentions/message editing/queueing, browser preview, hosted remote/RBAC
+selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
 clients, custom theme packages, sidebar customization, scheduled-task existing-session
 targeting, cron expressions, markdown loop discovery/files, conditional shell checks, and
 per-run worktree isolation. Extensibility seams remain in the engine skill/hook/MCP and

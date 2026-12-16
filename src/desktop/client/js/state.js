@@ -48,7 +48,7 @@ export const state = {
   settingsUi: { tab: 'providers', form: null, models: {}, message: null, busy: false },
   toasts: [],
   connection: 'connecting',
-  composer: { drafts: new Map(), attachments: new Map(), attachmentNotice: null, skills: null },
+  composer: { drafts: new Map(), attachments: new Map(), modes: new Map(), attachmentNotice: null, skills: null },
 };
 
 export function newSessionData(session = null) {
@@ -56,6 +56,7 @@ export function newSessionData(session = null) {
     session,
     status: session?.status ?? 'idle',
     waiting: session?.waiting ?? [],
+    queue: [],
     turns: [],
     outcome: null,
     loaded: false,

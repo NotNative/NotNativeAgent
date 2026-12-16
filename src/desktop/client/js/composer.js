@@ -21,15 +21,18 @@ export function renderComposer(root, app) {
   const draft = state.composer.drafts.get(sessionId) ?? '';
   const attachments = state.composer.attachments.get(sessionId) ?? [];
   const running = ['running', 'waiting'].includes(data?.status ?? session.status);
+  const mode = state.composer.modes.get(sessionId) ?? 'steer';
+  const action = composerAction(running, mode);
+  const placeholder = composerPlaceholder(action);
   const textarea = h('textarea', {
-    class: 'composer-input', rows: 1, placeholder: running ? 'Steer the running turn…' : 'Message NNA…',
+    class: 'composer-input', rows: 1, placeholder,
     dataset: { role: 'composer-input' }, attrs: { 'aria-label': 'Message composer' },
     on: {
       input: (event) => {
         state.composer.drafts.set(sessionId, event.target.value);
         autoGrow(event.target);
         updateSlashMenu(event.target, slashMenu, app, sessionId);
-        updateSendState(sendButton, textarea, running);
+        updateSendState(sendButton, textarea, running, mode);
       },
       keydown: (event) => {
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -54,11 +57,12 @@ export function renderComposer(root, app) {
   const slashMenu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
   const fileInput = composerFileInput(app, sessionId, root);
   const sendButton = h('button', {
-    class: 'button primary send-button', type: 'button', attrs: { 'aria-label': running ? 'Steer turn' : 'Send message' },
+    class: 'button primary send-button', type: 'button', attrs: { 'aria-label': sendLabel(running, mode) },
     on: { click: () => {
       void submitComposer(app, sessionId, textarea, sendButton);
     } },
-  }, icon('send', 15), h('span', { class: 'send-label' }, running ? 'Steer' : 'Send'));
+  }, icon('send', 15), h('span', { class: 'send-label' }, sendShortLabel(running, mode)));
+  const modeToggle = action === 'send' ? null : renderModeToggle(app, root, sessionId, action);
   const cancelButton = running ? h('button', {
     class: 'button ghost cancel-button', type: 'button', attrs: { 'aria-label': 'Cancel turn' },
     on: { click: () => {
@@ -85,16 +89,19 @@ export function renderComposer(root, app) {
       postureSelect,
       h('span', { class: 'composer-hint' }, '/ for skills')),
     h('div', { class: 'composer-actions' },
+      modeToggle,
       cancelButton,
       sendButton));
+  const queueDock = renderQueueDock(data?.queue ?? [], app, sessionId);
   mount(root, h('div', { class: 'composer', dataset: { sessionId } },
+    queueDock,
     chipNodes.length ? h('div', { class: 'attachment-row' }, chipNodes) : null,
     slashMenu,
     textarea,
     footer,
     fileInput));
   autoGrow(textarea);
-  updateSendState(sendButton, textarea, running);
+  updateSendState(sendButton, textarea, running, mode);
   if (restoreFocus) {
     textarea.focus();
     if (selectionStart !== null) textarea.setSelectionRange(selectionStart, selectionStart);
@@ -124,8 +131,91 @@ export async function submitComposer(app, sessionId, textarea, sendButton) {
   sendButton.disabled = true;
   const data = app.state.sessionData.get(sessionId);
   const running = ['running', 'waiting'].includes(data?.status ?? 'idle');
-  if (running) await app.actions.steer(sessionId, content);
+  const mode = app.state.composer.modes.get(sessionId) ?? 'steer';
+  const action = composerAction(running, mode);
+  if (action === 'queue') await app.actions.queuePrompt(sessionId, content);
+  else if (action === 'steer') await app.actions.steer(sessionId, content);
   else await app.actions.sendPrompt(sessionId, content);
+}
+
+export function composerAction(running, mode) {
+  if (!running) return 'send';
+  return mode === 'queue' ? 'queue' : 'steer';
+}
+
+function composerPlaceholder(action) {
+  if (action === 'queue') return 'Queue a follow-up…';
+  if (action === 'steer') return 'Steer the running turn…';
+  return 'Message NNA…';
+}
+
+function renderModeToggle(app, root, sessionId, action) {
+  const option = (value, label, title) => h('button', {
+    class: `composer-mode-option ${action === value ? 'active' : ''}`, type: 'button',
+    title, attrs: { 'aria-pressed': action === value ? 'true' : 'false' },
+    on: {
+      click: () => {
+        app.state.composer.modes.set(sessionId, value);
+        renderComposer(root, app);
+        root.querySelector('.composer-input')?.focus();
+      },
+    },
+  }, label);
+  return h('div', { class: 'composer-mode-toggle', attrs: { role: 'group', 'aria-label': 'Send while running' } },
+    option('steer', 'Steer', 'Steer the running turn'),
+    option('queue', 'Queue', 'Queue a follow-up for after this turn'));
+}
+
+function renderQueueDock(items, app, sessionId) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  const rows = items.map((item, index) => {
+    const attachmentCount = item.attachments?.length ?? 0;
+    return h('div', { class: `queue-item ${item.status === 'failed' ? 'failed' : ''}` },
+      h('span', { class: 'queue-index' }, String(index + 1)),
+      h('div', { class: 'queue-body' },
+        h('div', { class: 'queue-text', title: item.content }, item.content),
+        item.status === 'failed'
+          ? h('div', { class: 'queue-error' }, item.lastError ?? 'Dispatch failed')
+          : null,
+        attachmentCount > 0
+          ? h('div', { class: 'queue-meta' }, `${attachmentCount} attachment${attachmentCount === 1 ? '' : 's'}`)
+          : null),
+      h('button', {
+        class: 'icon-button queue-remove', type: 'button',
+        attrs: { 'aria-label': `Remove queued message ${index + 1}`, title: 'Remove queued message' },
+        on: {
+          click: () => {
+            void app.actions.removeQueued(sessionId, item.id);
+          },
+        },
+      }, icon('x', 13)));
+  });
+  return h('div', { class: 'queue-dock', attrs: { 'aria-label': 'Queued messages' } },
+    h('div', { class: 'queue-head' },
+      icon('clock', 13),
+      h('span', null, `Queued ${items.length}`),
+      h('span', { class: 'queue-hint' }, 'Sends after this turn finishes'),
+      items.length > 1 ? h('button', {
+        class: 'link-button queue-clear', type: 'button',
+        on: {
+          click: () => {
+            void app.actions.clearQueued(sessionId);
+          },
+        },
+      }, 'Clear all') : null),
+    h('div', { class: 'queue-list' }, rows));
+}
+
+function sendShortLabel(running, mode) {
+  const action = composerAction(running, mode);
+  if (action === 'send') return 'Send';
+  return action === 'queue' ? 'Queue' : 'Steer';
+}
+
+function sendLabel(running, mode) {
+  const action = composerAction(running, mode);
+  if (action === 'send') return 'Send message';
+  return action === 'queue' ? 'Queue follow-up' : 'Steer turn';
 }
 
 function renderModelSelect(app, session, onChange) {
@@ -166,11 +256,11 @@ export function renderPostureSelect(value, onChange, className = 'composer-selec
   return select;
 }
 
-function updateSendState(button, textarea, running) {
+function updateSendState(button, textarea, running, mode = 'steer') {
   button.disabled = !textarea.value.trim();
   const label = button.querySelector('.send-label');
-  if (label) label.textContent = running ? 'Steer' : 'Send';
-  button.setAttribute('aria-label', running ? 'Steer turn' : 'Send message');
+  if (label) label.textContent = sendShortLabel(running, mode);
+  button.setAttribute('aria-label', sendLabel(running, mode));
 }
 
 function autoGrow(textarea) {

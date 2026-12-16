@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SessionEngine } from '../../engine.js';
 import { CanonicalIngress } from '../../ingress.js';
@@ -16,6 +16,7 @@ import { projectTranscript } from './transcript.js';
 import { addWorkTask, readWork, runGoalAction, updateWorkTask, writeGoal } from './session-goals.js';
 import { autoTitle, desktopContextInfo, desktopMcpStatus, desktopTrajectory, hasConnection } from './session-inspect.js';
 import { applyTimelineRevert, applyTimelineUnrevert, defaultForkBoundary } from './session-timeline.js';
+import { createChatDirectory, moveArtifactsToTrash, restoreArtifactsFromTrash } from './session-host-files.js';
 
 const DEFAULT_HOT_ENGINES = 12;
 const HARD_HOT_LIMIT = 64;
@@ -39,6 +40,11 @@ export class DesktopSessionHost {
     this.maxHot = options.maxHot ?? DEFAULT_HOT_ENGINES;
     this.uploads = new IntegrationAttachmentUploads();
     this.pendingForks = [];
+    this.messageQueue = null;
+  }
+  setMessageQueue(messageQueue) {
+    this.messageQueue = messageQueue;
+    return this;
   }
   list() {
     return this.sessions.list().map((session) => this.describe(session));
@@ -65,12 +71,14 @@ export class DesktopSessionHost {
     const ctx = await this.ensureContext(sessionId);
     const session = this.sessions.get(sessionId);
     const activeTurnId = ctx.engine.active && !ctx.engine.active.finalized ? ctx.engine.active.turnId : null;
+    const queue = this.messageQueue ? this.messageQueue.snapshot(sessionId) : { sessionId, items: [] };
     return {
       transcript: ctx.engine.transcript,
       turns: projectTranscript(ctx.engine.transcript, ctx.engine.latestTurnOutcome, activeTurnId),
       outcome: ctx.engine.latestTurnOutcome ?? null,
       session: this.describe(session),
       waiting: ctx.waiting,
+      queue,
     };
   }
   async transcriptUpdated(sessionId) {
@@ -186,7 +194,7 @@ export class DesktopSessionHost {
     }
     let directory;
     if (destination.kind === 'chats') {
-      directory = await this.#createChatDirectory(sessionId);
+      directory = await createChatDirectory(this.paths, sessionId);
     } else {
       const project = this.projects.get(destination.projectId);
       directory = project.directory;
@@ -235,7 +243,8 @@ export class DesktopSessionHost {
       this.#assertIdle(ctx, 'desktop_session_busy', 'session is busy and cannot be deleted');
       await this.#evict(sessionId);
     }
-    await this.#moveArtifactsToTrash(sessionId);
+    await this.messageQueue?.clearSession(sessionId).catch(() => undefined);
+    await moveArtifactsToTrash(this.paths, sessionId);
     const record = await this.sessions.removeToTrash(sessionId);
     this.uploads.clearSession(sessionId);
     this.eventBus.publish('session.deleted', { sessionId, session: record.session, deletedAt: record.deletedAt });
@@ -253,7 +262,7 @@ export class DesktopSessionHost {
 
   async restoreTrash(sessionId) {
     const session = await this.sessions.restoreFromTrash(sessionId);
-    await this.#restoreArtifactsFromTrash(sessionId);
+    await restoreArtifactsFromTrash(this.paths, this.sessions, sessionId);
     const described = this.describe(session);
     this.eventBus.publish('session.created', { sessionId, session: described });
     return described;
@@ -280,7 +289,7 @@ export class DesktopSessionHost {
     const prefix = forkPrefixRecords(records, turnId);
     const childId = newId('ses');
     const directory = parent.destination.kind === 'chats'
-      ? await this.#createChatDirectory(childId) : parent.directory;
+      ? await createChatDirectory(this.paths, childId) : parent.directory;
     const session = await this.sessions.create({
       id: childId,
       title: `${parent.title} (fork)`.slice(0, 200),
@@ -475,6 +484,7 @@ export class DesktopSessionHost {
     this.#contexts.set(sessionId, ctx);
     this.#syncWaiting(ctx);
     this.#publishState(ctx, true);
+    this.messageQueue?.notifyIdle(sessionId);
     return ctx;
   }
 
@@ -622,6 +632,7 @@ export class DesktopSessionHost {
     }
     this.#syncWaiting(ctx);
     this.#publishState(ctx, true);
+    this.messageQueue?.notifyIdle(ctx.sessionId);
   }
 
   async #afterTurnError(ctx, error) {
@@ -631,6 +642,7 @@ export class DesktopSessionHost {
     });
     this.#syncWaiting(ctx);
     this.#publishState(ctx, true);
+    this.messageQueue?.notifyIdle(ctx.sessionId);
   }
 
   async #evictForCapacity(protectedId) {
@@ -661,38 +673,5 @@ export class DesktopSessionHost {
       session = null;
     }
     this.eventBus.publish('session.updated', { sessionId, session, status: 'idle' });
-  }
-
-  async #createChatDirectory(sessionId) {
-    const directory = join(this.paths.desktopChats, sessionId);
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    return directory;
-  }
-
-  async #moveArtifactsToTrash(sessionId) {
-    const journal = join(this.paths.sessions, `${sessionId}.journal.ndjson`);
-    try {
-      const info = await stat(journal);
-      if (!info.isFile()) return;
-    } catch {
-      return;
-    }
-    const targetDirectory = join(this.paths.desktopTrash, 'artifacts', sessionId);
-    await mkdir(targetDirectory, { recursive: true, mode: 0o700 });
-    await rename(journal, join(targetDirectory, 'journal.ndjson'));
-  }
-
-  async #restoreArtifactsFromTrash(sessionId) {
-    const source = join(this.paths.desktopTrash, 'artifacts', sessionId, 'journal.ndjson');
-    const target = join(this.paths.sessions, `${sessionId}.journal.ndjson`);
-    try {
-      await stat(source);
-    } catch {
-      return;
-    }
-    if (this.sessions.has(sessionId)) {
-      await rm(target, { force: true }).catch(() => undefined);
-    }
-    await rename(source, target);
   }
 }

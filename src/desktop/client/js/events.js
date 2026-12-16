@@ -6,7 +6,7 @@ const EVENT_TYPES = [
   'resync', 'session.created', 'session.updated', 'session.deleted', 'session.error',
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
-  'scheduled.changed',
+  'scheduled.changed', 'queue.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -145,6 +145,12 @@ function routeAuxiliaryEvent(app, type, event) {
     if (state.dialogs?.type === 'scheduled' || state.scheduledTasks.loaded) {
       void app.actions.refreshScheduledTasks();
     }
+    return;
+  }
+  if (type === 'queue.changed') {
+    const data = state.sessionData.get(event.sessionId);
+    if (data) data.queue = event.queue?.items ?? [];
+    if (state.selectedId === event.sessionId && !state.newSession) app.renderComposer();
   }
 }
 

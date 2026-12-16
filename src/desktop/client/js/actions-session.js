@@ -48,6 +48,7 @@ export function installSessionNavigationActions(app, actions) {
         data.turns = result.turns ?? [];
         data.outcome = result.outcome ?? null;
         data.waiting = result.waiting ?? [];
+        data.queue = result.queue?.items ?? [];
         data.session = result.session;
         data.status = result.session?.status ?? data.status;
         data.loaded = true;
@@ -117,6 +118,42 @@ export function installConversationActions(app, actions) {
         data.steeringEcho.push({ content });
         app.renderComposer();
         app.renderTranscript();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async queuePrompt(sessionId, content) {
+      try {
+        const attachments = attachmentDescriptors(state, sessionId);
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/queue`, { content, attachments });
+        state.composer.drafts.delete(sessionId);
+        state.composer.attachments.set(sessionId, []);
+        const data = ensureSessionData(sessionId);
+        data.queue = result.queue?.items ?? data.queue;
+        app.renderWaitingDock();
+        app.renderComposer();
+        actions.toast('Follow-up queued.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+        app.renderComposer();
+      }
+    },
+    async removeQueued(sessionId, itemId) {
+      try {
+        const result = await api.delete(`/api/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(itemId)}`);
+        const data = ensureSessionData(sessionId);
+        data.queue = result.queue?.items ?? [];
+        app.renderComposer();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async clearQueued(sessionId) {
+      try {
+        const result = await api.delete(`/api/sessions/${encodeURIComponent(sessionId)}/queue`);
+        const data = ensureSessionData(sessionId);
+        data.queue = result.queue?.items ?? [];
+        app.renderComposer();
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
       }

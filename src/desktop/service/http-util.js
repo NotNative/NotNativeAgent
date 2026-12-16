@@ -4,11 +4,12 @@ import { ContractError } from '../../ids.js';
 const CONFLICT_CODES = new Set([
   'desktop_session_busy', 'desktop_service_running', 'session_locked', 'compaction_busy',
   'desktop_revert_busy', 'work_revision_conflict', 'provider_revision_conflict', 'manifest_revision_conflict',
-  'desktop_scheduled_task_busy',
+  'desktop_scheduled_task_busy', 'desktop_queue_busy',
 ]);
 const NOT_FOUND_CODES = new Set([
   'desktop_session_missing', 'desktop_project_missing', 'desktop_trash_missing', 'provider_missing',
   'question_unknown', 'permission_stale', 'desktop_revert_none', 'desktop_file_missing',
+  'desktop_queue_item_missing',
 ]);
 
 export class HttpError extends ContractError {

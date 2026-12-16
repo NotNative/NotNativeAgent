@@ -11,6 +11,7 @@ import { SecretBroker } from '../../secret-broker.js';
 import { DesktopAuth, CSRF_HEADER } from './auth.js';
 import { DesktopEventBus } from './event-bus.js';
 import { DesktopServiceLock } from './lock.js';
+import { DesktopMessageQueue } from './message-queue.js';
 import { DesktopPreferences } from './preferences.js';
 import { DesktopProjectStore } from './projects.js';
 import { DesktopProviderService } from './providers.js';
@@ -55,6 +56,7 @@ export async function startDesktopService(options = {}) {
   } catch (error) {
     if (server && server.listening) await new Promise((resolve) => server.close(() => resolve()));
     await resources?.scheduledTasks?.stop?.().catch(() => undefined);
+    resources?.messageQueue?.stop?.();
     resources?.eventBus?.closeAll?.();
     await resources?.host.shutdown?.().catch(() => undefined);
     await lock.release().catch(() => undefined);
@@ -81,11 +83,12 @@ function serviceHandle(parts) {
     eventBus: resources.eventBus, host: resources.host, projects: resources.projects,
     sessions: resources.sessions, preferences: resources.preferences,
     providers: resources.providers, terminals: resources.terminals,
-    scheduledTasks: resources.scheduledTasks,
+    scheduledTasks: resources.scheduledTasks, messageQueue: resources.messageQueue,
     close: () => {
       closing ??= closeService({
         server, eventBus: resources.eventBus, host: resources.host,
-        terminals: resources.terminals, scheduledTasks: resources.scheduledTasks, lock,
+        terminals: resources.terminals, scheduledTasks: resources.scheduledTasks,
+        messageQueue: resources.messageQueue, lock,
       });
       return closing;
     },
@@ -111,6 +114,14 @@ async function createServiceResources(options, paths, manifestPath) {
     paths, sessions, projects, manifestPath, eventBus, providerFactory: options.providerFactory,
     semanticReviewer: options.semanticReviewer, engineClass: options.engineClass, maxHot: options.maxHot, secretBroker,
   });
+  const messageQueue = await new DesktopMessageQueue({
+    path: paths.desktopMessageQueue,
+    host,
+    sessions,
+    eventBus,
+    retryMs: options.queueRetryMs,
+  }).initialize();
+  host.setMessageQueue(messageQueue);
   const terminals = new DesktopTerminalManager({ eventBus, spawnProcess: options.spawnProcess, platform: options.platform });
   const sessionContext = { paths, projects, sessions, providers, host, eventBus };
   const scheduledTasks = await new DesktopScheduledTasks({
@@ -123,10 +134,11 @@ async function createServiceResources(options, paths, manifestPath) {
     createSession: (body) => createDesktopSession(sessionContext, body),
   }).initialize();
   scheduledTasks.start();
+  messageQueue.start();
   const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const baseContext = {
     paths, manifestPath, projects, sessions, preferences, providers, eventBus, host, terminals,
-    scheduledTasks, auth,
+    scheduledTasks, messageQueue, auth,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
       name: 'NNA Desktop', product: 'NotNativeAgent', version: VERSION, protocol: 1, instanceId, startedAt,
@@ -134,7 +146,7 @@ async function createServiceResources(options, paths, manifestPath) {
     }),
   };
   return {
-    projects, sessions, preferences, providers, scheduledTasks, eventBus, host, terminals,
+    projects, sessions, preferences, providers, scheduledTasks, messageQueue, eventBus, host, terminals,
     auth, baseContext, instanceId, startedAt,
   };
 }
@@ -197,6 +209,7 @@ async function handleRequest(request, response, baseContext, clientRoot, auth) {
 
 async function closeService(parts) {
   await parts.scheduledTasks.stop().catch(() => undefined);
+  parts.messageQueue?.stop?.();
   parts.terminals.closeAll();
   await parts.host.shutdown().catch(() => undefined);
   parts.eventBus.closeAll();

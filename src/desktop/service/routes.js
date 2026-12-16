@@ -3,6 +3,7 @@ import { ContractError } from '../../ids.js';
 import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util.js';
 import { createDesktopSession, normalizeModel } from './session-create.js';
 import { dispatchScheduledTaskRequest } from './routes-scheduled.js';
+import { dispatchMessageQueueRequest } from './routes-queue.js';
 
 const SESSION_ROUTE = /^\/api\/sessions\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 const PROJECT_ROUTE = /^\/api\/projects\/([^/]+)(?:\/([^/]+))?$/u;
@@ -38,6 +39,8 @@ export async function dispatchCoreRequest(context, request, response, url) {
   }
   const waitingMatch = WAITING_ROUTE.exec(url.pathname);
   if (waitingMatch) return dispatchWaiting(context, request, response, waitingMatch);
+  const queue = await dispatchMessageQueueRequest(context, request, response, url);
+  if (queue !== false) return;
   if (/^\/api\/sessions\/[^/]+\/(?:files|file|changes|git|recorded|terminals)(?:\/|$)/u.test(url.pathname)) {
     return false;
   }
