@@ -179,6 +179,7 @@ test('retired dotted tool names fail with a canonical migration hint but remain 
     ['filesystem write text', 'fs.write_text', 'fs_write_text'],
     ['image inspect', 'image.inspect', 'image_inspect'],
     ['NNA diagnose turn', 'nna.diagnose_turn', 'nna_diagnose_turn'],
+    ['NNA inspect session', 'nna.inspect_session', 'nna_inspect_session'],
     ['NNA list sessions', 'nna.list_sessions', 'nna_list_sessions'],
     ['NNA read guidance', 'nna.read_guidance', 'nna_read_guidance'],
     ['NNA search guidance', 'nna.search_guidance', 'nna_search_guidance'],

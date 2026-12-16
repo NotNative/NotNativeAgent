@@ -16,6 +16,7 @@ const MAX_TURN_OFFSET = 31;
 const MAX_AVAILABLE_TURNS = 32;
 const TAB_LABEL_MAX_CHARACTERS = 128;
 const TAB_LABEL_MAX_BYTES = 262_144;
+const DESKTOP_INDEX_MAX_BYTES = 4_194_304;
 const TAB_POOL_SCHEMA_VERSION = 5;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
 
@@ -244,6 +245,11 @@ function tabLabelSources(context) {
   sources.push({
     role: 'desktop_conversation', kind: 'desktop_catalog', path: join(context.sessionsRoot, 'integration-contexts.json'),
   });
+  if (typeof context.desktopSessionsPath === 'string' && context.desktopSessionsPath.length > 0) {
+    sources.push({
+      role: 'desktop_session', kind: 'desktop_session_index', path: context.desktopSessionsPath,
+    });
+  }
   return sources;
 }
 
@@ -253,7 +259,8 @@ async function readTabLabelSource(source, signal) {
     const metadata = await stat(source.path);
     // Why: labels are optional attribution. An absent, oversized, or malformed catalog must
     // not turn a completed diagnostic query into an execution failure.
-    if (!metadata.isFile() || metadata.size > TAB_LABEL_MAX_BYTES) return [];
+    const maximum = source.kind === 'desktop_session_index' ? DESKTOP_INDEX_MAX_BYTES : TAB_LABEL_MAX_BYTES;
+    if (!metadata.isFile() || metadata.size > maximum) return [];
     sourceText = await readFile(source.path, 'utf8');
   } catch {
     return [];
@@ -267,6 +274,7 @@ async function readTabLabelSource(source, signal) {
   }
   if (source.kind === 'tab_pool') return tabPoolLabels(value, source.consoleId);
   if (source.kind === 'desktop_catalog') return integrationCatalogLabels(value);
+  if (source.kind === 'desktop_session_index') return desktopSessionLabels(value);
   return [];
 }
 
@@ -295,6 +303,18 @@ function integrationCatalogLabels(value) {
   return labels;
 }
 
+function desktopSessionLabels(value) {
+  if (!value || value.version !== 1 || !Array.isArray(value.sessions)) return [];
+  const labels = new Map();
+  for (const record of value.sessions) {
+    if (!record || typeof record !== 'object' || !SESSION_ID.test(record.id ?? '')) continue;
+    const label = operatorLabel(record.title);
+    if (label === null) continue;
+    labels.set(record.id, label);
+  }
+  return labels;
+}
+
 function operatorLabel(value) {
   return typeof value === 'string' && value.trim() && value.length <= TAB_LABEL_MAX_CHARACTERS
     && !CONTROL_CHARACTERS.test(value) && value.trim() !== 'Main' ? value.trim() : null;
@@ -310,7 +330,7 @@ function hasOnlyKeys(args, allowedKeys) {
     && Object.keys(args).every((key) => allowedKeys.includes(key));
 }
 
-function containedSessionJournalPath(sessionsRoot, sessionId) {
+export function containedSessionJournalPath(sessionsRoot, sessionId) {
   if (!sessionsRoot) throw new ContractError('diagnostics_unavailable', 'the runtime session catalog is unavailable');
   const root = resolve(sessionsRoot);
   const candidate = resolve(root, `${sessionId}.journal.ndjson`);
@@ -344,7 +364,7 @@ async function readDiagnosticPage(path, limit = 2_000) {
   }
 }
 
-async function readRecentDiagnosticRecords(path, signal) {
+export async function readRecentDiagnosticRecords(path, signal) {
   const records = [];
   let beforeSequence = Number.MAX_SAFE_INTEGER;
   let hasMore = true;

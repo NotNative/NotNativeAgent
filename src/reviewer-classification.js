@@ -66,7 +66,7 @@ export function classify(request, definition) {
  */
 const READ_ONLY_REASONS = Object.freeze([
   { scope: 'product_guidance', names: ['nna_search_guidance', 'nna_read_guidance'], reason: 'packaged_product_guidance' },
-  { scope: 'runtime_diagnostics', names: ['nna_list_sessions', 'nna_diagnose_turn'], reason: 'redacted_runtime_diagnostics' },
+  { scope: 'runtime_diagnostics', names: ['nna_list_sessions', 'nna_diagnose_turn', 'nna_inspect_session'], reason: 'redacted_runtime_diagnostics' },
   { scope: 'runtime_info', names: ['system_time'], reason: 'host_clock_observation' },
   { scope: 'mcp_control', names: ['nna_mcp_status', 'nna_mcp_test'], reason: 'configured_mcp_inspection' },
   { scope: 'web_search', names: ['web_search'], reason: 'configured_web_search' },

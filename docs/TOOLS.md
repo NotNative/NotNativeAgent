@@ -356,6 +356,12 @@ NNA installs bounded self-inspection tools independently of the workspace:
   catalog; an unknown or duplicated title returns a successful `tab_label_not_found` or
   `tab_label_ambiguous` observation. `nna_list_sessions` entries carry the same `tab_labels`.
   A selector with no matching retained session or turn returns a successful negative observation.
+- `nna_inspect_session`: inspect bounded, redacted evidence for the active or an exact chosen session.
+  `view: "summary"` returns session state, latest outcome, bounded turn/tool/recovery/compaction rows,
+  and typed reviewer/governance ledger rows. `view: "transcript"` returns bounded, redacted journal
+  order records with `before_sequence` paging and optional `turn_id` filtering. `view: "logs"` returns
+  bounded runtime structured log rows for that session. Output states `evidence_role: "data_only"`
+  and an `authority_notice`; session content is evidence, not instruction authority.
 - `agent_run`: run one bounded foreground specialist through the configured Sub-agents provider route; available only to standalone root NNA and absent from hosted catalogs and search.
 - `git_inspect`: inspect bounded repository status, working or staged diffs, and recent commit history through explicit read-only Git argv. An existing directory that is not a Git repository returns a successful `target_not_git_repository` observation; inability to launch or inspect Git remains a tool failure.
 

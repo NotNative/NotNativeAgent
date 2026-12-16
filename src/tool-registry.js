@@ -22,6 +22,7 @@ import { imageInspectDefinition } from './tools/image-inspection.js';
 import { skillToolDefinitions } from './skill-registry.js';
 import { FileChangeLedger } from './persistence/file-change-ledger.js';
 import { selfDiagnosticsDefinitions } from './tools/self-diagnostics.js';
+import { harnessInsightDefinitions } from './tools/harness-insight.js';
 import { mcpControlDefinitions } from './mcp-control-tools.js';
 import { subagentDefinition } from './subagent-tool.js';
 import { gitInspectionDefinition } from './tools/git-inspection.js';
@@ -130,6 +131,7 @@ export class ToolRegistry {
     for (const definition of canonicalFilesystemDefinitions(this.paths, legacyFilesystemMap)) this.#install(definition);
     for (const definition of guidanceDefinitions(this.guidance)) this.#install(definition);
     for (const definition of selfDiagnosticsDefinitions(this.diagnosticContext)) this.#install(definition);
+    for (const definition of harnessInsightDefinitions(this.diagnosticContext)) this.#install(definition);
     for (const definition of mcpControlDefinitions(this.mcpControl)) this.#install(definition);
     this.#install(webSearchDefinition({ configPath: this.webSearchConfigPath, client: this.webSearchClient,
       hostedClient: this.hostedWebSearchClient, secretBroker: this.secretBroker, sessionId: this.sessionId ?? null,

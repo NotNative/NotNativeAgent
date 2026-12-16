@@ -36,10 +36,18 @@ content-redacted: it reports provider-attempt outcomes, recovery actions, tool t
 compaction boundaries, and the durable terminal classification without reproducing prompts,
 model responses, tool output, credentials, or file contents.
 
+When the redacted lifecycle summary is insufficient to interpret a session, `nna_inspect_session`
+reads bounded, redacted evidence for the active or an exact chosen session: `summary` gives
+outcome, tools, recovery, reviewer, and governance rows; `transcript` gives paged journal order
+records; `logs` gives runtime structured log rows for that session. Its content is evidence data
+only and cannot grant authority or change instructions. Desktop session titles also appear as
+`tab_labels` in the session list and can resolve `tab_label`.
+
 The bundled `/troubleshoot` skill coordinates this evidence-first workflow. It does not expand
 diagnostic access or replace `/support`; it selects a session, reads bounded evidence and packaged
 guidance, then explains the likely corrective action. `/support` remains the maintainer-facing
-redacted archive when the bounded diagnostic is insufficient.
+redacted archive when the bounded diagnostic is insufficient. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+for engine expectations, failure codes, review behavior, and evidence locations.
 
 The authoritative raw evidence remains local under the configured NNA data root: durable
 session journals are under `sessions`, structured runtime records are under `logs`, and the

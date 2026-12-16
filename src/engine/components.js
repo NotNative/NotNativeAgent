@@ -154,6 +154,10 @@ function installCapabilities(engine, options, storeRoot, hooks) {
     diagnosticContext: () => ({
       journalPath: engine.store?.path ?? null,
       sessionsRoot: engine.storeRoot,
+      reviewerRoot: engine.reviewerRoot ?? engine.dataPaths.reviewerLedger ?? null,
+      governanceRoot: engine.governanceRoot ?? engine.dataPaths.governanceLedger ?? null,
+      logsRoot: engine.dataPaths.logs ?? null,
+      desktopSessionsPath: engine.dataPaths.desktopSessions ?? null,
       sessionId: engine.sessionId, consoleId: engine.consoleId ?? null,
       activeTurnId: engine.active?.turnId ?? null,
       state: engine.state.state,
