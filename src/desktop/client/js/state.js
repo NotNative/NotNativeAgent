@@ -25,7 +25,7 @@ export const state = {
   collapsedGroups: new Set(),
   expandedCalls: new Set(),
   diffCache: new Map(),
-  sidebar: { mobileOpen: false, showArchive: false, collapsedProjects: new Set(), collapsedSections: new Set() },
+  sidebar: { mobileOpen: false, showArchive: false, collapsedProjects: new Set(), collapsedSections: new Set(), searchQuery: '' },
   right: {
     open: readStorage(STORAGE.rightOpen, typeof window !== 'undefined' && window.innerWidth > 1180 ? 'true' : 'false') !== 'false',
     tab: readStorage(STORAGE.rightTab, 'files'),
@@ -49,6 +49,10 @@ export const state = {
   toasts: [],
   connection: 'connecting',
   composer: { drafts: new Map(), attachments: new Map(), modes: new Map(), attachmentNotice: null, skills: null },
+  palette: {
+    open: false, query: '', index: 0, entryCount: 0,
+    loading: false, response: null, responseQuery: '', error: null, sequence: 0,
+  },
 };
 
 export function newSessionData(session = null) {

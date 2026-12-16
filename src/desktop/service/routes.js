@@ -4,6 +4,7 @@ import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util
 import { createDesktopSession, normalizeModel } from './session-create.js';
 import { dispatchScheduledTaskRequest } from './routes-scheduled.js';
 import { dispatchMessageQueueRequest } from './routes-queue.js';
+import { dispatchSearchRequest } from './routes-search.js';
 
 const SESSION_ROUTE = /^\/api\/sessions\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 const PROJECT_ROUTE = /^\/api\/projects\/([^/]+)(?:\/([^/]+))?$/u;
@@ -21,6 +22,7 @@ export async function dispatchCoreRequest(context, request, response, url) {
     return sendJson(response, 200, { principal: context.authSession.principal, csrfToken: context.authSession.csrfToken });
   }
   if (url.pathname === '/api/preferences') return dispatchPreferences(context, request, response);
+  if (await dispatchSearchRequest(context, request, response, url)) return;
   const scheduled = await dispatchScheduledTaskRequest(context, request, response, url);
   if (scheduled !== false) return;
   if (url.pathname === '/api/projects') return dispatchProjects(context, request, response);

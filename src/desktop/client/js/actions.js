@@ -5,6 +5,7 @@ import { installPanelActions, installFileActions, installDiffActions, installTer
 import { installSettingsNavigationActions, installProviderActions } from './actions-settings.js';
 import { installScheduledActions } from './actions-scheduled.js';
 import { installWorkActions } from './actions-work.js';
+import { installPaletteActions } from './actions-palette.js';
 
 export function createActions(app) {
   const actions = {};
@@ -29,5 +30,6 @@ export function createActions(app) {
   installProviderActions(app, actions);
   installScheduledActions(app, actions);
   installWorkActions(app, actions);
+  installPaletteActions(app, actions);
   return actions;
 }

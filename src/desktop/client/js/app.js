@@ -11,6 +11,7 @@ import { renderNewSession } from './new-session.js';
 import { renderRightPanel } from './panels.js';
 import { renderDialogs } from './dialogs.js';
 import { renderTrajectory, renderContext, renderContextPopover } from './views.js';
+import { renderPalette } from './palette.js';
 import { connectEventStream } from './events.js';
 
 const api = new DesktopApi();
@@ -40,6 +41,11 @@ app.renderAll = () => {
   app.renderPopover();
   app.renderDialogs();
   app.renderToasts();
+  app.renderPalette();
+};
+
+app.renderPalette = () => {
+  renderPalette(app);
 };
 
 app.renderLayout = () => {
@@ -352,6 +358,7 @@ function buildShell() {
     h('div', { class: 'popover-root', id: 'popover-root' }),
     h('div', { class: 'menu-root', id: 'menu-root' }),
     h('div', { class: 'dialog-root empty', id: 'dialog-root' }),
+    h('div', { class: 'palette-root', id: 'palette-root' }),
     h('div', { class: 'toast-root', id: 'toast-root', attrs: { 'aria-live': 'polite' } }));
   mount(root, layout);
   app.refs = {
@@ -369,19 +376,26 @@ function buildShell() {
     popoverRoot: document.getElementById('popover-root'),
     menuRoot: document.getElementById('menu-root'),
     dialogRoot: document.getElementById('dialog-root'),
+    paletteRoot: document.getElementById('palette-root'),
     toastRoot: document.getElementById('toast-root'),
   };
 }
 
 function installGlobalListeners() {
   window.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      app.actions.toggleCommandPalette();
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
       event.preventDefault();
       void app.actions.openNewSession(null);
       return;
     }
     if (event.key === 'Escape') {
-      if (state.contextPopoverOpen) app.closeContextPopover();
+      if (state.palette.open) app.actions.closeCommandPalette();
+      else if (state.contextPopoverOpen) app.closeContextPopover();
       else if (app.refs.menuRoot.childElementCount > 0) app.closeSessionMenu();
       else if (state.dialogs) app.actions.closeDialog();
       else if (state.sidebar.mobileOpen) app.actions.toggleSidebar(false);

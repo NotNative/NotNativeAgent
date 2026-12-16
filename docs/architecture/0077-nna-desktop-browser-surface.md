@@ -42,6 +42,11 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
 - The UI is vanilla ES modules and CSS with theme values as CSS custom properties
   (System/Light/Dark), OpenChamber-like layout and interaction grammar, and no runtime
   dependency.
+- Global search is a bounded read-only service projection over the durable session index
+  and session journals. It matches session titles and destinations, returns bounded message
+  snippets with session and turn references, and does not load engines or change authority.
+  The sidebar filters sessions locally; the `Ctrl/Cmd+K` command palette navigates commands,
+  sessions, and message hits with keyboard controls.
 
 ## Compatibility
 

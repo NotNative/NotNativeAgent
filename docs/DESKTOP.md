@@ -28,10 +28,16 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   chats stay in Chats with completed ones at the bottom. Opening a completed project chat
   does not move it back to Active; only its hover **Track as in work** (eye) action does.
   Rename, fork, compact,
-  revert/unrevert, archive, and delete live in the session menu.
+  revert/unrevert, archive, and delete live in the session menu. The sidebar filter
+  narrows sessions by title and destination without changing session data.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and
   the workspace panel toggle.
+- **Command palette** — `Ctrl/Cmd+K` opens a single searchable list of common actions,
+  sessions, and message hits. Arrow keys move the selection, Enter runs or opens the item,
+  and Escape closes it. Message hits show a bounded snippet and open the session at the
+  matching turn. Session search uses the local client snapshot first and then the service
+  search result; message search is debounced and bounded.
 - **New session** — creates a durable draft before the first message. Choose destination
   (`Chats` or a trusted project), attachments, provider/model, review posture (Prompt,
   Auto-review, or Unattended), and an optional durable goal. The draft stays in the sidebar
@@ -92,6 +98,10 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 ## Protocol summary
 
 - Auth: `POST /api/auth/exchange`, `GET /api/auth/session`, `GET /api/info`.
+- Search: `GET /api/search?q=<text>&limit=<1..50>` returns bounded session title or
+  destination matches and bounded message snippets with session and turn references. It
+  reads the durable session index and session journals without loading engines; the
+  response reports `truncated` when scan or result bounds apply.
 - Projects: `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/:id`,
   `POST /api/projects/:id/trust`.
 - Sessions: `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/:id`, actions

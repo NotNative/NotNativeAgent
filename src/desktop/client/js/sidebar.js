@@ -1,17 +1,45 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
-import { sidebarModel } from './sidebar-model.js';
+import { filterSidebarSessions, sidebarModel } from './sidebar-model.js';
 
 export function renderSidebar(root, app) {
   const { state } = app;
-  const model = sidebarModel(state.sessions, state.projects);
-  const scroll = h('div', { class: 'sidebar-scroll' },
-    renderActiveSection(model.active, state, app),
-    renderChatsSection(model.chats, state, app),
-    renderProjectsSection(state.projects, model.projectGroups, state, app),
-    renderArchiveSection(model.archived, state.trash, state, app));
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  const searchFocused = active?.dataset?.role === 'sidebar-search';
+  const selectionStart = searchFocused ? active.selectionStart : null;
+  const query = state.sidebar.searchQuery ?? '';
+  const scroll = renderSidebarScroll(state, app);
   const connectionLabel = state.connection === 'connected' ? 'Service connected' : state.connection === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  const searchInput = h('input', {
+    class: 'sidebar-search-input', type: 'text', value: query, maxlength: '200',
+    placeholder: 'Filter sessions…', dataset: { role: 'sidebar-search' },
+    attrs: { 'aria-label': 'Filter sessions', autocomplete: 'off', spellcheck: 'false' },
+    on: {
+      input: (event) => {
+        state.sidebar.searchQuery = event.target.value.slice(0, 200);
+        applySidebarFilter(root, app);
+      },
+      keydown: (event) => {
+        if (event.key !== 'Escape' || !state.sidebar.searchQuery) return;
+        event.preventDefault();
+        clearSidebarFilter(root, app);
+      },
+    },
+  });
+  const searchRow = h('div', { class: 'sidebar-search-row' },
+    icon('search', 14),
+    searchInput,
+    h('button', {
+      class: `icon-button sidebar-search-clear ${query ? '' : 'hidden'}`, type: 'button', title: 'Clear filter',
+      attrs: { 'aria-label': 'Clear session filter' },
+      on: { click: () => clearSidebarFilter(root, app) },
+    }, icon('x', 12)),
+    h('button', {
+      class: 'palette-kbd sidebar-palette-button', type: 'button', title: 'Command palette (Ctrl+K)',
+      attrs: { 'aria-label': 'Open command palette' },
+      on: { click: () => app.actions.openCommandPalette() },
+    }, 'Ctrl K'));
   mount(root, h('div', { class: 'sidebar-inner' },
     h('div', { class: 'brand-row' },
       h('div', { class: 'brand' },
@@ -24,6 +52,7 @@ export function renderSidebar(root, app) {
           void app.actions.openNewSession(null);
         } },
       }, icon('plus', 16), h('span', null, 'New session'))),
+    searchRow,
     scroll,
     h('div', { class: 'sidebar-footer' },
       h('div', { class: `connection-row ${state.connection}` },
@@ -46,6 +75,44 @@ export function renderSidebar(root, app) {
           } },
         }, icon(state.preferences.theme === 'dark' ? 'moon' : 'sun', 15),
         h('span', null, themeLabel(state.preferences.theme)))))));
+  if (searchFocused) {
+    const input = root.querySelector('.sidebar-search-input');
+    if (input) {
+      input.focus();
+      if (selectionStart !== null) input.setSelectionRange(selectionStart, selectionStart);
+    }
+  }
+}
+
+function renderSidebarScroll(state, app) {
+  const query = state.sidebar.searchQuery ?? '';
+  const searchActive = query.trim().length > 0;
+  const filteredSessions = filterSidebarSessions(state.sessions, state.projects, query);
+  const model = sidebarModel(filteredSessions, state.projects);
+  return h('div', { class: 'sidebar-scroll' },
+    searchActive && filteredSessions.length === 0
+      ? h('div', { class: 'section-empty sidebar-search-empty' }, `No sessions match “${query.trim()}”.`) : null,
+    renderActiveSection(model.active, state, app),
+    renderChatsSection(model.chats, state, app),
+    renderProjectsSection(state.projects, model.projectGroups, state, app, searchActive),
+    renderArchiveSection(model.archived, state.trash, state, app));
+}
+
+function applySidebarFilter(root, app) {
+  const scroll = root.querySelector('.sidebar-scroll');
+  if (scroll) mount(scroll, renderSidebarScroll(app.state, app));
+  const clear = root.querySelector('.sidebar-search-clear');
+  if (clear) clear.classList.toggle('hidden', !app.state.sidebar.searchQuery);
+}
+
+function clearSidebarFilter(root, app) {
+  app.state.sidebar.searchQuery = '';
+  const input = root.querySelector('.sidebar-search-input');
+  if (input) {
+    input.value = '';
+    input.focus();
+  }
+  applySidebarFilter(root, app);
 }
 
 function sectionOpen(state, key) {
@@ -93,7 +160,7 @@ function renderChatsSection(sessions, state, app) {
   return h('section', { class: 'sidebar-section section-chats', attrs: { 'aria-label': 'Chats' } }, header, body);
 }
 
-function renderProjectsSection(projects, groups, state, app) {
+function renderProjectsSection(projects, groups, state, app, searchActive = false) {
   const open = sectionOpen(state, 'projects');
   const header = sectionHeader(app, state, 'projects', 'Projects', projects.length, {
     action: h('button', {
@@ -109,7 +176,8 @@ function renderProjectsSection(projects, groups, state, app) {
     return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } },
       header, h('div', { class: 'section-empty' }, 'Add a trusted local folder to start project conversations.'));
   }
-  const nodes = groups.map(({ project, sessions }) => {
+  const visibleGroups = searchActive ? groups.filter((group) => group.sessions.length > 0) : groups;
+  const nodes = visibleGroups.map(({ project, sessions }) => {
     const collapsed = state.sidebar.collapsedProjects?.has(project.id) === true;
     return h('div', { class: 'project-group' },
       h('button', {

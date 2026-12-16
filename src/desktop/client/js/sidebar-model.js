@@ -1,5 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
+export function filterSidebarSessions(sessions, projects, query) {
+  const tokens = typeof query === 'string'
+    ? query.trim().toLowerCase().split(/\s+/u).filter(Boolean) : [];
+  if (tokens.length === 0) return sessions;
+  return sessions.filter((session) => {
+    let destination = 'chats projectless';
+    if (session.destination?.kind === 'project') {
+      const project = projects.find((item) => item.id === session.destination.projectId);
+      destination = `${project?.name ?? ''} ${project?.directory ?? ''} project`;
+    }
+    const haystack = `${session.title ?? ''}\n${destination}`.toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  });
+}
+
 // Why: the sidebar shows each session in exactly one place. Project chats stay Active
 // until marked done, then file under their project; projectless chats stay under Chats.
 export function sidebarModel(sessions, projects) {
