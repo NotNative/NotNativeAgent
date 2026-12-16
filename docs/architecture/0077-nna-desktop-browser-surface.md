@@ -17,11 +17,17 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   browser windows attach to the same engine through one event stream; each client keeps
   independent selected-session and view state.
 - Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
-  (destination, directory, model, review posture, Active/done/archive/pinned/draft state),
-  projectless chat roots, preferences, durable scheduled-task records, durable bounded
-  per-session queued follow-up messages, recoverable trash, and the service lock.
+  (destination, directory, model, review posture, Active/done/archive/pinned/folder
+  assignment/draft state), custom sidebar folder definitions, projectless chat roots,
+  preferences, durable scheduled-task records, durable bounded per-session queued
+  follow-up messages, recoverable trash, and the service lock.
   Provider configuration stays in the shared `~/.nna/config/manifest.json` used by the
   Console.
+- Custom sidebar folders are durable service-owned definitions with unique bounded names;
+  sessions keep one optional folder assignment in the session index, folders render as
+  collapsible sidebar sections after Pinned, and deleting a folder clears assignments
+  without deleting sessions or history. Service endpoints enforce loopback auth, CSRF,
+  Host/Origin, bounded bodies, and publish `folders.changed` and `session.updated` events.
 - An in-process scheduler fires due scheduled tasks through the same session creation and
   canonical ingress paths as operator prompts. A scheduled run creates a normal session;
   reviewer, journal, waiting, and cancellation stay unchanged, and failures are bounded and

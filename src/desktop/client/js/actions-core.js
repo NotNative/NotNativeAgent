@@ -19,13 +19,14 @@ export function installBootActions(app, actions) {
       app.renderWaitingDock();
     },
     async loadInitial() {
-      const [info, prefs, projects, sessions, providers, settings, trash] = await Promise.all([
+      const [info, prefs, projects, sessions, folders, providers, settings, trash] = await Promise.all([
         api.get('/api/info'), api.get('/api/preferences'), api.get('/api/projects'), api.get('/api/sessions'),
-        api.get('/api/providers'), api.get('/api/settings'), api.get('/api/trash'),
+        api.get('/api/folders'), api.get('/api/providers'), api.get('/api/settings'), api.get('/api/trash'),
       ]);
       state.info = info;
       state.preferences = prefs.preferences;
       state.projects = projects.projects;
+      state.folders = folders.folders ?? [];
       state.sessions = sessions.sessions;
       state.providers = providers;
       state.configSettings = settings.settings;
@@ -40,6 +41,11 @@ export function installBootActions(app, actions) {
     async refreshSessions() {
       const result = await api.get('/api/sessions');
       state.sessions = result.sessions;
+      app.renderSidebar();
+    },
+    async refreshFolders() {
+      const result = await api.get('/api/folders');
+      state.folders = result.folders ?? [];
       app.renderSidebar();
     },
     async refreshTrash() {

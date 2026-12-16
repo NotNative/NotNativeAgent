@@ -10,6 +10,7 @@ import { VERSION } from '../../product.js';
 import { SecretBroker } from '../../secret-broker.js';
 import { DesktopAuth, CSRF_HEADER } from './auth.js';
 import { DesktopEventBus } from './event-bus.js';
+import { DesktopFolderStore } from './folders.js';
 import { DesktopServiceLock } from './lock.js';
 import { DesktopMessageQueue } from './message-queue.js';
 import { DesktopPreferences } from './preferences.js';
@@ -81,7 +82,7 @@ function serviceHandle(parts) {
     launchUrl: `${baseUrl}/?token=${encodeURIComponent(auth.launchToken)}`,
     instanceId: resources.instanceId, startedAt: resources.startedAt, auth,
     eventBus: resources.eventBus, host: resources.host, projects: resources.projects,
-    sessions: resources.sessions, preferences: resources.preferences,
+    sessions: resources.sessions, folders: resources.folders, preferences: resources.preferences,
     providers: resources.providers, terminals: resources.terminals,
     scheduledTasks: resources.scheduledTasks, messageQueue: resources.messageQueue,
     close: () => {
@@ -98,6 +99,7 @@ function serviceHandle(parts) {
 async function createServiceResources(options, paths, manifestPath) {
   const projects = await new DesktopProjectStore({ path: paths.desktopProjects, trustedWorkspacesPath: paths.trustedWorkspaces }).initialize();
   const sessions = await new DesktopSessionStore({ sessionsPath: paths.desktopSessions, trashRoot: paths.desktopTrash }).initialize();
+  const folders = await new DesktopFolderStore({ path: paths.desktopFolders }).initialize();
   const preferences = await new DesktopPreferences(paths.desktopPreferences).initialize();
   const secretBroker = options.secretBroker ?? new SecretBroker({
     vaultPath: paths.secretVault,
@@ -137,7 +139,7 @@ async function createServiceResources(options, paths, manifestPath) {
   messageQueue.start();
   const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const baseContext = {
-    paths, manifestPath, projects, sessions, preferences, providers, eventBus, host, terminals,
+    paths, manifestPath, projects, sessions, folders, preferences, providers, eventBus, host, terminals,
     scheduledTasks, messageQueue, auth,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
@@ -146,7 +148,7 @@ async function createServiceResources(options, paths, manifestPath) {
     }),
   };
   return {
-    projects, sessions, preferences, providers, scheduledTasks, messageQueue, eventBus, host, terminals,
+    projects, sessions, folders, preferences, providers, scheduledTasks, messageQueue, eventBus, host, terminals,
     auth, baseContext, instanceId, startedAt,
   };
 }

@@ -239,12 +239,15 @@ app.openSessionMenu = (sessionId, anchor) => {
   const session = findSession(sessionId);
   if (!session) return;
   const pinned = isPinnedSession(session);
+  const folderItems = sessionFolderMenuItems(session);
   const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Session actions' } },
     menuItem('pin', pinToggleLabel(session), () => {
       app.closeSessionMenu();
       void app.actions.setPinned(sessionId, !pinned);
     }),
     menuItem('edit', 'Rename…', () => app.actions.openRenameDialog(sessionId)),
+    ...(folderItems.length > 0 ? [h('div', { class: 'menu-separator' }), ...folderItems] : []),
+    h('div', { class: 'menu-separator' }),
     menuItem(session.workState === 'done' && session.destination?.kind === 'project' ? 'eye' : 'check',
       session.workState === 'done' ? (session.destination?.kind === 'project' ? 'Track as in work' : 'Mark not done') : 'Mark done',
       () => {
@@ -279,14 +282,52 @@ app.openSessionMenu = (sessionId, anchor) => {
       app.actions.openDeleteDialog(sessionId);
     }, 'danger'));
   mount(app.refs.menuRoot, menu);
+  positionMenu(menu, anchor, 330);
+};
+
+function sessionFolderMenuItems(session) {
+  const folders = Array.isArray(state.folders) ? state.folders : [];
+  const activeFolderId = folders.some((folder) => folder.id === session.folderId) ? session.folderId : null;
+  const items = folders.map((folder) => {
+    const current = folder.id === activeFolderId;
+    return menuItem(current ? 'check' : 'folder', current ? `In ${folder.name}` : `Move to ${folder.name}`, () => {
+      app.closeSessionMenu();
+      void app.actions.setSessionFolder(session.id, folder.id);
+    });
+  });
+  if (activeFolderId) {
+    items.push(menuItem('x', 'Remove from folder', () => {
+      app.closeSessionMenu();
+      void app.actions.setSessionFolder(session.id, null);
+    }));
+  }
+  return items;
+}
+
+app.openFolderMenu = (folderId, anchor) => {
+  app.closeContextPopover();
+  const folder = state.folders.find((item) => item.id === folderId);
+  if (!folder) return;
+  const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Folder actions' } },
+    menuItem('edit', 'Rename folder…', () => {
+      app.actions.openRenameFolderDialog(folderId);
+    }),
+    menuItem('trash', 'Delete folder…', () => {
+      app.actions.openDeleteFolderDialog(folderId);
+    }, 'danger'));
+  mount(app.refs.menuRoot, menu);
+  positionMenu(menu, anchor, 96);
+};
+
+function positionMenu(menu, anchor, fallbackHeight) {
   const rect = anchor.getBoundingClientRect();
   const width = 224;
-  const height = Math.min(menu.offsetHeight || 330, window.innerHeight - 16);
+  const height = Math.min(menu.offsetHeight || fallbackHeight, window.innerHeight - 16);
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
   const top = rect.bottom + height + 8 > window.innerHeight ? Math.max(8, rect.top - height - 6) : rect.bottom + 6;
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
-};
+}
 
 function menuItem(iconName, label, handler, tone = '') {
   return h('button', {
@@ -409,7 +450,7 @@ function installGlobalListeners() {
   });
   document.addEventListener('mousedown', (event) => {
     if (state.contextPopoverOpen && !event.target.closest?.('.popover-root, .context-chip')) app.closeContextPopover();
-    if (app.refs.menuRoot?.childElementCount > 0 && !event.target.closest?.('.session-menu, .more-button')) app.closeSessionMenu();
+    if (app.refs.menuRoot?.childElementCount > 0 && !event.target.closest?.('.session-menu, .more-button, .folder-menu-button')) app.closeSessionMenu();
   });
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
   media?.addEventListener?.('change', () => app.applyPreferences());

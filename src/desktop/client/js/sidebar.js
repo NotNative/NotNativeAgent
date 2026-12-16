@@ -88,11 +88,12 @@ function renderSidebarScroll(state, app) {
   const query = state.sidebar.searchQuery ?? '';
   const searchActive = query.trim().length > 0;
   const filteredSessions = filterSidebarSessions(state.sessions, state.projects, query);
-  const model = sidebarModel(filteredSessions, state.projects);
+  const model = sidebarModel(filteredSessions, state.projects, state.folders);
   return h('div', { class: 'sidebar-scroll' },
     searchActive && filteredSessions.length === 0
       ? h('div', { class: 'section-empty sidebar-search-empty' }, `No sessions match “${query.trim()}”.`) : null,
     renderPinnedSection(model.pinned, state, app),
+    renderFoldersSection(model.folderGroups, state, app, searchActive),
     renderActiveSection(model.active, state, app),
     renderChatsSection(model.chats, state, app),
     renderProjectsSection(state.projects, model.projectGroups, state, app, searchActive),
@@ -142,6 +143,52 @@ function renderPinnedSection(sessions, state, app) {
   const body = !open ? null
     : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true })));
   return h('section', { class: 'sidebar-section section-pinned', attrs: { 'aria-label': 'Pinned' } }, header, body);
+}
+
+function renderFoldersSection(folderGroups, state, app, searchActive) {
+  const open = sectionOpen(state, 'folders');
+  const visibleGroups = searchActive
+    ? folderGroups.filter((group) => group.sessions.length > 0) : folderGroups;
+  const header = sectionHeader(app, state, 'folders', 'Folders', visibleGroups.length, {
+    action: h('button', {
+      class: 'icon-button section-add', type: 'button', title: 'New folder',
+      attrs: { 'aria-label': 'New folder' },
+      on: { click: () => app.actions.openCreateFolderDialog() },
+    }, icon('plus', 15)),
+  });
+  if (!open) return h('section', { class: 'sidebar-section section-folders', attrs: { 'aria-label': 'Folders' } }, header);
+  let body;
+  if (folderGroups.length === 0) {
+    body = h('div', { class: 'section-empty' }, 'Create a folder to group sessions.');
+  } else {
+    body = visibleGroups.map((group) => renderFolderGroup(group, state, app));
+  }
+  return h('section', { class: 'sidebar-section section-folders', attrs: { 'aria-label': 'Folders' } }, header, body);
+}
+
+function renderFolderGroup(group, state, app) {
+  const { folder, sessions } = group;
+  const key = `folder:${folder.id}`;
+  const collapsed = !sectionOpen(state, key);
+  const head = h('div', { class: 'folder-head-row' },
+    h('button', {
+      class: 'project-head folder-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
+      on: { click: () => app.actions.toggleSection(key) },
+    }, icon(collapsed ? 'chevron' : 'chevronDown', 13), icon('folder', 15),
+    h('span', { class: 'project-name' }, folder.name),
+    h('span', { class: 'section-count' }, sessions.length)),
+    h('button', {
+      class: 'icon-button folder-menu-button', type: 'button', title: 'Folder actions',
+      attrs: { 'aria-label': `Folder actions for ${folder.name}` },
+      on: { click: (event) => {
+        event.stopPropagation();
+        app.openFolderMenu(folder.id, event.currentTarget);
+      } },
+    }, icon('more', 15)));
+  const body = collapsed ? null : (sessions.length === 0
+    ? h('div', { class: 'section-empty nested' }, 'No sessions in this folder.')
+    : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true }))));
+  return h('div', { class: 'folder-group' }, head, body);
 }
 
 function renderActiveSection(sessions, state, app) {

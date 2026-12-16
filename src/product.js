@@ -12,7 +12,7 @@ const USER_DATA_FILE_KEYS = new Set([
   'modelDialects', 'dreamState', 'nnmGovernanceReceipts', 'webSearchConfig', 'webFetchConfig',
   'gatewayConfig', 'opencodeConfig', 'providerCredentials', 'mcpCredentials', 'secretVault', 'secretKey', 'secretAudit',
   'trustedWorkspaces', 'updateState', 'desktopProjects', 'desktopSessions', 'desktopPreferences',
-  'desktopScheduledTasks', 'desktopMessageQueue',
+  'desktopScheduledTasks', 'desktopMessageQueue', 'desktopFolders',
 ]);
 
 export function userDataPaths(options = {}) {
@@ -66,6 +66,7 @@ export function userDataPaths(options = {}) {
     desktopPreferences: join(root, 'desktop', 'preferences.json'),
     desktopScheduledTasks: join(root, 'desktop', 'scheduled-tasks.json'),
     desktopMessageQueue: join(root, 'desktop', 'message-queue.json'),
+    desktopFolders: join(root, 'desktop', 'sidebar-folders.json'),
     desktopChats: join(root, 'desktop', 'chats'),
     desktopTrash: join(root, 'desktop', 'trash'),
     desktopLocks: join(root, 'desktop', 'locks'),

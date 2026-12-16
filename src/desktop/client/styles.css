@@ -237,6 +237,11 @@ a:hover { text-decoration: underline; }
 .check-button:hover { color: var(--success); background: var(--success-soft); }
 .check-button.checked { color: var(--success); opacity: 1; }
 .project-group { margin-bottom: 2px; }
+.folder-group { margin-bottom: 2px; }
+.folder-head-row { display: flex; align-items: center; gap: 2px; }
+.folder-head { flex: 1; min-width: 0; }
+.folder-menu-button { width: 25px; height: 25px; color: var(--text-faint); }
+.folder-menu-button:hover { color: var(--text); background: var(--surface-3); }
 .project-head {
   display: flex; align-items: center; gap: 5px; width: 100%; border: 0; background: transparent;
   padding: 6px 8px; border-radius: 7px; text-align: left; color: var(--text);
@@ -723,7 +728,7 @@ a:hover { text-decoration: underline; }
 .popover-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .menu-root { position: fixed; inset: 0; z-index: 70; pointer-events: none; }
 .session-menu {
-  position: fixed; width: 224px; background: var(--surface); border: 1px solid var(--border-strong);
+  position: fixed; width: 224px; max-height: calc(100vh - 16px); overflow-y: auto; background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 5px; display: flex; flex-direction: column; gap: 1px; pointer-events: auto;
 }
 .session-menu-item {

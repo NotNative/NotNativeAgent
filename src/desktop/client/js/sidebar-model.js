@@ -24,25 +24,33 @@ export function pinToggleLabel(session) {
 }
 
 // Why: the sidebar shows each session in exactly one place. Pinned sessions move to Pinned
-// until unpinned; project chats stay Active until marked done, then file under their project;
-// projectless chats stay under Chats.
-export function sidebarModel(sessions, projects) {
+// until unpinned; custom folders claim assigned sessions next; remaining project chats stay
+// Active until marked done, then file under their project; projectless chats stay under Chats.
+export function sidebarModel(sessions, projects, folders = []) {
+  const folderList = Array.isArray(folders) ? folders : [];
+  const folderIds = new Set(folderList.map((folder) => folder.id));
   const visible = sessions.filter((session) => session.archivedAt === null || session.archivedAt === undefined);
   const archived = sessions
     .filter((session) => session.archivedAt !== null && session.archivedAt !== undefined)
     .sort((left, right) => (right.archivedAt ?? 0) - (left.archivedAt ?? 0));
   const pinned = visible.filter(isPinnedSession).sort(comparePinned);
   const unpinned = visible.filter((session) => !isPinnedSession(session));
-  const projectSessions = unpinned.filter((session) => session.destination?.kind === 'project');
+  const filed = unpinned.filter((session) => folderIds.has(session.folderId));
+  const unfiled = unpinned.filter((session) => !folderIds.has(session.folderId));
+  const folderGroups = folderList.map((folder) => ({
+    folder,
+    sessions: sortSessions(filed.filter((session) => session.folderId === folder.id)),
+  }));
+  const projectSessions = unfiled.filter((session) => session.destination?.kind === 'project');
   const active = sortSessions(projectSessions.filter((session) => session.workState !== 'done'));
-  const chats = sortSessions(unpinned.filter((session) => session.destination?.kind === 'chats'));
+  const chats = sortSessions(unfiled.filter((session) => session.destination?.kind === 'chats'));
   const projectGroups = projects.map((project) => ({
     project,
     sessions: sortSessions(projectSessions.filter((session) => (
       session.destination.projectId === project.id && session.workState === 'done'
     ))),
   }));
-  return { pinned, active, chats, projectGroups, archived };
+  return { pinned, folderGroups, active, chats, projectGroups, archived };
 }
 
 function sortSessions(sessions) {

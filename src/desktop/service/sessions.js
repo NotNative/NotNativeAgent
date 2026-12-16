@@ -57,6 +57,7 @@ export class DesktopSessionStore {
         activeAt: null,
         archivedAt: null,
         pinnedAt: null,
+        folderId: null,
         draft: true,
         parentSessionId: input.parentSessionId ?? null,
         createdAt: now,
@@ -95,6 +96,12 @@ export class DesktopSessionStore {
         throw new ContractError('desktop_session_invalid', 'pinnedAt must be a timestamp or null');
       }
       next.pinnedAt = changes.pinnedAt;
+    }
+    if (Object.hasOwn(changes, 'folderId')) {
+      if (changes.folderId !== null && !isFolderId(changes.folderId)) {
+        throw new ContractError('desktop_session_invalid', 'folderId must be a folder identifier or null');
+      }
+      next.folderId = changes.folderId;
     }
     if (Object.hasOwn(changes, 'draft')) next.draft = changes.draft === true;
     if (Object.hasOwn(changes, 'activeAt')) next.activeAt = changes.activeAt;
@@ -225,6 +232,7 @@ function validateStoredSession(value) {
     activeAt: Number.isSafeInteger(value.activeAt) ? value.activeAt : null,
     archivedAt: Number.isSafeInteger(value.archivedAt) ? value.archivedAt : null,
     pinnedAt: Number.isSafeInteger(value.pinnedAt) ? value.pinnedAt : null,
+    folderId: isFolderId(value.folderId) ? value.folderId : null,
     draft: value.draft !== false,
     parentSessionId: typeof value.parentSessionId === 'string' ? value.parentSessionId : null,
     createdAt: Number.isSafeInteger(value.createdAt) ? value.createdAt : Date.now(),
@@ -277,4 +285,8 @@ function validatedWorkState(value) {
     throw new ContractError('desktop_session_invalid', 'session work state is invalid');
   }
   return value;
+}
+
+function isFolderId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(value);
 }

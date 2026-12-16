@@ -6,6 +6,7 @@ import { installSettingsNavigationActions, installProviderActions } from './acti
 import { installScheduledActions } from './actions-scheduled.js';
 import { installWorkActions } from './actions-work.js';
 import { installPaletteActions } from './actions-palette.js';
+import { installFolderActions } from './actions-folders.js';
 
 export function createActions(app) {
   const actions = {};
@@ -31,5 +32,6 @@ export function createActions(app) {
   installScheduledActions(app, actions);
   installWorkActions(app, actions);
   installPaletteActions(app, actions);
+  installFolderActions(app, actions);
   return actions;
 }

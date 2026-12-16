@@ -16,6 +16,8 @@ export function renderDialogs(root, app) {
   else if (dialog.type === 'rename') content = renderRename(app, dialog);
   else if (dialog.type === 'deleteSession') content = renderDeleteSession(app, dialog);
   else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
+  else if (dialog.type === 'folder') content = renderFolderDialog(app, dialog);
+  else if (dialog.type === 'deleteFolder') content = renderDeleteFolder(app, dialog);
   else if (dialog.type === 'settings') content = renderSettingsDialog(app, dialog);
   else if (dialog.type === 'scheduled') content = renderScheduledDialog(app, dialog);
   else content = null;
@@ -134,6 +136,54 @@ function renderNewFile(app, dialog) {
         void app.actions.createNewFile(input.value.trim());
       } },
     }, 'Create file'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderFolderDialog(app, dialog) {
+  const editing = dialog.mode === 'rename';
+  const input = h('input', {
+    class: 'input', type: 'text', value: dialog.name ?? '', maxlength: '80',
+    placeholder: 'Folder name',
+    attrs: { 'aria-label': 'Folder name', name: 'name', autocomplete: 'off' },
+    on: {
+      keydown: (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          void app.actions.saveFolderDialog(input.value);
+        }
+      },
+    },
+  });
+  const submit = () => {
+    void app.actions.saveFolderDialog(input.value);
+  };
+  return dialogShell(editing ? 'Rename folder' : 'New folder',
+    h('label', { class: 'field' },
+      h('span', { class: 'field-label' }, 'Name'),
+      input,
+      h('span', { class: 'field-hint' }, 'Folders group sessions in the sidebar. Session files and history are not changed.')),
+    [
+      h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+      h('button', { class: 'button primary', type: 'button', on: { click: submit } }, editing ? 'Save name' : 'Create folder'),
+    ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderDeleteFolder(app, dialog) {
+  const count = Number.isSafeInteger(dialog.count) ? dialog.count : 0;
+  const sessionNote = count === 0
+    ? 'The folder is empty.'
+    : `${count} ${count === 1 ? 'session returns' : 'sessions return'} to their usual sidebar sections.`;
+  return dialogShell('Delete folder?', h('div', { class: 'confirm-body' },
+    icon('trash', 22),
+    h('p', null, `“${dialog.name}” will be removed from the sidebar. Session files and history are not changed.`),
+    h('p', { class: 'muted' }, sessionNote)), [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button danger', type: 'button',
+      on: { click: () => {
+        void app.actions.deleteFolder(dialog.folderId);
+      } },
+    }, icon('trash', 14), 'Delete folder'),
   ], { onClose: () => app.actions.closeDialog() });
 }
 

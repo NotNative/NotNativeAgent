@@ -6,7 +6,7 @@ const EVENT_TYPES = [
   'resync', 'session.created', 'session.updated', 'session.deleted', 'session.error',
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
-  'scheduled.changed', 'queue.changed',
+  'scheduled.changed', 'queue.changed', 'folders.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -32,7 +32,11 @@ export function connectEventStream(app) {
     const reconnected = app.state.connection !== 'connecting';
     app.state.connection = 'connected';
     app.renderSidebar();
-    if (reconnected) void app.actions.refreshSessions().then(() => app.actions.refreshProviders()).catch(() => undefined);
+    if (reconnected) {
+      void app.actions.refreshSessions()
+        .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders()]))
+        .catch(() => undefined);
+    }
   };
   source.onerror = () => {
     app.state.connection = 'reconnecting';
@@ -130,6 +134,11 @@ function routeEvent(app, type, event) {
     app.renderAll();
     return;
   }
+  if (type === 'folders.changed') {
+    state.folders = event.folders ?? state.folders;
+    app.renderSidebar();
+    return;
+  }
   routeAuxiliaryEvent(app, type, event);
 }
 
@@ -156,7 +165,9 @@ function routeAuxiliaryEvent(app, type, event) {
 
 function handleResync(app) {
   const { state } = app;
-  void app.actions.refreshSessions().then(() => app.actions.refreshProviders()).catch(() => undefined);
+  void app.actions.refreshSessions()
+    .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders()]))
+    .catch(() => undefined);
   if (state.dialogs?.type === 'scheduled') void app.actions.refreshScheduledTasks();
   if (state.selectedId && !state.newSession) void app.actions.loadSession(state.selectedId, { silent: true });
 }

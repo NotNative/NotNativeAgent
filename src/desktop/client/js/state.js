@@ -11,6 +11,7 @@ export const state = {
   info: null,
   preferences: { theme: 'system', density: 'comfortable', reduceMotion: false },
   projects: [],
+  folders: [],
   sessions: [],
   trash: [],
   providers: { profiles: [], primary: { providerId: null, model: null }, providerless: true },

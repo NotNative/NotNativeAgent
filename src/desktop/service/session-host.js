@@ -248,6 +248,16 @@ export class DesktopSessionHost {
     return this.#patchSession(sessionId, { pinnedAt: null });
   }
 
+  async setFolder(sessionId, folderId) {
+    const session = this.sessions.get(sessionId);
+    return session.folderId === folderId ? this.describe(session) : this.#patchSession(sessionId, { folderId });
+  }
+
+  async clearFolder(folderId) {
+    const assigned = this.sessions.list().filter((session) => session.folderId === folderId);
+    return Promise.all(assigned.map((session) => this.#patchSession(session.id, { folderId: null })));
+  }
+
   async deleteSession(sessionId) {
     const session = this.sessions.get(sessionId);
     const ctx = this.#contexts.get(sessionId);
