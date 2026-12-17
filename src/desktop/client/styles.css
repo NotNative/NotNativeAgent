@@ -285,6 +285,7 @@ a:hover { text-decoration: underline; }
 .check-button:hover { color: var(--success); background: var(--success-soft); }
 .check-button.checked { color: var(--success); opacity: 1; }
 .project-group { margin-bottom: 2px; }
+.project-folders { margin-left: 6px; }
 .folder-group { margin-bottom: 2px; }
 .folder-children {
   margin-left: 13px; padding-left: 5px; border-left: 1px solid var(--border);

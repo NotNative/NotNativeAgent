@@ -74,10 +74,12 @@ function folderPlacementActions(app, actions, state, api) {
 
 function folderDialogActions(app, actions, state) {
   return {
-    openCreateFolderDialog(parentId = null) {
+    openCreateFolderDialog(parentId = null, projectId = null) {
       app.closeSessionMenu();
       const parent = typeof parentId === 'string' && parentId ? parentId : null;
-      state.dialogs = { type: 'folder', mode: 'create', name: '', parentId: parent };
+      const parentFolder = parent ? (state.folders ?? []).find((folder) => folder.id === parent) : null;
+      const scope = parentFolder?.projectId ?? (typeof projectId === 'string' && projectId ? projectId : null);
+      state.dialogs = { type: 'folder', mode: 'create', name: '', parentId: parent, projectId: scope };
       app.renderDialogs();
     },
     openRenameFolderDialog(folderId) {
@@ -122,6 +124,9 @@ function folderDialogActions(app, actions, state) {
         } else {
           const parent = parentId === undefined ? dialog.parentId ?? null : parentId || null;
           const body = parent ? { name: trimmed, parentId: parent } : { name: trimmed };
+          if (typeof dialog.projectId === 'string' && dialog.projectId) {
+            body.projectId = dialog.projectId;
+          }
           result = await app.api.post('/api/folders', body);
         }
         state.folders = result.folders ?? state.folders;

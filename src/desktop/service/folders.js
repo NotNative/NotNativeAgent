@@ -33,17 +33,28 @@ export class DesktopFolderStore {
     return this.folders.some((folder) => folder.id === id);
   }
 
-  create(name, parentId = null) {
+  get(id) {
+    return copyFolder(this.folders[this.#findIndex(id)]);
+  }
+
+  create(name, parentId = null, projectId = null) {
     return this.#mutate(async () => {
       if (this.folders.length >= MAX_FOLDERS) {
         throw new ContractError('desktop_folder_capacity', 'folder limit is reached', { httpStatus: 429 });
       }
       const validated = validatedFolderName(name);
       const parent = validatedFolderId(parentId);
-      if (parent !== null && !this.has(parent)) {
-        throw new ContractError('desktop_folder_missing', 'parent folder was not found');
+      const requestedScope = validatedProjectId(projectId);
+      let scope = requestedScope;
+      if (parent !== null) {
+        const parentFolder = this.folders[this.#findById(parent)];
+        const parentScope = parentFolder.projectId ?? null;
+        if (requestedScope !== null && requestedScope !== parentScope) {
+          throw new ContractError('desktop_folder_scope', 'parent folder belongs to a different project scope');
+        }
+        scope = parentScope;
       }
-      assertUniqueName(this.folders, validated, null);
+      assertUniqueName(this.folders, validated, null, scope);
       const levels = computeFolderLevels(this.folders, STORED_HIERARCHY_CODES);
       const level = parent === null ? 1 : levels.get(parent) + 1;
       if (level > MAX_FOLDER_DEPTH) {
@@ -54,6 +65,7 @@ export class DesktopFolderStore {
         id: newId('fld'),
         name: validated,
         parentId: parent,
+        projectId: scope,
         createdAt: now,
         updatedAt: now,
       });
@@ -69,7 +81,7 @@ export class DesktopFolderStore {
       const prior = this.folders[index];
       const validated = validatedFolderName(name);
       if (prior.name === validated) return copyFolder(prior);
-      assertUniqueName(this.folders, validated, id);
+      assertUniqueName(this.folders, validated, id, prior.projectId ?? null);
       const next = Object.freeze({ ...prior, name: validated, updatedAt: Date.now() });
       this.folders[index] = next;
       await this.#save();
@@ -82,11 +94,18 @@ export class DesktopFolderStore {
       const index = this.#findIndex(id);
       const prior = this.folders[index];
       const parent = validatedFolderId(parentId);
-      if (parent !== null && !this.has(parent)) {
-        throw new ContractError('desktop_folder_missing', 'parent folder was not found');
-      }
-      if (parent === prior.parentId) {
-        return { moved: false, folder: copyFolder(prior), folders: this.list() };
+      if (parent === null) {
+        if (prior.parentId === null) {
+          return { moved: false, folder: copyFolder(prior), folders: this.list() };
+        }
+      } else {
+        const parentFolder = this.folders[this.#findById(parent)];
+        if ((parentFolder.projectId ?? null) !== (prior.projectId ?? null)) {
+          throw new ContractError('desktop_folder_scope', 'parent folder belongs to a different project scope');
+        }
+        if (parent === prior.parentId) {
+          return { moved: false, folder: copyFolder(prior), folders: this.list() };
+        }
       }
       const nextFolder = Object.freeze({ ...prior, parentId: parent, updatedAt: Date.now() });
       const next = [...this.folders];
@@ -95,6 +114,7 @@ export class DesktopFolderStore {
         missing: 'desktop_folder_missing',
         cycle: 'desktop_folder_cycle',
         depth: 'desktop_folder_depth',
+        scope: 'desktop_folder_scope',
       });
       this.folders = next;
       await this.#save();
@@ -121,7 +141,10 @@ export class DesktopFolderStore {
       }
       const index = this.#findIndex(id);
       const folder = this.folders[index];
-      const siblings = this.folders.filter((item) => item.parentId === folder.parentId);
+      const scope = folder.projectId ?? null;
+      const siblings = this.folders.filter((item) => (
+        item.parentId === folder.parentId && (item.projectId ?? null) === scope
+      ));
       const siblingIndex = siblings.findIndex((item) => item.id === id);
       const targetSibling = siblingIndex + (direction === 'up' ? -1 : 1);
       if (targetSibling < 0 || targetSibling >= siblings.length) {
@@ -141,10 +164,14 @@ export class DesktopFolderStore {
     return this.#mutate(async () => {
       const index = this.#findIndex(id);
       const folder = this.folders[index];
+      const scope = folder.projectId ?? null;
       const parentId = validatedFolderId(placement.parentId);
       const beforeId = validatedBeforeId(placement.beforeId);
-      if (parentId !== null && !this.has(parentId)) {
-        throw new ContractError('desktop_folder_missing', 'parent folder was not found');
+      if (parentId !== null) {
+        const parent = this.folders[this.#findById(parentId)];
+        if ((parent.projectId ?? null) !== scope) {
+          throw new ContractError('desktop_folder_scope', 'parent folder belongs to a different project scope');
+        }
       }
       if (parentId === id) {
         throw new ContractError('desktop_folder_cycle', 'folder nesting contains a cycle');
@@ -154,7 +181,7 @@ export class DesktopFolderStore {
         if (beforeId === id) {
           throw new ContractError('desktop_folder_invalid', 'beforeId must identify a different folder');
         }
-        if ((before.parentId ?? null) !== parentId) {
+        if ((before.parentId ?? null) !== parentId || (before.projectId ?? null) !== scope) {
           throw new ContractError('desktop_folder_invalid', 'beforeId must share the target parent');
         }
       }
@@ -168,18 +195,45 @@ export class DesktopFolderStore {
         const beforeIndex = next.findIndex((item) => item.id === beforeId);
         next.splice(beforeIndex, 0, nextFolder);
       }
-      if (sameFolderOrder(this.folders, next)) {
+      const priorScope = this.folders.filter((item) => (item.projectId ?? null) === scope);
+      const nextScope = next.filter((item) => (item.projectId ?? null) === scope);
+      if (sameFolderOrder(priorScope, nextScope)) {
         return { moved: false, folder: copyFolder(folder), folders: this.list() };
       }
       computeFolderLevels(next, {
         missing: 'desktop_folder_missing',
         cycle: 'desktop_folder_cycle',
         depth: 'desktop_folder_depth',
+        scope: 'desktop_folder_scope',
       });
       this.folders = next;
       await this.#save();
       return { moved: true, folder: copyFolder(nextFolder), folders: this.list() };
     });
+  }
+
+  removeProject(projectId) {
+    return this.#mutate(async () => {
+      const scope = validatedProjectId(projectId);
+      if (scope === null) {
+        return { removedIds: [] };
+      }
+      const removedIds = this.folders
+        .filter((folder) => (folder.projectId ?? null) === scope)
+        .map((folder) => folder.id);
+      if (removedIds.length === 0) {
+        return { removedIds };
+      }
+      this.folders = this.folders.filter((folder) => (folder.projectId ?? null) !== scope);
+      await this.#save();
+      return { removedIds };
+    });
+  }
+
+  #findById(id) {
+    const index = this.folders.findIndex((folder) => folder.id === id);
+    if (index < 0) throw new ContractError('desktop_folder_missing', 'folder was not found');
+    return index;
   }
 
   #findIndex(id) {
@@ -242,6 +296,7 @@ const STORED_HIERARCHY_CODES = Object.freeze({
   missing: 'desktop_folders_invalid',
   cycle: 'desktop_folders_invalid',
   depth: 'desktop_folders_invalid',
+  scope: 'desktop_folders_invalid',
 });
 
 function computeFolderLevels(folders, codes) {
@@ -269,6 +324,9 @@ function computeFolderLevels(folders, codes) {
       const parent = byId.get(parentId);
       if (!parent) {
         throw new ContractError(codes.missing, 'parent folder was not found');
+      }
+      if ((parent.projectId ?? null) !== (cursor.projectId ?? null)) {
+        throw new ContractError(codes.scope, 'parent folder belongs to a different project scope');
       }
       cursor = parent;
     }
@@ -332,10 +390,18 @@ function validateStoredFolder(value) {
     }
     parentId = value.parentId;
   }
+  let projectId = null;
+  if (value.projectId !== undefined && value.projectId !== null) {
+    if (typeof value.projectId !== 'string' || !FOLDER_ID.test(value.projectId)) {
+      throw new ContractError('desktop_folders_invalid', 'folder index entry is invalid');
+    }
+    projectId = value.projectId;
+  }
   return {
     id: value.id,
     name,
     parentId,
+    projectId,
     createdAt: Number.isSafeInteger(value.createdAt) ? value.createdAt : Date.now(),
     updatedAt: Number.isSafeInteger(value.updatedAt) ? value.updatedAt : Date.now(),
   };
@@ -372,6 +438,24 @@ function validatedBeforeId(value) {
   return value;
 }
 
+function validatedProjectId(value) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || !FOLDER_ID.test(value)) {
+    throw new ContractError('desktop_folder_invalid', 'projectId must be a project identifier or null');
+  }
+  return value;
+}
+
+export function folderMatchesSession(folder, session) {
+  const scope = folder?.projectId ?? null;
+  if (scope === null) {
+    return true;
+  }
+  return session?.destination?.kind === 'project' && session.destination.projectId === scope;
+}
+
 function sameFolderOrder(left, right) {
   if (left.length !== right.length) {
     return false;
@@ -379,9 +463,14 @@ function sameFolderOrder(left, right) {
   return left.every((folder, index) => folder.id === right[index].id && folder.parentId === (right[index].parentId ?? null));
 }
 
-function assertUniqueName(folders, name, excludeId) {
+function assertUniqueName(folders, name, excludeId, projectId) {
   const key = priorityName(name);
-  const duplicate = folders.some((folder) => folder.id !== excludeId && priorityName(folder.name) === key);
+  const scope = projectId ?? null;
+  const duplicate = folders.some((folder) => (
+    folder.id !== excludeId
+    && (folder.projectId ?? null) === scope
+    && priorityName(folder.name) === key
+  ));
   if (duplicate) throw new ContractError('desktop_folder_exists', 'a folder with that name already exists', { httpStatus: 409 });
 }
 

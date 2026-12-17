@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../../ids.js';
 import { readJsonBody, sendJson, methodNotAllowed } from './http-util.js';
+import { folderMatchesSession } from './folders.js';
 
 const BULK_ROUTE = '/api/sessions/bulk';
 const BODY_LIMIT = 16_384;
@@ -84,6 +85,13 @@ async function runBulkActions(context, parsed) {
 
 async function applyBulkAction(context, parsed, sessionId) {
   if (parsed.action === 'folder') {
+    const existing = context.sessions.get(sessionId);
+    if (parsed.folderId !== null) {
+      const folder = context.folders.get(parsed.folderId);
+      if (!folderMatchesSession(folder, existing)) {
+        throw new ContractError('desktop_folder_scope', 'folder belongs to a different project scope');
+      }
+    }
     const session = await context.host.setFolder(sessionId, parsed.folderId);
     return { sessionId, ok: true, session };
   }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { buildFolderTree } from './folders-model.js';
+import { buildFolderTree, folderAppliesToSession, folderProjectId } from './folders-model.js';
 
 export function filterSidebarSessions(sessions, projects, query) {
   const tokens = typeof query === 'string'
@@ -28,7 +28,18 @@ export function visibleSidebarSessions(sessions, projects, folders = [], query =
     }
   };
   for (const session of model.pinned) push(session);
-  const stack = [...model.folderGroups].reverse();
+  pushFolderGroupSessions(model.folderGroups, push);
+  for (const session of model.active) push(session);
+  for (const session of model.chats) push(session);
+  for (const group of model.projectGroups) {
+    pushFolderGroupSessions(group.folderGroups ?? [], push);
+    for (const session of group.sessions) push(session);
+  }
+  return ordered;
+}
+
+function pushFolderGroupSessions(groups, push) {
+  const stack = [...groups].reverse();
   while (stack.length > 0) {
     const group = stack.pop();
     for (const session of group.sessions ?? []) push(session);
@@ -37,12 +48,6 @@ export function visibleSidebarSessions(sessions, projects, folders = [], query =
       stack.push(children[index]);
     }
   }
-  for (const session of model.active) push(session);
-  for (const session of model.chats) push(session);
-  for (const group of model.projectGroups) {
-    for (const session of group.sessions) push(session);
-  }
-  return ordered;
 }
 
 export function isPinnedSession(session) {
@@ -75,26 +80,48 @@ export function sessionRoleToggleLabel(session) {
 // Active until marked done, then file under their project; projectless chats stay under Chats.
 export function sidebarModel(sessions, projects, folders = []) {
   const folderList = Array.isArray(folders) ? folders : [];
-  const folderIds = new Set(folderList.map((folder) => folder.id));
+  const projectList = Array.isArray(projects) ? projects : [];
+  const projectIds = new Set(projectList.map((project) => project.id));
+  const folderById = new Map(folderList.map((folder) => [folder.id, folder]));
   const visible = sessions.filter((session) => session.archivedAt === null || session.archivedAt === undefined);
   const archived = sessions
     .filter((session) => session.archivedAt !== null && session.archivedAt !== undefined)
     .sort((left, right) => (right.archivedAt ?? 0) - (left.archivedAt ?? 0));
   const pinned = visible.filter(isPinnedSession).sort(comparePinned);
   const unpinned = visible.filter((session) => !isPinnedSession(session));
-  const filed = unpinned.filter((session) => folderIds.has(session.folderId));
-  const unfiled = unpinned.filter((session) => !folderIds.has(session.folderId));
-  const folderGroups = attachFolderSessions(buildFolderTree(folderList), filed);
+  const filedIds = new Set();
+  for (const session of unpinned) {
+    const folder = folderById.get(session.folderId);
+    if (!folder || !folderAppliesToSession(folder, session)) continue;
+    const scope = folderProjectId(folder);
+    if (scope === null || projectIds.has(scope)) filedIds.add(session.id);
+  }
+  const filed = unpinned.filter((session) => filedIds.has(session.id));
+  const unfiled = unpinned.filter((session) => !filedIds.has(session.id));
+  const globalFolders = folderList.filter((folder) => folderProjectId(folder) === null);
+  const globalFiled = filed.filter((session) => folderProjectId(folderById.get(session.folderId)) === null);
+  const folderGroups = attachFolderSessions(buildFolderTree(globalFolders), globalFiled);
   const projectSessions = unfiled.filter((session) => session.destination?.kind === 'project');
   const active = sortSessions(projectSessions.filter((session) => session.workState !== 'done'));
   const chats = sortSessions(unfiled.filter((session) => session.destination?.kind === 'chats'));
-  const projectGroups = projects.map((project) => ({
+  const projectGroups = projectList.map((project) => projectGroup(project, folderList, filed, projectSessions));
+  return { pinned, folderGroups, active, chats, projectGroups, archived };
+}
+
+function projectGroup(project, folders, filed, projectSessions) {
+  const scopedFolders = folders.filter((folder) => folderProjectId(folder) === project.id);
+  const scopedFiled = filed.filter((session) => folderProjectId(folderByIdFor(folders, session.folderId)) === project.id);
+  return {
     project,
     sessions: sortSessions(projectSessions.filter((session) => (
       session.destination.projectId === project.id && session.workState === 'done'
     ))),
-  }));
-  return { pinned, folderGroups, active, chats, projectGroups, archived };
+    folderGroups: attachFolderSessions(buildFolderTree(scopedFolders), scopedFiled),
+  };
+}
+
+function folderByIdFor(folders, folderId) {
+  return folders.find((folder) => folder.id === folderId) ?? null;
 }
 
 function attachFolderSessions(roots, filed) {

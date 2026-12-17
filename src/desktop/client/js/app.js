@@ -3,7 +3,7 @@ import { h, icon, mount, clear } from './dom.js';
 import { DesktopApi } from './api.js';
 import { state, ensureSessionData, findSession, destinationLabel, modelLabel } from './state.js';
 import { isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleToggleLabel, sessionWorktreeLabel } from './sidebar-model.js';
-import { flattenFolders, folderPath } from './folders-model.js';
+import { flattenFolders, folderPath, foldersForSession, foldersForSessions } from './folders-model.js';
 import { createActions } from './actions.js';
 import { renderSidebar } from './sidebar.js';
 import { renderTranscript } from './transcript.js';
@@ -321,11 +321,12 @@ app.openSessionMenu = (sessionId, anchor) => {
 };
 
 function sessionFolderMenuItems(session) {
-  const folders = Array.isArray(state.folders) ? state.folders : [];
+  const allFolders = Array.isArray(state.folders) ? state.folders : [];
+  const folders = foldersForSession(allFolders, session);
   const activeFolderId = folders.some((folder) => folder.id === session.folderId) ? session.folderId : null;
   const items = flattenFolders(folders).map(({ folder }) => {
     const current = folder.id === activeFolderId;
-    const label = folderPath(folders, folder.id) || folder.name;
+    const label = folderPath(allFolders, folder.id) || folder.name;
     return menuItem(current ? 'check' : 'folder', current ? `In ${label}` : `Move to ${label}`, () => {
       app.closeSessionMenu();
       void app.actions.setSessionFolder(session.id, folder.id);
@@ -342,11 +343,13 @@ function sessionFolderMenuItems(session) {
 
 app.openBulkFolderMenu = (anchor) => {
   app.closeContextPopover();
-  const folders = Array.isArray(state.folders) ? state.folders : [];
+  const allFolders = Array.isArray(state.folders) ? state.folders : [];
   const selected = state.sidebar.selectedSessionIds instanceof Set ? state.sidebar.selectedSessionIds : new Set();
-  const hasFiled = state.sessions.some((session) => selected.has(session.id) && session.folderId);
+  const selectedSessions = state.sessions.filter((session) => selected.has(session.id));
+  const folders = foldersForSessions(allFolders, selectedSessions);
+  const hasFiled = selectedSessions.some((session) => session.folderId);
   const items = flattenFolders(folders).map(({ folder }) => {
-    const label = folderPath(folders, folder.id) || folder.name;
+    const label = folderPath(allFolders, folder.id) || folder.name;
     return menuItem('folder', `Move to ${label}`, () => {
       app.closeSessionMenu();
       void app.actions.bulkSetFolder(folder.id);
@@ -374,7 +377,10 @@ app.openFolderMenu = (folderId, anchor) => {
   const folders = Array.isArray(state.folders) ? state.folders : [];
   const folder = folders.find((item) => item.id === folderId);
   if (!folder) return;
-  const siblings = folders.filter((item) => (item.parentId ?? null) === (folder.parentId ?? null));
+  const scope = folder.projectId ?? null;
+  const siblings = folders.filter((item) => (
+    (item.parentId ?? null) === (folder.parentId ?? null) && (item.projectId ?? null) === scope
+  ));
   const index = siblings.findIndex((item) => item.id === folderId);
   const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Folder actions' } },
     menuItem('chevronUp', 'Move folder up', () => {
@@ -419,12 +425,16 @@ app.openProjectMenu = (projectId, anchor) => {
       app.closeSessionMenu();
       app.actions.openEditProjectDialog(projectId);
     }),
+    menuItem('folder', 'New folder…', () => {
+      app.closeSessionMenu();
+      app.actions.openCreateFolderDialog(null, projectId);
+    }),
     menuItem('plus', 'New session here', () => {
       app.closeSessionMenu();
       void app.actions.openNewSession({ kind: 'project', projectId });
     }));
   mount(app.refs.menuRoot, menu);
-  positionMenu(menu, anchor, 120);
+  positionMenu(menu, anchor, 170);
 };
 
 function positionMenu(menu, anchor, fallbackHeight) {

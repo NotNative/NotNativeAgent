@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { folderSubtreeIds, normalizedParentMap } from './folders-model.js';
+import { folderProjectId, folderSubtreeIds, normalizedParentMap } from './folders-model.js';
 
 export const FOLDER_DRAG_TYPE = 'application/x-nna-folder';
 export const SESSION_DRAG_TYPE = 'application/x-nna-session';
@@ -58,20 +58,25 @@ export function resolveFolderDrop(folders, draggedId, targetId, placement) {
   const target = byId.get(targetId);
   if (!dragged || !target || draggedId === targetId) return null;
   if (!['before', 'inside', 'after'].includes(placement)) return null;
+  if (folderProjectId(dragged) !== folderProjectId(target)) return null;
   const parents = normalizedParentMap(list);
+  const scope = folderProjectId(dragged);
   const parentId = placement === 'inside' ? targetId : (parents.get(targetId) ?? null);
   if (parentId === draggedId) return null;
   if (parentId !== null && folderSubtreeIds(list, draggedId).has(parentId)) return null;
   if (parentId !== null && !byId.has(parentId)) return null;
-  const beforeId = placement === 'inside' ? null : placementBeforeId(list, parents, parentId, targetId, placement, draggedId);
-  const changed = placementChanged(list, parents, draggedId, parentId, beforeId);
+  const beforeId = placement === 'inside'
+    ? null : placementBeforeId(list, parents, parentId, targetId, placement, draggedId, scope);
+  const changed = placementChanged(list, parents, draggedId, parentId, beforeId, scope);
   return { parentId, beforeId, changed };
 }
 
-function placementBeforeId(list, parents, parentId, targetId, placement, draggedId) {
+function placementBeforeId(list, parents, parentId, targetId, placement, draggedId, scope) {
   if (placement === 'before') return targetId;
   const siblings = list
-    .filter((folder) => (parents.get(folder.id) ?? null) === parentId)
+    .filter((folder) => (
+      (parents.get(folder.id) ?? null) === parentId && folderProjectId(folder) === scope
+    ))
     .map((folder) => folder.id)
     .filter((id) => id !== draggedId);
   const index = siblings.indexOf(targetId);
@@ -79,11 +84,13 @@ function placementBeforeId(list, parents, parentId, targetId, placement, dragged
   return siblings.slice(index + 1).find((id) => id !== draggedId) ?? null;
 }
 
-function placementChanged(list, parents, draggedId, parentId, beforeId) {
+function placementChanged(list, parents, draggedId, parentId, beforeId, scope) {
   const currentParent = parents.get(draggedId) ?? null;
   if (currentParent !== parentId) return true;
   const order = list
-    .filter((folder) => (parents.get(folder.id) ?? null) === parentId)
+    .filter((folder) => (
+      (parents.get(folder.id) ?? null) === parentId && folderProjectId(folder) === scope
+    ))
     .map((folder) => folder.id);
   const candidate = order.filter((id) => id !== draggedId);
   const insertAt = beforeId === null ? candidate.length : candidate.indexOf(beforeId);
@@ -92,12 +99,17 @@ function placementChanged(list, parents, draggedId, parentId, beforeId) {
   return candidate.join('\u0000') !== order.join('\u0000');
 }
 
-export function resolveFolderRootDrop(folders, draggedId) {
+export function resolveFolderRootDrop(folders, draggedId, projectId = undefined) {
   const list = Array.isArray(folders) ? folders : [];
   const parents = normalizedParentMap(list);
-  if (!list.some((folder) => folder.id === draggedId)) return null;
+  const dragged = list.find((folder) => folder.id === draggedId);
+  if (!dragged) return null;
+  const scope = folderProjectId(dragged);
+  if (projectId !== undefined && (typeof projectId === 'string' && projectId ? projectId : null) !== scope) {
+    return null;
+  }
   const roots = list
-    .filter((folder) => (parents.get(folder.id) ?? null) === null)
+    .filter((folder) => (parents.get(folder.id) ?? null) === null && folderProjectId(folder) === scope)
     .map((folder) => folder.id);
   const changed = !(roots.at(-1) === draggedId && roots.length > 0);
   return { parentId: null, beforeId: null, changed };

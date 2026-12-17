@@ -1,12 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 
+export function folderProjectId(folder) {
+  const raw = folder?.projectId;
+  return typeof raw === 'string' && raw ? raw : null;
+}
+
+export function folderAppliesToSession(folder, session) {
+  const scope = folderProjectId(folder);
+  if (scope === null) {
+    return true;
+  }
+  return session?.destination?.kind === 'project' && session.destination.projectId === scope;
+}
+
+export function foldersForSession(folders, session) {
+  const list = Array.isArray(folders) ? folders : [];
+  return list.filter((folder) => folderAppliesToSession(folder, session));
+}
+
+export function foldersForSessions(folders, sessions) {
+  const list = Array.isArray(folders) ? folders : [];
+  const selected = Array.isArray(sessions) ? sessions : [];
+  return list.filter((folder) => selected.every((session) => folderAppliesToSession(folder, session)));
+}
+
 export function normalizedParentMap(folders) {
   const list = Array.isArray(folders) ? folders : [];
-  const ids = new Set(list.map((folder) => folder.id));
+  const byId = new Map(list.map((folder) => [folder.id, folder]));
   const parents = new Map();
   for (const folder of list) {
     const raw = folder.parentId;
-    const parentId = typeof raw === 'string' && raw !== folder.id && ids.has(raw) ? raw : null;
+    const rawParent = typeof raw === 'string' && raw !== folder.id ? byId.get(raw) : null;
+    const parentId = rawParent && folderProjectId(rawParent) === folderProjectId(folder) ? raw : null;
     parents.set(folder.id, parentId);
   }
   for (const folder of list) {
@@ -102,8 +127,11 @@ export function folderSubtreeIds(folders, rootId) {
   return ids;
 }
 
-export function folderSelectChoices(folders, excludeIds = new Set()) {
-  return flattenFolders(folders)
+export function folderSelectChoices(folders, excludeIds = new Set(), projectId = null) {
+  const scope = typeof projectId === 'string' && projectId ? projectId : null;
+  const list = Array.isArray(folders) ? folders : [];
+  const scoped = list.filter((folder) => folderProjectId(folder) === scope);
+  return flattenFolders(scoped)
     .filter(({ folder }) => !excludeIds.has(folder.id))
-    .map(({ folder }) => ({ id: folder.id, label: folderPath(folders, folder.id) }));
+    .map(({ folder }) => ({ id: folder.id, label: folderPath(list, folder.id) }));
 }

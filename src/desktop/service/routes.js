@@ -122,6 +122,13 @@ async function dispatchProject(context, request, response, match) {
     const project = await context.projects.remove(id);
     context.actionRunner?.clearProject?.(id);
     await context.projectActions?.removeProject?.(id);
+    const removedFolders = await context.folders.removeProject(id);
+    for (const removedId of removedFolders.removedIds) {
+      await context.host.clearFolder(removedId);
+    }
+    if (removedFolders.removedIds.length > 0) {
+      context.eventBus.publish('folders.changed', { folders: context.folders.list() });
+    }
     context.eventBus.publish('projects.changed', { projects: context.projects.list() });
     return sendJson(response, 200, { removed: project });
   }

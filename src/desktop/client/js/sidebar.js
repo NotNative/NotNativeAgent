@@ -4,6 +4,7 @@ import { destinationLabel } from './state.js';
 import { filterSidebarSessions, isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleLabel, sessionWorktreeLabel, sidebarModel } from './sidebar-model.js';
 import { attentionLabel } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
+import { folderAppliesToSession, folderProjectId } from './folders-model.js';
 import {
   folderDropPlacement, readDragData, resolveFolderDrop, resolveFolderRootDrop, writeDragData,
 } from './sidebar-dnd.js';
@@ -235,7 +236,7 @@ function folderRootDropHandlers(state, app) {
     dragover(event) {
       const payload = readDragData(event.dataTransfer);
       if (!payload || payload.kind !== 'folder') return;
-      if (!resolveFolderRootDrop(state.folders, payload.id)) return;
+      if (!resolveFolderRootDrop(state.folders, payload.id, null)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
       event.currentTarget.dataset.drop = 'root';
@@ -248,7 +249,7 @@ function folderRootDropHandlers(state, app) {
       const payload = readDragData(event.dataTransfer);
       delete event.currentTarget.dataset.drop;
       if (!payload || payload.kind !== 'folder') return;
-      const placement = resolveFolderRootDrop(state.folders, payload.id);
+      const placement = resolveFolderRootDrop(state.folders, payload.id, null);
       if (!placement) return;
       event.preventDefault();
       event.stopPropagation();
@@ -272,6 +273,7 @@ function renderFolderGroup(group, state, app) {
   const { folder, sessions } = group;
   const children = group.children ?? [];
   const key = `folder:${folder.id}`;
+  const inProject = folderProjectId(folder) !== null;
   const collapsed = !sectionOpen(state, key);
   const head = h('div', {
     class: 'folder-head-row', draggable: true, dataset: { folderId: folder.id },
@@ -293,7 +295,7 @@ function renderFolderGroup(group, state, app) {
       } },
     }, icon('more', 15)));
   const body = collapsed ? null : renderFolderBody(sessions, children, state, app);
-  return h('div', { class: 'folder-group' }, head, body);
+  return h('div', { class: `folder-group ${inProject ? 'project-scoped' : ''}`.trim() }, head, body);
 }
 
 function folderDragHandlers(folder, state, app) {
@@ -315,6 +317,9 @@ function folderDragHandlers(folder, state, app) {
         const rect = event.currentTarget.getBoundingClientRect?.();
         placement = folderDropPlacement(event.clientY, rect);
         if (!resolveFolderDrop(state.folders, payload.id, folder.id, placement)) return;
+      } else if (payload.kind === 'session') {
+        const session = app.state.sessions.find((item) => item.id === payload.id);
+        if (!session || !folderAppliesToSession(folder, session)) return;
       }
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
@@ -340,7 +345,7 @@ function folderDragHandlers(folder, state, app) {
         if (resolved?.changed) void app.actions.placeFolder(payload.id, resolved);
       } else if (payload.kind === 'session') {
         const session = app.state.sessions.find((item) => item.id === payload.id);
-        if (session && session.folderId !== folder.id) {
+        if (session && folderAppliesToSession(folder, session) && session.folderId !== folder.id) {
           void app.actions.setSessionFolder(payload.id, folder.id);
         }
       }
@@ -404,13 +409,29 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
     return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } },
       header, h('div', { class: 'section-empty' }, 'Add a trusted local folder to start project conversations.'));
   }
-  const visibleGroups = searchActive ? groups.filter((group) => group.sessions.length > 0) : groups;
-  const nodes = visibleGroups.map(({ project, sessions }) => {
+  const visibleGroups = searchActive
+    ? groups
+      .map((group) => ({ ...group, folderGroups: filterFolderGroups(group.folderGroups ?? []) }))
+      .filter((group) => group.sessions.length > 0 || group.folderGroups.length > 0)
+    : groups;
+  const nodes = visibleGroups.map(({ project, sessions, folderGroups = [] }) => {
     const collapsed = state.sidebar.collapsedProjects?.has(project.id) === true;
     const projectIcon = icon(projectIconName(project), 15);
     const projectColor = projectColorValue(project);
     if (projectColor) {
       projectIcon.style.color = projectColor;
+    }
+    const parts = [];
+    if (!collapsed) {
+      if (folderGroups.length > 0) {
+        parts.push(h('div', { class: 'project-folders' }, folderGroups.map((group) => renderFolderGroup(group, state, app))));
+      }
+      if (sessions.length > 0) {
+        parts.push(h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, {}))));
+      }
+      if (parts.length === 0) {
+        parts.push(h('div', { class: 'section-empty nested' }, 'No completed chats yet.'));
+      }
     }
     return h('div', { class: 'project-group' },
       h('div', { class: 'project-head-row' },
@@ -428,9 +449,7 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
             app.openProjectMenu(project.id, event.currentTarget);
           } },
         }, icon('more', 15))),
-      collapsed ? null : (sessions.length === 0
-        ? h('div', { class: 'section-empty nested' }, 'No completed chats yet.')
-        : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, {})))));
+      parts);
   });
   return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } }, header, nodes);
 }

@@ -4,7 +4,7 @@ import { renderSettingsDialog } from './settings.js';
 import { renderScheduledDialog } from './scheduled.js';
 import { messagePreview } from './message-actions.js';
 import { renderDiagnosticsDialog } from './diagnostics.js';
-import { folderSelectChoices, folderPath, folderSubtreeIds } from './folders-model.js';
+import { folderProjectId, folderSelectChoices, folderPath, folderSubtreeIds } from './folders-model.js';
 import {
   PROJECT_COLOR_PRESETS, PROJECT_ICON_CHOICES, normalizeProjectColor, normalizeProjectIcon,
 } from './project-appearance.js';
@@ -271,12 +271,14 @@ function renderFolderDialog(app, dialog) {
   });
   let parentSelect = null;
   let parentField = null;
+  const scope = editing ? null : folderProjectId(dialog);
+  const project = scope ? (app.state.projects ?? []).find((item) => item.id === scope) : null;
   if (!editing) {
     parentSelect = h('select', {
       class: 'input', attrs: { 'aria-label': 'Parent folder', name: 'parentId' },
     });
     parentSelect.appendChild(h('option', { value: '' }, 'Top level'));
-    for (const choice of folderSelectChoices(app.state.folders ?? [])) {
+    for (const choice of folderSelectChoices(app.state.folders ?? [], new Set(), scope)) {
       parentSelect.appendChild(h('option', { value: choice.id }, choice.label));
     }
     parentSelect.value = dialog.parentId ?? '';
@@ -288,12 +290,16 @@ function renderFolderDialog(app, dialog) {
   const submit = () => {
     void app.actions.saveFolderDialog(input.value, parentSelect ? parentSelect.value || null : undefined);
   };
-  return dialogShell(editing ? 'Rename folder' : 'New folder',
+  const title = editing ? 'Rename folder' : (scope ? `New folder in ${project?.name ?? 'project'}` : 'New folder');
+  const hint = scope
+    ? 'Project folders group sessions from this project in the sidebar.'
+    : 'Folders group sessions in the sidebar. Session files and history are not changed.';
+  return dialogShell(title,
     h('div', { class: 'form-stack' },
       h('label', { class: 'field' },
         h('span', { class: 'field-label' }, 'Name'),
         input,
-        h('span', { class: 'field-hint' }, 'Folders group sessions in the sidebar. Session files and history are not changed.')),
+        h('span', { class: 'field-hint' }, hint)),
       parentField),
     [
       h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
@@ -304,11 +310,13 @@ function renderFolderDialog(app, dialog) {
 function renderMoveFolderDialog(app, dialog) {
   const folders = app.state.folders ?? [];
   const subtree = folderSubtreeIds(folders, dialog.folderId);
+  const folder = folders.find((item) => item.id === dialog.folderId);
+  const scope = folderProjectId(folder);
   const select = h('select', {
     class: 'input', attrs: { 'aria-label': 'New parent folder', name: 'parentId' },
   });
   select.appendChild(h('option', { value: '' }, 'Top level'));
-  for (const choice of folderSelectChoices(folders, subtree)) {
+  for (const choice of folderSelectChoices(folders, subtree, scope)) {
     select.appendChild(h('option', { value: choice.id }, choice.label));
   }
   select.value = dialog.parentId ?? '';

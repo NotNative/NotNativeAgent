@@ -27,18 +27,22 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   Provider configuration stays in the shared `~/.nna/config/manifest.json` used by the
   Console.
 - Custom sidebar folders are durable service-owned definitions with unique bounded names
-  and optional parent links bounded to 8 levels with missing-parent and cycle rejection;
-  sibling order follows stored folder order. Sessions keep one optional folder assignment
-  in the session index, folders render as collapsible nested sidebar sections after Pinned,
-  and deleting a folder cascades to its nested subfolders and clears every removed
-  folder's assignments without deleting sessions or history. Sidebar drag and drop places
-  folders before, inside, or after another folder (or at top level) through the durable
-  placement endpoint, and drops session rows onto folder headers to file them. Multi-select
-  bulk actions post bounded session identifier lists to one authenticated endpoint that
-  applies folder, done, archive, or delete per session and reports ordered per-session
-  failures without aborting the batch. Service endpoints enforce loopback auth, CSRF,
-  Host/Origin, bounded bodies, and publish `folders.changed`, `session.updated`, and
-  `session.deleted` events.
+  per scope and optional parent links bounded to 8 levels with missing-parent, cross-scope,
+  and cycle rejection; sibling order follows stored folder order within a scope. A folder
+  optionally belongs to one project (`projectId`, legacy folders are global). Sessions keep
+  one optional folder assignment in the session index; global folders may hold any
+  session, while project-scoped folders accept only sessions from the same project and
+  render inside their project group. Folders render as collapsible nested sidebar sections
+  after Pinned, and deleting a folder cascades to its nested subfolders and clears every
+  removed folder's assignments without deleting sessions or history; deleting a project
+  removes its project-scoped folders and clears their assignments. Sidebar drag and drop
+  places folders before, inside, or after another folder in the same scope (or at top
+  level) through the durable placement endpoint, and drops session rows onto compatible
+  folder headers to file them. Multi-select bulk actions post bounded session identifier
+  lists to one authenticated endpoint that applies folder, done, archive, or delete per
+  session and reports ordered per-session failures without aborting the batch. Service
+  endpoints enforce loopback auth, CSRF, Host/Origin, bounded bodies, and publish
+  `folders.changed`, `session.updated`, and `session.deleted` events.
 - Project appearance customization lives in the trusted project registry as optional
   bounded icon keys and six-digit colors. Authenticated bounded `PATCH /api/projects/:id`
   updates name, icon, and color together or separately, publishes `projects.changed`, and

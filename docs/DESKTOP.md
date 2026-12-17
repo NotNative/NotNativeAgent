@@ -23,12 +23,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   **Chats** holds projectless chats (header `+` starts a projectless draft); **Projects**
   groups folders (header `+` adds and trusts a local folder) and files completed project
   chats under their project. Each project header has a project menu with **Customize
-  project…** and **New session here**; customization opens a dialog with display name,
+  project…**, **New folder…**, and **New session here**; customization opens a dialog with display name,
   bounded color presets, and a bounded icon set, and the chosen icon/color renders on the
   project header and appears in Settings → Projects. Customization persists in the
-  project registry and survives reload and restart. **Pinned** holds sessions pinned by
+  project registry and survives reload and restart. Project-scoped folders render inside
+  their project group, hold only sessions from that project, and are created from the
+  project menu or a project folder submenu; deleting a project removes its scoped folders
+  and clears their session assignments. **Pinned** holds sessions pinned by
   the operator; **Folders**
-  holds custom operator-created session folders in operator order (header `+` creates a
+  holds custom global operator-created session folders in operator order (header `+` creates a
   folder; folders nest up to 8 levels deep under an optional parent; folder menu moves a
   folder among its siblings, creates a subfolder, moves it into another folder or to the
   top level, renames, or deletes it; drag a folder header onto another folder to place it
@@ -40,13 +43,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   in Active until the check action marks them complete, which moves them to their project
   group; projectless chats stay in Chats with completed ones at the bottom. Session menu
   entries move a session to a folder (nested folders show their parent path) or remove it
-  from its folder. The sidebar select-sessions toggle enters multi-select mode: clicking
+  from its folder. Session and bulk folder menus only offer global folders plus folders
+  scoped to the session's project (bulk menus offer project folders only when the whole
+  selection is in that project). The sidebar select-sessions toggle enters multi-select mode: clicking
   rows marks them, Select all chooses up to 100 visible sessions, and the bulk bar moves
   the selection to a folder or removes it from a folder, marks sessions done, archives,
   deletes with confirmation, or exits selection; partial failures keep the failed rows
   selected and report the reason. Deleting a folder also removes its nested subfolders and
   returns their sessions to their usual sections without deleting session files or history.
-  Folder parent/child links reject missing parents, self-parenting, descendant cycles, and
+  Folder parent/child links reject missing parents, cross-scope parents, self-parenting, descendant cycles, and
   depth overflow, and persist in the folder index. Opening a
   completed project chat does not move it back to Active; only its hover **Track as in work**
   (eye) action does. Pin or unpin from the row pin action or session menu. Pinned state,
@@ -233,9 +238,10 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   note and message snapshots, goal continuation loop policy and state, draft state, unread
   and attention state, and lineage.
 - `desktop/sidebar-folders.json` - durable custom sidebar folder definitions (bounded to
-  100 folders, nesting up to 8 levels, optional `parentId`, printable names up to 80
-  characters, unique case-insensitive names). The file is written atomically with
-  owner-only permissions; legacy entries without `parentId` load at the top level.
+  100 folders, nesting up to 8 levels, optional `parentId`, optional `projectId` scope,
+  printable names up to 80 characters, unique case-insensitive names per scope). The file
+  is written atomically with owner-only permissions; legacy entries without `parentId` or
+  `projectId` load at the top level as global folders.
 - `desktop/chats/<sessionId>/` — managed workspaces for projectless chats.
 - `desktop/worktrees/<sessionId>/` — managed Git worktrees for worktree sessions.
   Worktree sessions bind their worktree directory for their lifetime; the workspace root
@@ -324,12 +330,18 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `POST /api/folders/:id/place` with `{ "parentId": "<id>" | null, "beforeId": "<id>" | null }`
   (drag reorder or reparent; a null `beforeId` appends among siblings), and
   `POST /api/folders/:id/parent` with `{ "parentId": "<id>" | null }`, all with
-  bounded JSON bodies. `POST /api/folders` accepts `{ "name", "parentId"? }`. The stored
-  folder order is authoritative for siblings; parents are cycle-checked and bounded to 8
-  levels (`desktop_folder_cycle`, `desktop_folder_depth`). Mutations publish
+  bounded JSON bodies. `POST /api/folders` accepts `{ "name", "parentId"?, "projectId"? }`
+  where a null `projectId` creates a global folder and a project id scopes the folder to
+  that project. The stored
+  folder order is authoritative for siblings within one scope; parents must share the
+  scope (`desktop_folder_scope`) and are cycle-checked and bounded to 8
+  levels (`desktop_folder_cycle`, `desktop_folder_depth`). Assigning a session through
+  `POST /api/sessions/:id/folder` or `POST /api/sessions/bulk` to a project-scoped folder
+  requires a session in the same project; bulk mismatches report per-session
+  `desktop_folder_scope` failures. Mutations publish
   `folders.changed`; deleting a folder cascades to its nested subfolders, clears every
   removed folder's session assignments, and publishes the affected `session.updated`
-  events.
+  events. Deleting a project removes its scoped folders and clears their assignments.
 - Session bulk actions: `POST /api/sessions/bulk` takes bounded
   `{ "action": "folder" | "done" | "archive" | "delete", "sessionIds": [...], "folderId"? }`
   with 1 to 100 unique session identifiers; `folder` requires `folderId` (`"<id>"` or

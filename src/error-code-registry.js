@@ -138,6 +138,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'desktop_folder_exists',
     'desktop_folder_invalid',
     'desktop_folder_missing',
+    'desktop_folder_scope',
     'desktop_folders_invalid',
     'desktop_project_action_busy',
     'desktop_project_action_capacity',

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../../ids.js';
 import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util.js';
+import { folderMatchesSession } from './folders.js';
 
 const FOLDER_ROUTE = /^\/api\/folders(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 const SESSION_FOLDER_ROUTE = /^\/api\/sessions\/([^/]+)\/folder$/u;
@@ -23,7 +24,10 @@ async function dispatchFolders(context, request, response) {
   }
   if (request.method !== 'POST') throw methodNotAllowed(['GET', 'POST']);
   const body = await readCreateFolderBody(request);
-  const folder = await context.folders.create(body.name, body.parentId);
+  if (body.projectId !== null) {
+    context.projects.get(body.projectId);
+  }
+  const folder = await context.folders.create(body.name, body.parentId, body.projectId);
   const folders = context.folders.list();
   context.eventBus.publish('folders.changed', { folders });
   return sendJson(response, 201, { folder, folders });
@@ -106,10 +110,13 @@ async function dispatchSessionFolder(context, request, response, sessionId) {
   if (keys.length !== 1 || keys[0] !== 'folderId') {
     throw new ContractError('desktop_folder_invalid', 'folder update requires only folderId');
   }
-  context.sessions.get(sessionId);
+  const existing = context.sessions.get(sessionId);
   const folderId = validatedFolderId(body.folderId);
-  if (folderId !== null && !context.folders.has(folderId)) {
-    throw new ContractError('desktop_folder_missing', 'folder was not found');
+  if (folderId !== null) {
+    const folder = context.folders.get(folderId);
+    if (!folderMatchesSession(folder, existing)) {
+      throw new ContractError('desktop_folder_scope', 'folder belongs to a different project scope');
+    }
   }
   const session = await context.host.setFolder(sessionId, folderId);
   return sendJson(response, 200, { session });
@@ -118,12 +125,13 @@ async function dispatchSessionFolder(context, request, response, sessionId) {
 async function readCreateFolderBody(request) {
   const body = await readJsonBody(request, BODY_LIMIT);
   const keys = Object.keys(body);
-  const allowed = keys.every((key) => key === 'name' || key === 'parentId');
+  const allowed = keys.every((key) => key === 'name' || key === 'parentId' || key === 'projectId');
   if (!allowed || !Object.hasOwn(body, 'name')) {
     throw new ContractError('desktop_folder_invalid', 'folder request requires a name and optional parentId');
   }
   const parentId = Object.hasOwn(body, 'parentId') ? validatedFolderId(body.parentId) : null;
-  return { name: body.name, parentId };
+  const projectId = Object.hasOwn(body, 'projectId') ? validatedProjectId(body.projectId) : null;
+  return { name: body.name, parentId, projectId };
 }
 
 async function readFolderNameBody(request) {
@@ -147,6 +155,14 @@ function validatedFolderReferenceId(value) {
   if (value === null) return null;
   if (typeof value !== 'string' || !FOLDER_ID.test(value)) {
     throw new ContractError('desktop_folder_invalid', 'beforeId must be a folder identifier or null');
+  }
+  return value;
+}
+
+function validatedProjectId(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !FOLDER_ID.test(value)) {
+    throw new ContractError('desktop_folder_invalid', 'projectId must be a project identifier or null');
   }
   return value;
 }
