@@ -5,6 +5,7 @@ import { sessionWorktreeLabel } from './sidebar-model.js';
 import { POSTURE_LABELS } from './composer.js';
 import { createComposerPicker } from './composer-picker.js';
 import { composerAttachmentHandlers, composerList } from './composer-attachments.js';
+import { matchesShortcut } from './shortcuts.js';
 
 export function renderNewSession(container, app) {
   const { state } = app;
@@ -154,7 +155,7 @@ function createLandingComposerInput(app, state, draft, container, transfer) {
       },
       keydown: (event) => {
         if (picker?.keydown(event) === true) return;
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        if (matchesShortcut('send', event, app.state.preferences)) {
           event.preventDefault();
           void app.actions.sendNewSession();
         }

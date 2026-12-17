@@ -4,6 +4,7 @@ import { destinationLabel } from './state.js';
 import { filterSidebarSessions, isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleLabel, sessionWorktreeLabel, sidebarModel } from './sidebar-model.js';
 import { attentionLabel } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
+import { effectiveShortcuts, formatChord } from './shortcuts.js';
 import { folderAppliesToSession, folderProjectId } from './folders-model.js';
 import {
   folderDropPlacement, readDragData, resolveFolderDrop, resolveFolderRootDrop, writeDragData,
@@ -15,6 +16,7 @@ export function renderSidebar(root, app) {
   const searchFocused = active?.dataset?.role === 'sidebar-search';
   const selectionStart = searchFocused ? active.selectionStart : null;
   const query = state.sidebar.searchQuery ?? '';
+  const shortcuts = effectiveShortcuts(state.preferences);
   const scroll = renderSidebarScroll(state, app);
   const connectionLabel = state.connection === 'connected' ? 'Service connected' : state.connection === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
   const searchInput = h('input', {
@@ -49,17 +51,19 @@ export function renderSidebar(root, app) {
       on: { click: () => app.actions.toggleSessionSelectionMode() },
     }, icon('check', 13)),
     h('button', {
-      class: 'palette-kbd sidebar-palette-button', type: 'button', title: 'Command palette (Ctrl+K)',
+      class: 'palette-kbd sidebar-palette-button', type: 'button',
+      title: `Command palette (${formatChord(shortcuts.commandPalette)})`,
       attrs: { 'aria-label': 'Open command palette' },
       on: { click: () => app.actions.openCommandPalette() },
-    }, 'Ctrl K'));
+    }, formatChord(shortcuts.commandPalette)));
   mount(root, h('div', { class: 'sidebar-inner' },
     h('div', { class: 'brand-row' },
       h('div', { class: 'brand' },
         h('span', { class: 'brand-mark' }, 'N'),
         h('div', { class: 'brand-text' }, h('strong', null, 'NNA'), h('span', null, 'Desktop'))),
       h('button', {
-        class: 'button primary new-session-button', type: 'button', title: 'New session (Ctrl+N)',
+        class: 'button primary new-session-button', type: 'button',
+        title: `New session (${formatChord(shortcuts.newSession)})`,
         attrs: { 'aria-label': 'New session' },
         on: { click: () => {
           void app.actions.openNewSession(null);
@@ -76,6 +80,11 @@ export function renderSidebar(root, app) {
           class: 'footer-button', type: 'button', title: 'Workspace overview',
           on: { click: () => void app.actions.openOverview() },
         }, icon('grid', 15), h('span', null, 'Overview')),
+        h('button', {
+          class: 'footer-button', type: 'button', title: 'Keyboard shortcuts (?)',
+          attrs: { 'aria-label': 'Keyboard shortcuts' },
+          on: { click: () => app.actions.openShortcutHelp() },
+        }, icon('keyboard', 15), h('span', null, 'Shortcuts')),
         h('button', {
           class: 'footer-button', type: 'button', on: { click: () => app.actions.openSettings() },
         }, icon('settings', 15), h('span', null, 'Settings')),

@@ -3,6 +3,7 @@ import { h, icon, mount, formatRelative } from './dom.js';
 import { profileFields } from './state.js';
 import { renderSnippetsSettings } from './snippets-settings.js';
 import { renderAppearanceThemes } from './themes-settings.js';
+import { renderShortcutsSettings } from './shortcuts-settings.js';
 import { notificationPermissionStatus } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
 
@@ -10,6 +11,7 @@ const SETTINGS_TABS = [
   ['providers', 'Providers'],
   ['snippets', 'Snippets'],
   ['appearance', 'Appearance'],
+  ['keyboard', 'Keyboard'],
   ['notifications', 'Notifications'],
   ['workspace', 'Projects'],
   ['status', 'Status & MCP'],
@@ -24,6 +26,10 @@ export function renderSettingsDialog(app, dialog) {
         class: `settings-nav-button ${tab === id ? 'active' : ''}`, type: 'button',
         on: { click: () => {
           ui.tab = id;
+          if (ui.shortcuts?.recordingId) {
+            ui.shortcuts.recordingId = null;
+            ui.shortcuts.error = null;
+          }
           app.actions.rerenderDialogs();
         } },
       }, label))),
@@ -47,6 +53,7 @@ function renderSettingsBody(app, tab) {
   if (tab === 'providers') return renderProviders(app);
   if (tab === 'snippets') return renderSnippetsSettings(app);
   if (tab === 'appearance') return renderAppearance(app);
+  if (tab === 'keyboard') return renderShortcutsSettings(app);
   if (tab === 'notifications') return renderNotifications(app);
   if (tab === 'workspace') return renderProjects(app);
   return renderStatus(app);

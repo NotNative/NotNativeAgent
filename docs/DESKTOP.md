@@ -104,11 +104,21 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   the durable goal and ordered tasks, live status badges, goal editing and completion
   controls, task status controls, add-goal/task inputs, and a clear-work action. It stays
   in sync with API changes and model work-tool updates through `work.changed` events.
-- **Command palette** — `Ctrl/Cmd+K` opens a single searchable list of common actions,
-  sessions, and message hits. Arrow keys move the selection, Enter runs or opens the item,
-  and Escape closes it. Message hits show a bounded snippet and open the session at the
-  matching turn. Session search uses the local client snapshot first and then the service
-  search result; message search is debounced and bounded.
+- **Command palette** — `Ctrl/Cmd+K` (configurable) opens a single searchable list of common
+  actions, sessions, and message hits. Arrow keys move the selection, Enter runs or opens
+  the item, and Escape closes it. Message hits show a bounded snippet and open the session
+  at the matching turn. Session search uses the local client snapshot first and then the
+  service search result; message search is debounced and bounded.
+- **Keyboard shortcuts** — `?` outside a text field, the sidebar **Shortcuts** button,
+  the command palette, and Settings → Keyboard open a shortcut help dialog. Core shortcuts
+  (new session, search and commands, toggle sidebar, toggle workspace panel, diagnostics,
+  and send message) are configurable in Settings → Keyboard and saved in
+  `desktop/preferences.json` as normalized chord overrides (`mod`, `shift`, `alt`, and a
+  letter, number, or `enter` for Send); unknown actions, invalid chords, and conflicting
+  assignments are rejected. Recording captures the next chord and suspends global shortcuts
+  until saved or cancelled. Send defaults to `Enter` while `Shift+Enter` inserts a newline;
+  composer pickers and IME composition keep precedence. Sidebar and palette shortcut hints
+  reflect the active bindings.
 - **New session** — creates a durable draft before the first message. Choose destination
   (`Chats` or a trusted project), role (`Session` or `Lead`), attachments and `@` file
   references, provider/model, review posture (Prompt, Auto-review, or Unattended), and an
@@ -171,7 +181,8 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
   appearance (System / Light / Dark fallback, density, reduced motion, and a custom theme
-  catalog with create/edit/delete/export and JSON file import), trusted projects (with
+  catalog with create/edit/delete/export and JSON file import), keyboard shortcuts (change,
+  reset one, reset all, and shortcut help), trusted projects (with
   Customize for name, icon, and color), service status and MCP readout with an Open
   diagnostics action. Custom themes use the NNA-owned `nna-theme` version 1 JSON format:
   a bounded name/description, a `base` of `light`, `dark`, or `system`, and a non-empty
@@ -271,7 +282,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   project and 200 total; unique case-insensitive names up to 80 characters, commands up to
   2000 characters). The file is written atomically with owner-only permissions.
 - `desktop/preferences.json` — built-in theme fallback, optional `customThemeId`, density,
-  reduced motion, and the `browserNotifications` opt-in preference.
+  reduced motion, the `browserNotifications` opt-in preference, and bounded keyboard
+  shortcut overrides (`shortcuts`, defaulting to the built-in shortcuts).
 - `desktop/scheduled-tasks.json` — durable scheduled-task definitions (including target
   session, check, worktree flag, loop file marker, and loop local approvals) and bounded
   runtime state (next/last run, status, error, last session id, and 10-entry run history).

@@ -20,6 +20,7 @@ import { connectEventStream } from './events.js';
 import { applyAttentionCue, installAttentionTracking } from './notifications.js';
 import { applyTheme } from './themes.js';
 import { handleTranscriptClick } from './message-actions.js';
+import { isShortcutHelpKey, matchGlobalShortcut } from './shortcuts.js';
 
 const api = new DesktopApi();
 const app = {
@@ -526,20 +527,43 @@ function buildShell() {
 
 function installGlobalListeners() {
   window.addEventListener('keydown', (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    if (state.settingsUi?.shortcuts?.recordingId && state.dialogs?.type === 'settings') {
       event.preventDefault();
-      app.actions.toggleCommandPalette();
+      app.actions.captureShortcut(event);
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
-      event.preventDefault();
-      void app.actions.openNewSession(null);
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'l') {
-      event.preventDefault();
-      void app.actions.openDiagnostics();
-      return;
+    if (event.isComposing !== true) {
+      const shortcut = matchGlobalShortcut(event, state.preferences);
+      if (shortcut === 'newSession') {
+        event.preventDefault();
+        void app.actions.openNewSession(null);
+        return;
+      }
+      if (shortcut === 'commandPalette') {
+        event.preventDefault();
+        app.actions.toggleCommandPalette();
+        return;
+      }
+      if (shortcut === 'toggleSidebar') {
+        event.preventDefault();
+        app.actions.toggleSidebar();
+        return;
+      }
+      if (shortcut === 'togglePanel') {
+        event.preventDefault();
+        app.actions.toggleRightPanel();
+        return;
+      }
+      if (shortcut === 'diagnostics') {
+        event.preventDefault();
+        void app.actions.openDiagnostics();
+        return;
+      }
+      if (!state.dialogs && isShortcutHelpKey(event, event.target)) {
+        event.preventDefault();
+        app.actions.openShortcutHelp();
+        return;
+      }
     }
     if (event.key === 'Escape') {
       if (state.palette.open) app.actions.closeCommandPalette();

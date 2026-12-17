@@ -267,6 +267,9 @@ export function installActionUtilities(app, actions) {
     },
     closeDialog() {
       if (state.dialogs?.locked) return;
+      if (state.dialogs?.type === 'settings' && state.settingsUi?.shortcuts) {
+        state.settingsUi.shortcuts.recordingId = null;
+      }
       state.dialogs = null;
       app.renderDialogs();
     },

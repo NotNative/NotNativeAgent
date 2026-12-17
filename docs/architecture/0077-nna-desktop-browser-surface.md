@@ -78,7 +78,13 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   JSON format (fixed color token keys and strict hex values only, no CSS text); the
   authenticated `/api/themes` catalog endpoints publish `themes.changed`, and
   `preferences.customThemeId` selects the active theme with built-in fallback when the
-  theme is missing or deleted.
+  theme is missing or deleted. Keyboard shortcut overrides are bounded preference metadata:
+  core actions (new session, command palette, sidebar and workspace-panel toggles,
+  diagnostics, and composer send) map to normalized modifier chords validated for known
+  action IDs, grammar, and unique assignments; `?` and the sidebar, palette, and Settings
+  entries open shortcut help, and Settings → Keyboard records, resets, and persists
+  overrides. Global shortcuts keep textarea/IME precedence and pickers handle keys before
+  the configurable send binding.
 - Prompt snippets are durable service-owned definitions with bounded names,
   descriptions, content, and count. Authenticated snippet endpoints publish
   `snippets.changed`; both composers offer `#` completion without changing `/` skill

@@ -4,6 +4,7 @@ import { renderSettingsDialog } from './settings.js';
 import { renderScheduledDialog } from './scheduled.js';
 import { messagePreview } from './message-actions.js';
 import { renderDiagnosticsDialog } from './diagnostics.js';
+import { renderShortcutsHelpBody } from './shortcuts-settings.js';
 import { folderProjectId, folderSelectChoices, folderPath, folderSubtreeIds } from './folders-model.js';
 import {
   PROJECT_COLOR_PRESETS, PROJECT_ICON_CHOICES, normalizeProjectColor, normalizeProjectIcon,
@@ -33,6 +34,7 @@ export function renderDialogs(root, app) {
   else if (dialog.type === 'settings') content = renderSettingsDialog(app, dialog);
   else if (dialog.type === 'scheduled') content = renderScheduledDialog(app, dialog);
   else if (dialog.type === 'diagnostics') content = renderDiagnosticsDialog(app, dialog);
+  else if (dialog.type === 'shortcutHelp') content = renderShortcutHelpDialog(app);
   else content = null;
   if (!content) {
     mount(root);
@@ -64,6 +66,16 @@ function dialogShell(title, body, footer, options = {}) {
     }, icon('x', 16))),
   h('div', { class: 'dialog-body' }, body),
   footer ? h('div', { class: 'dialog-footer' }, footer) : null);
+}
+
+function renderShortcutHelpDialog(app) {
+  return dialogShell('Keyboard shortcuts', renderShortcutsHelpBody(app), [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Close'),
+    h('button', {
+      class: 'button secondary', type: 'button',
+      on: { click: () => app.actions.openShortcutSettings() },
+    }, icon('keyboard', 14), 'Customize shortcuts'),
+  ], { onClose: () => app.actions.closeDialog() });
 }
 
 function renderAddProject(app) {

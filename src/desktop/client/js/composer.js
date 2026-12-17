@@ -4,6 +4,7 @@ import { profileFields } from './state.js';
 import { createComposerPicker } from './composer-picker.js';
 import { expandSnippets } from './snippets.js';
 import { composerAttachmentHandlers, composerList } from './composer-attachments.js';
+import { matchesShortcut } from './shortcuts.js';
 
 export const POSTURE_LABELS = new Map([
   ['prompt', 'Prompt'],
@@ -44,7 +45,7 @@ export function renderComposer(root, app) {
       },
       keydown: (event) => {
         if (picker?.keydown(event) === true) return;
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        if (matchesShortcut('send', event, app.state.preferences)) {
           event.preventDefault();
           void submitComposer(app, sessionId, textarea, sendButton);
         }

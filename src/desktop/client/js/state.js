@@ -13,7 +13,7 @@ export const state = {
   info: null,
   preferences: {
     theme: 'system', customThemeId: null, density: 'comfortable', reduceMotion: false,
-    browserNotifications: false,
+    browserNotifications: false, shortcuts: {},
   },
   presenceError: null,
   projects: [],
@@ -79,6 +79,7 @@ export const state = {
     tab: 'providers', form: null, models: {}, message: null, busy: false,
     snippets: { editingId: null, form: null, error: null, confirmDeleteId: null, busy: false },
     themes: { editingId: null, form: null, error: null, confirmDeleteId: null, busy: false },
+    shortcuts: { recordingId: null, error: null, busy: false },
   },
   toasts: [],
   connection: 'connecting',

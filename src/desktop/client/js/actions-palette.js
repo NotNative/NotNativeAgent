@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { findSession, persistView } from './state.js';
+import { effectiveShortcuts, formatChord } from './shortcuts.js';
 
 const SEARCH_DEBOUNCE_MS = 140;
 const SEARCH_LIMIT = 20;
@@ -7,22 +8,27 @@ const HIGHLIGHT_MS = 1800;
 
 export function paletteCommands(app) {
   const { state } = app;
+  const shortcuts = effectiveShortcuts(state.preferences);
   const commands = [
-    { id: 'new-session', label: 'New session', hint: 'Ctrl+N', icon: 'plus', keywords: 'create start chat',
+    { id: 'new-session', label: 'New session', hint: formatChord(shortcuts.newSession), icon: 'plus', keywords: 'create start chat',
       run: () => app.actions.openNewSession(null) },
     { id: 'new-chat', label: 'New projectless chat', icon: 'chat', keywords: 'create start projectless',
       run: () => app.actions.openNewSession('chats') },
     { id: 'open-overview', label: 'Open overview', icon: 'grid', keywords: 'dashboard workspace health usage recent',
       run: () => app.actions.openOverview() },
-    { id: 'open-diagnostics', label: 'Diagnostics and health', hint: 'Ctrl+Shift+L', icon: 'alert', keywords: 'support bundle export logs health troubleshoot',
+    { id: 'open-diagnostics', label: 'Diagnostics and health', hint: formatChord(shortcuts.diagnostics), icon: 'alert', keywords: 'support bundle export logs health troubleshoot',
       run: () => app.actions.openDiagnostics() },
+    { id: 'shortcut-help', label: 'Keyboard shortcuts', hint: '?', icon: 'keyboard', keywords: 'keybindings keys hotkeys help customize',
+      run: () => app.actions.openShortcutHelp() },
+    { id: 'toggle-sidebar', label: 'Toggle sidebar', hint: formatChord(shortcuts.toggleSidebar), icon: 'menu', keywords: 'drawer navigation',
+      run: () => app.actions.toggleSidebar() },
     { id: 'open-settings', label: 'Open settings', icon: 'settings', keywords: 'providers appearance projects config',
       run: () => app.actions.openSettings() },
     { id: 'open-scheduled', label: 'Scheduled tasks', icon: 'clock', keywords: 'schedule automation timer',
       run: () => app.actions.openScheduledTasks() },
     { id: 'add-project', label: 'Add project folder', icon: 'folder', keywords: 'trust workspace directory',
       run: () => app.actions.openAddProjectDialog() },
-    { id: 'toggle-panel', label: 'Toggle workspace panel', icon: 'panel', keywords: 'files changes terminal right',
+    { id: 'toggle-panel', label: 'Toggle workspace panel', hint: formatChord(shortcuts.togglePanel), icon: 'panel', keywords: 'files changes terminal right',
       run: () => app.actions.toggleRightPanel() },
     { id: 'cycle-theme', label: 'Cycle theme', icon: 'sun', keywords: 'appearance dark light system',
       run: () => app.actions.cycleTheme() },

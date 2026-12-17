@@ -21,6 +21,7 @@ import { installOverviewActions } from './actions-overview.js';
 import { installTrajectoryActions } from './actions-trajectory.js';
 import { installDiagnosticsActions } from './actions-diagnostics.js';
 import { installProjectAppearanceActions } from './actions-projects.js';
+import { installShortcutActions } from './actions-shortcuts.js';
 
 export function createActions(app) {
   const actions = {};
@@ -61,5 +62,6 @@ export function createActions(app) {
   installOverviewActions(app, actions);
   installDiagnosticsActions(app, actions);
   installProjectAppearanceActions(app, actions);
+  installShortcutActions(app, actions);
   return actions;
 }
