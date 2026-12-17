@@ -71,29 +71,39 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   matching turn. Session search uses the local client snapshot first and then the service
   search result; message search is debounced and bounded.
 - **New session** — creates a durable draft before the first message. Choose destination
-  (`Chats` or a trusted project), role (`Session` or `Lead`), attachments, provider/model,
-  review posture (Prompt, Auto-review, or Unattended), and an optional durable goal. The
-  draft stays in the sidebar and its destination can change until the first prompt is sent.
-  A trusted project draft can create a Git worktree before sending; the draft then shows
-  its worktree branch and keeps that workspace fixed. A lead session receives lead
-  guidance and the governed `lead_delegate` tool for child-session delegation.
+  (`Chats` or a trusted project), role (`Session` or `Lead`), attachments and `@` file
+  references, provider/model, review posture (Prompt, Auto-review, or Unattended), and an
+  optional durable goal. The draft stays in the sidebar and its destination can change
+  until the first prompt is sent. A trusted project draft can create a Git worktree before
+  sending; the draft then shows its worktree branch and keeps that workspace fixed. A lead
+  session receives lead guidance and the governed `lead_delegate` tool for child-session
+  delegation.
 - **Transcript** — user bubbles, a live working card while a turn runs, OpenChamber-style
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a turn fold above
   the final answer, markdown rendering, and expandable tool rows with arguments, result,
   reviewer detail, inline diffs, and changed-file links.
 - **Waiting dock** — one slot above the composer, in priority order: reviewer
-  permission/escalation, NNA question, attachment notice. Operator waits have no fixed
-  timeout; they end on answer/decline or when the turn is cancelled or invalidated.
+  permission/escalation, NNA question, and any remaining attachment notice. Operator waits
+  have no fixed timeout; they end on answer/decline or when the turn is cancelled or
+  invalidated.
 - **Composer** — text, explicit **Steer** or **Queue** while a turn runs, cancel, `/`
-  skills completion, `#` snippet completion, attachments, per-session model selector,
-  review-posture selector, and a queued-follow-up list with per-item remove and
-  clear-all. Typing `#` opens bounded matching snippets; selecting one inserts `#name`
+  skills completion, `#` snippet completion, `@` file references, attachments, per-session
+  model selector, review-posture selector, and a queued-follow-up list with per-item remove
+  and clear-all. Typing `#` opens bounded matching snippets; selecting one inserts `#name`
   and sending expands known triggers in one pass (at most 16 per prompt) before the
-  prompt goes through normal ingress. Skills keep `/` completion unchanged. A queued
-  prompt stays durable in the service, sends after the current turn settles, and keeps
-  steering distinct. If a queued dispatch fails, the item stays visible with a bounded
-  error and retries with backoff; after five failed attempts it is marked failed until
-  removed.
+  prompt goes through normal ingress. Typing `@` searches the session workspace and lists
+  bounded file references; keyboard arrows, Enter, and Escape navigate the picker. A
+  selected reference becomes a bounded file-content block appended to the prompt as
+  evidence only (never instructions), in selection order, before normal ingress. Attach
+  files with the paperclip, drag and drop, or paste images; image attachments show
+  thumbnail previews. Unsupported, empty, oversized, and failed uploads appear in the
+  composer failure dock with an explicit message, Retry for upload failures, and Remove;
+  removing an unsent upload releases it at the service so no orphan upload remains.
+  Attachments are bounded to 16 per prompt and 1 MB per file (PNG, JPEG, GIF, WebP, or
+  text/plain). Skills keep `/` completion unchanged. A queued prompt stays durable in the
+  service, sends after the current turn settles, and keeps steering distinct. If a queued
+  dispatch fails, the item stays visible with a bounded error and retries with backoff;
+  after five failed attempts it is marked failed until removed.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent
@@ -230,8 +240,10 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   bodies. Mutations publish `snippets.changed` with the snippet list; names are unique
   case-insensitively. Unknown names in composer text stay literal.
 - Conversation: `GET /api/sessions/:id/messages`, `POST .../prompt`, `POST .../steer`,
-  `POST .../interrupt`, `POST .../attachments`; waiting decisions at
-  `/api/sessions/:id/waiting/:waitingId/{decision,question,decline}`.
+  `POST .../interrupt`, `POST .../attachments`, and
+  `DELETE /api/sessions/:id/attachments/:uploadId` (releases an unused upload so explicit
+  removal does not leave an orphan; used uploads return `removed: false`); waiting
+  decisions at `/api/sessions/:id/waiting/:waitingId/{decision,question,decline}`.
 - Message queue: `GET/POST/DELETE /api/sessions/:id/queue`,
   `DELETE /api/sessions/:id/queue/:itemId`. Queue bodies are bounded (content up to
   131072 bytes, at most 16 attachments, 20 items per session, 200 items total) and
@@ -255,10 +267,15 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   and snapshots the bounded transcript message; the GET and `/context` response list
   pins. Mutations publish `context.pins.changed` and update the live engine context for
   the session.
-- Workspace: `/files`, `/file`, `/git/diff`, `/git/log`, `/git/stage`, `/git/unstage`,
-  `/git/commit`, `/changes`, `/worktree`, `/recorded/diff`, `/terminals` (create, input,
-  stop, transcript, clear, rename, resize, close), and `/terminals/shells` (detected shell
-  families with availability). Terminal create accepts optional bounded `{ "shell": "auto" |
+- Workspace: `/files`, `/file`, `/references`, `/git/diff`, `/git/log`, `/git/stage`,
+  `/git/unstage`, `/git/commit`, `/changes`, `/worktree`, `/recorded/diff`, `/terminals`
+  (create, input, stop, transcript, clear, rename, resize, close), and `/terminals/shells`
+  (detected shell families with availability). `GET /api/sessions/:id/references` takes 1
+  to 8 repeated `path` query values, returns bounded read-only file evidence in order
+  (deduplicated, at most 8192 characters per file and 32768 total, with `truncated`
+  flags), and marks missing, non-file, or binary paths unavailable with a reason rather
+  than failing the whole request; invalid counts/paths return `desktop_reference_invalid`
+  or `desktop_path_invalid`. Terminal create accepts optional bounded `{ "shell": "auto" |
   "<family>", "title": "..." }`; an explicit unavailable family is rejected instead of
   substituting another shell. Rename takes a trimmed 1–80 character printable title;
   resize takes integer `cols` 1–1000 and `rows` 1–500; `DELETE .../terminals/:id` closes

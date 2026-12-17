@@ -56,6 +56,13 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   completion, and sending expands known triggers once as bounded prompt text before
   normal ingress. Expansion does not change reviewer, journal, authority, or waiting
   behavior.
+- Both composers accept drag/drop and clipboard image paste into bounded attachment
+  uploads with preview chips and a retry/remove failure dock. `DELETE
+  /api/sessions/:id/attachments/:uploadId` releases unsent uploads without orphan state.
+  The `@` file picker searches the session workspace through `/files?search`, inserts
+  references as visible chips, and appends a bounded `<file>` evidence block from the
+  authenticated read-only `/api/sessions/:id/references` endpoint to the prompt before
+  normal ingress; file content stays non-authoritative evidence.
 - Workspace Git writes are bounded authenticated service endpoints scoped to the session
   workspace and trusted project metadata. Stage, unstage, and commit run Git through
   argument arrays with literal pathspecs, validated path/message bounds, and a timeout;

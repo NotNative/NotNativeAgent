@@ -3,7 +3,7 @@ import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util
 import { WorkspaceFiles } from './workspace-files.js';
 import { gitCommit, gitDiff, gitLog, gitStage, gitStatus, gitUnstage } from './workspace-git.js';
 
-const WORKSPACE_ROUTE = /^\/api\/sessions\/([^/]+)\/(files|file|changes|git|recorded|terminals|worktree)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
+const WORKSPACE_ROUTE = /^\/api\/sessions\/([^/]+)\/(files|file|references|changes|git|recorded|terminals|worktree)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 
 export async function dispatchWorkspaceRequest(context, request, response, url) {
   const match = WORKSPACE_ROUTE.exec(url.pathname);
@@ -14,6 +14,16 @@ export async function dispatchWorkspaceRequest(context, request, response, url) 
   const second = match[4] ?? null;
   const session = context.sessions.get(sessionId);
   const files = context.workspaceFiles ?? (context.workspaceFiles = new WorkspaceFiles());
+  if (resource === 'references' && first === null) {
+    if (request.method !== 'GET') throw methodNotAllowed(['GET']);
+    const paths = url.searchParams.getAll('path');
+    return sendJson(response, 200, await files.readReferences(session.directory, paths));
+  }
+  if (resource === 'files' && first === 'references') {
+    if (request.method !== 'GET') throw methodNotAllowed(['GET']);
+    const paths = url.searchParams.getAll('path');
+    return sendJson(response, 200, await files.readReferences(session.directory, paths));
+  }
   if (resource === 'files' && first === null) return dispatchFiles(context, files, request, response, url, session);
   if (resource === 'file' && first === null) return dispatchFile(files, request, response, url, session);
   if (resource === 'changes' && first === null && request.method === 'GET') {

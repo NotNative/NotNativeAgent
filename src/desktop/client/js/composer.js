@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { h, icon, mount, attachmentChips } from './dom.js';
+import { h, icon, mount, attachmentChips, attachmentFailures, referenceChips } from './dom.js';
 import { profileFields } from './state.js';
 import { createComposerPicker } from './composer-picker.js';
 import { expandSnippets } from './snippets.js';
+import { composerAttachmentHandlers, composerList } from './composer-attachments.js';
 
 export const POSTURE_LABELS = new Map([
   ['prompt', 'Prompt'],
@@ -21,12 +22,15 @@ export function renderComposer(root, app) {
   const restoreFocus = active?.dataset?.role === 'composer-input';
   const selectionStart = restoreFocus ? active.selectionStart : null;
   const draft = state.composer.drafts.get(sessionId) ?? '';
-  const attachments = state.composer.attachments.get(sessionId) ?? [];
+  const attachments = composerList(state, 'attachments', sessionId);
+  const failures = composerList(state, 'failedAttachments', sessionId);
+  const references = composerList(state, 'references', sessionId);
   const running = ['running', 'waiting'].includes(data?.status ?? session.status);
   const mode = state.composer.modes.get(sessionId) ?? 'steer';
   const action = composerAction(running, mode);
   const placeholder = composerPlaceholder(action);
   const slashMenu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
+  const transfer = composerAttachmentHandlers(app, sessionId, () => renderComposer(root, app));
   let picker = null;
   const textarea = h('textarea', {
     class: 'composer-input', rows: 1, placeholder,
@@ -45,11 +49,20 @@ export function renderComposer(root, app) {
           void submitComposer(app, sessionId, textarea, sendButton);
         }
       },
+      paste: transfer.paste,
     },
   });
   textarea.value = draft;
   picker = createComposerPicker(app, slashMenu, textarea, (value) => {
     state.composer.drafts.set(sessionId, value);
+  }, {
+    scopeId: sessionId,
+    onReference: (path) => {
+      if (app.actions.addReference(sessionId, path) === false) {
+        app.actions.toast?.('At most 8 file references per prompt.', 'warning');
+      }
+      renderComposer(root, app);
+    },
   });
   const fileInput = composerFileInput(app, sessionId, root);
   const sendButton = h('button', {
@@ -65,17 +78,57 @@ export function renderComposer(root, app) {
       void app.actions.interrupt(sessionId);
     } },
   }, icon('stop', 14), h('span', null, 'Cancel')) : null;
+  const attachmentNodes = composerAttachmentNodes(root, app, sessionId, { attachments, references, failures });
+  const footer = renderComposerFooter(app, session, sessionId, fileInput, modeToggle, cancelButton, sendButton);
+  const queueDock = renderQueueDock(data?.queue ?? [], app, sessionId);
+  mount(root, h('div', {
+    class: 'composer', dataset: { sessionId },
+    on: { dragover: transfer.dragover, dragleave: transfer.dragleave, drop: transfer.drop },
+  },
+  queueDock,
+  attachmentNodes.failureDock,
+  attachmentNodes.allChips.length ? h('div', { class: 'attachment-row' }, attachmentNodes.allChips) : null,
+  slashMenu,
+  textarea,
+  footer,
+  fileInput));
+  autoGrow(textarea);
+  updateSendState(sendButton, textarea, running, mode);
+  if (restoreFocus) {
+    textarea.focus();
+    if (selectionStart !== null) textarea.setSelectionRange(selectionStart, selectionStart);
+  }
+}
+
+function composerAttachmentNodes(root, app, sessionId, { attachments, references, failures }) {
+  const rerender = () => renderComposer(root, app);
   const chipNodes = attachmentChips(attachments, (uploadId) => {
-    app.actions.removeAttachment(sessionId, uploadId);
-    renderComposer(root, app);
+    void app.actions.removeAttachment(sessionId, uploadId);
+    rerender();
   });
+  const referenceNodes = referenceChips(references, (path) => {
+    app.actions.removeReference(sessionId, path);
+    rerender();
+  });
+  const failureDock = attachmentFailures(failures,
+    (failureId) => {
+      void app.actions.retryAttachment(sessionId, failureId).then(rerender);
+    },
+    (failureId) => {
+      app.actions.removeFailedAttachment(sessionId, failureId);
+      rerender();
+    });
+  return { failureDock, allChips: [...chipNodes, ...referenceNodes] };
+}
+
+function renderComposerFooter(app, session, sessionId, fileInput, modeToggle, cancelButton, sendButton) {
   const modelSelect = renderModelSelect(app, session, (value) => {
     void app.actions.setModel(sessionId, value);
   });
   const postureSelect = renderPostureSelect(session.reviewPosture, (value) => {
     void app.actions.setPosture(sessionId, value);
   });
-  const footer = h('div', { class: 'composer-footer' },
+  return h('div', { class: 'composer-footer' },
     h('div', { class: 'composer-tools' },
       h('button', {
         class: 'icon-button', type: 'button', title: 'Attach files', attrs: { 'aria-label': 'Attach files' },
@@ -88,20 +141,6 @@ export function renderComposer(root, app) {
       modeToggle,
       cancelButton,
       sendButton));
-  const queueDock = renderQueueDock(data?.queue ?? [], app, sessionId);
-  mount(root, h('div', { class: 'composer', dataset: { sessionId } },
-    queueDock,
-    chipNodes.length ? h('div', { class: 'attachment-row' }, chipNodes) : null,
-    slashMenu,
-    textarea,
-    footer,
-    fileInput));
-  autoGrow(textarea);
-  updateSendState(sendButton, textarea, running, mode);
-  if (restoreFocus) {
-    textarea.focus();
-    if (selectionStart !== null) textarea.setSelectionRange(selectionStart, selectionStart);
-  }
 }
 
 function composerFileInput(app, sessionId, root) {
@@ -122,9 +161,18 @@ function composerFileInput(app, sessionId, root) {
 }
 
 export async function submitComposer(app, sessionId, textarea, sendButton) {
-  const content = expandSnippets(textarea.value.trim(), app.state.snippets);
+  let content = expandSnippets(textarea.value.trim(), app.state.snippets);
   if (!content) return;
   sendButton.disabled = true;
+  if (typeof app.actions.preparePromptContent === 'function') {
+    try {
+      content = await app.actions.preparePromptContent(sessionId, content);
+    } catch (error) {
+      sendButton.disabled = false;
+      app.actions.toast?.(error.message || error.code, 'error');
+      return;
+    }
+  }
   const data = app.state.sessionData.get(sessionId);
   const running = ['running', 'waiting'].includes(data?.status ?? 'idle');
   const mode = app.state.composer.modes.get(sessionId) ?? 'steer';

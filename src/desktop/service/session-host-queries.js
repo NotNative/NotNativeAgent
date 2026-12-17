@@ -27,3 +27,8 @@ export function trajectory(host, sessionId) {
 export function mcpStatus(host, sessionId) {
   return desktopMcpStatus(host, sessionId);
 }
+
+export function discardAttachment(host, sessionId, uploadId) {
+  host.sessions.get(sessionId);
+  return host.uploads.discard(sessionId, 'local-operator', uploadId);
+}

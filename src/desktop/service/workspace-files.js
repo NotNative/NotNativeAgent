@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { extname, dirname, join, relative, resolve, sep } from 'node:path';
 import { ContractError } from '../../ids.js';
 
@@ -9,6 +9,10 @@ const MAX_WRITE_BYTES = 2_000_000;
 const MAX_SEARCH_ENTRIES = 2_500;
 const MAX_SEARCH_RESULTS = 100;
 const MAX_SEARCHABLE_BYTES = 524_288;
+const MAX_REFERENCE_FILES = 8;
+const MAX_REFERENCE_PATH = 1_024;
+const MAX_REFERENCE_CHARS = 8_192;
+const MAX_REFERENCE_TOTAL_CHARS = 32_768;
 const IMAGE_TYPES = new Map([
   ['.png', 'image/png'],
   ['.jpg', 'image/jpeg'],
@@ -74,6 +78,29 @@ export class WorkspaceFiles {
     return { path: check.relative, size: Buffer.byteLength(content, 'utf8') };
   }
 
+  async readReferences(root, paths) {
+    if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_REFERENCE_FILES) {
+      throw new ContractError('desktop_reference_invalid', 'between 1 and 8 reference paths are required');
+    }
+    const seen = new Set();
+    const references = [];
+    let remaining = MAX_REFERENCE_TOTAL_CHARS;
+    let truncated = false;
+    for (const raw of paths) {
+      if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_REFERENCE_PATH) {
+        throw new ContractError('desktop_reference_invalid', 'reference path is invalid');
+      }
+      const normalized = normalizeRelative(raw);
+      if (seen.has(normalized)) continue;
+      seen.add(normalized);
+      const entry = await readReference(root, normalized, remaining);
+      if (entry.truncated) truncated = true;
+      remaining -= entry.content?.length ?? 0;
+      references.push(entry);
+    }
+    return { references, truncated };
+  }
+
   async search(root, query) {
     if (typeof query !== 'string' || !query.trim() || query.length > 200) {
       throw new ContractError('desktop_search_invalid', 'search query must be bounded non-empty text');
@@ -110,6 +137,36 @@ export class WorkspaceFiles {
     }
     return { query, results, truncated: visited >= MAX_SEARCH_ENTRIES || results.length >= MAX_SEARCH_RESULTS };
   }
+}
+
+async function readReference(root, relativePath, remaining) {
+  if (remaining <= 0) return { path: relativePath, available: true, content: '', truncated: true };
+  let resolved;
+  try {
+    resolved = await resolveExisting(root, relativePath, false);
+  } catch (error) {
+    if (!(error instanceof ContractError)) throw error;
+    return { path: relativePath, available: false, reason: error.code };
+  }
+  const info = await stat(resolved.absolute);
+  if (!info.isFile()) return { path: relativePath, available: false, reason: 'desktop_file_invalid' };
+  const limit = Math.min(MAX_REFERENCE_CHARS, remaining);
+  const bytes = Buffer.alloc(limit);
+  const handle = await open(resolved.absolute, 'r');
+  let read = 0;
+  try {
+    read = (await handle.read(bytes, 0, limit, 0)).bytesRead;
+  } finally {
+    await handle.close();
+  }
+  const slice = bytes.subarray(0, read);
+  if (slice.includes(0)) return { path: relativePath, available: false, reason: 'binary' };
+  return {
+    path: relativePath,
+    available: true,
+    content: slice.toString('utf8'),
+    truncated: info.size > read,
+  };
 }
 
 async function searchFile(absolute, relativePath, needle) {

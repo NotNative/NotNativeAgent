@@ -56,7 +56,7 @@ export async function dispatchCoreRequest(context, request, response, url) {
   if (contextPins !== false) return;
   const goalLoop = await dispatchGoalLoopRequest(context, request, response, url);
   if (goalLoop !== false) return;
-  if (/^\/api\/sessions\/[^/]+\/(?:files|file|changes|git|recorded|terminals|worktree)(?:\/|$)/u.test(url.pathname)) {
+  if (/^\/api\/sessions\/[^/]+\/(?:files|file|references|changes|git|recorded|terminals|worktree)(?:\/|$)/u.test(url.pathname)) {
     return false;
   }
   const taskMatch = TASK_ROUTE.exec(url.pathname);
@@ -157,7 +157,7 @@ async function dispatchSession(context, request, response, match, url) {
     return sendJson(response, 200, { session: await context.host.markActive(id) });
   }
   if (action === 'prompt' || action === 'steer' || action === 'interrupt' || action === 'attachments') {
-    return dispatchConversation(context, request, response, id, action);
+    return dispatchConversation(context, request, response, id, action, subaction);
   }
   if (action === 'model' || action === 'posture') return dispatchSessionSetting(context, request, response, id, action);
   if (action === 'waiting' && subaction === null && request.method === 'GET') {
@@ -187,7 +187,13 @@ async function patchSession(context, request, response, id) {
   return sendJson(response, 200, { session: context.host.detail(id) });
 }
 
-async function dispatchConversation(context, request, response, id, action) {
+async function dispatchConversation(context, request, response, id, action, subaction) {
+  if (action === 'attachments' && subaction !== null) {
+    if (request.method !== 'DELETE') throw methodNotAllowed(['DELETE']);
+    const uploadId = decodeId(subaction);
+    return sendJson(response, 200, { removed: context.host.discardAttachment(id, uploadId) });
+  }
+  if (subaction !== null) throw new HttpError(404, 'desktop_endpoint_missing', 'session endpoint was not found');
   if (request.method !== 'POST') throw methodNotAllowed(['POST']);
   const body = await readJsonBody(request, action === 'attachments' ? 1_500_000 : 1_000_000);
   if (action === 'prompt') {

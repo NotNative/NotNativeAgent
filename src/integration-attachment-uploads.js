@@ -80,6 +80,15 @@ export class IntegrationAttachmentUploads {
     return { bytes: Buffer.from(item.bytes), filename: item.filename };
   }
 
+  discard(sessionId, subjectId, uploadId) {
+    if (typeof uploadId !== 'string' || !ID.test(uploadId)) throw invalid();
+    const key = `${sessionId}\0${uploadId}`;
+    const item = this.#items.get(key);
+    if (!item || item.subjectId !== subjectId || item.usedBy !== null) return false;
+    this.#drop(key, item);
+    return true;
+  }
+
   markUsed(sessionId, requestId, attachments) {
     for (const ref of attachments ?? []) {
       const item = this.#items.get(`${sessionId}\0${ref.upload_id}`);

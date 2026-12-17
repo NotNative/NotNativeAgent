@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { h, icon, mount, attachmentChips } from './dom.js';
+import { h, icon, mount, attachmentChips, attachmentFailures, referenceChips } from './dom.js';
 import { profileFields, destinationLabel } from './state.js';
 import { sessionWorktreeLabel } from './sidebar-model.js';
 import { POSTURE_LABELS } from './composer.js';
 import { createComposerPicker } from './composer-picker.js';
+import { composerAttachmentHandlers, composerList } from './composer-attachments.js';
 
 export function renderNewSession(container, app) {
   const { state } = app;
@@ -22,9 +23,12 @@ export function renderNewSession(container, app) {
   state.projects.map((project) => h('option', { value: project.id }, project.name)));
   destinationSelect.value = destinationValue;
   destinationSelect.disabled = Boolean(session.worktree);
-  const attachments = state.composer.attachments.get(draft.id) ?? [];
+  const attachments = composerList(state, 'attachments', draft.id);
+  const failures = composerList(state, 'failedAttachments', draft.id);
+  const references = composerList(state, 'references', draft.id);
   const wasFocused = document.activeElement?.dataset?.role === 'landing-input';
-  const { menu, textarea } = createLandingComposerInput(app, state, draft);
+  const transfer = composerAttachmentHandlers(app, draft.id, () => renderNewSession(container, app));
+  const { menu, textarea } = createLandingComposerInput(app, state, draft, container, transfer);
   const fileInput = landingFileInput(draft, app, container);
   const modelSelect = newSessionModelSelect(app, session, draft);
   const roleSelect = newSessionRoleSelect(app, session);
@@ -44,9 +48,8 @@ export function renderNewSession(container, app) {
   textarea.addEventListener('input', () => {
     sendButton.disabled = draft.sending === true || !textarea.value.trim();
   });
-  const chipNodes = attachmentChips(attachments, (uploadId) => {
-    app.actions.removeAttachment(draft.id, uploadId);
-    renderNewSession(container, app);
+  const attachmentNodes = landingAttachmentNodes(container, app, draft.id, {
+    attachments, references, failures,
   });
   mount(container, h('div', { class: 'landing' },
     h('div', { class: 'landing-top' },
@@ -56,45 +59,17 @@ export function renderNewSession(container, app) {
       } } }, 'Discard draft')),
     h('h1', { class: 'landing-title' }, 'What should we work on?'),
     h('p', { class: 'landing-subtitle' }, 'Start in a trusted project, or keep it in a projectless chat. Your draft is saved as you go.'),
-    h('div', { class: 'landing-destination' },
-      h('span', { class: 'landing-label' }, icon('folder', 14), 'Destination'),
-      destinationSelect,
-      state.projects.length === 0 ? h('button', {
-        class: 'link-button', type: 'button', on: { click: () => app.actions.openAddProjectDialog() },
-      }, '+ Add project folder') : null,
-      session.destination?.kind === 'project'
-        ? (session.worktree
-          ? h('span', { class: 'badge worktree-badge', title: session.worktree.path },
-            sessionWorktreeLabel(session) ?? destinationLabel(session))
-          : h('button', {
-            class: 'link-button', type: 'button',
-            on: { click: () => app.actions.openCreateWorktreeDialog(session.id) },
-          }, 'Create worktree…'))
-        : null,
-      h('span', { class: 'landing-label' }, icon('spark', 14), 'Role'),
-      roleSelect),
-    h('div', { class: 'landing-composer' },
-      goalInput ? h('div', { class: 'landing-goal' }, icon('target', 15), goalInput) : null,
-      chipNodes.length ? h('div', { class: 'attachment-row' }, chipNodes) : null,
-      menu,
-      textarea,
-      h('div', { class: 'landing-footer' },
-        h('div', { class: 'composer-tools' },
-          h('button', {
-            class: 'icon-button', type: 'button', title: 'Attach files', attrs: { 'aria-label': 'Attach files' },
-            on: { click: () => fileInput.click() },
-          }, icon('paperclip', 16)),
-          h('button', {
-            class: `tool-toggle ${goalOpen ? 'active' : ''}`, type: 'button', title: 'Durable goal',
-            on: { click: () => {
-              draft.goalOpen = !goalOpen;
-              renderNewSession(container, app);
-            } },
-          }, icon('target', 15), h('span', null, 'Goal')),
-          modelSelect,
-          postureSelect,
-          h('span', { class: 'composer-hint' }, '/ skills · # snippets')),
-        sendButton)),
+    landingDestination(app, state, session, destinationSelect, roleSelect),
+    h('div', {
+      class: 'landing-composer',
+      on: { dragover: transfer.dragover, dragleave: transfer.dragleave, drop: transfer.drop },
+    },
+    goalInput ? h('div', { class: 'landing-goal' }, icon('target', 15), goalInput) : null,
+    attachmentNodes.failureDock,
+    attachmentNodes.allChips.length ? h('div', { class: 'attachment-row' }, attachmentNodes.allChips) : null,
+    menu,
+    textarea,
+    landingFooter(container, app, draft, goalOpen, fileInput, modelSelect, postureSelect, sendButton)),
     h('div', { class: 'landing-notes' },
       h('span', null, icon('shield', 13), 'Review posture applies to every tool call in this session.'),
       h('span', null, icon('target', 13), 'A goal and task plan are tracked as durable conversation work.')),
@@ -105,7 +80,68 @@ export function renderNewSession(container, app) {
   }
 }
 
-function createLandingComposerInput(app, state, draft) {
+function landingAttachmentNodes(container, app, scopeId, { attachments, references, failures }) {
+  const rerender = () => renderNewSession(container, app);
+  const chipNodes = attachmentChips(attachments, (uploadId) => {
+    void app.actions.removeAttachment(scopeId, uploadId);
+    rerender();
+  });
+  const referenceNodes = referenceChips(references, (path) => {
+    app.actions.removeReference(scopeId, path);
+    rerender();
+  });
+  const failureDock = attachmentFailures(failures,
+    (failureId) => {
+      void app.actions.retryAttachment(scopeId, failureId).then(rerender);
+    },
+    (failureId) => {
+      app.actions.removeFailedAttachment(scopeId, failureId);
+      rerender();
+    });
+  return { failureDock, allChips: [...chipNodes, ...referenceNodes] };
+}
+
+function landingDestination(app, state, session, destinationSelect, roleSelect) {
+  return h('div', { class: 'landing-destination' },
+    h('span', { class: 'landing-label' }, icon('folder', 14), 'Destination'),
+    destinationSelect,
+    state.projects.length === 0 ? h('button', {
+      class: 'link-button', type: 'button', on: { click: () => app.actions.openAddProjectDialog() },
+    }, '+ Add project folder') : null,
+    session.destination?.kind === 'project'
+      ? (session.worktree
+        ? h('span', { class: 'badge worktree-badge', title: session.worktree.path },
+          sessionWorktreeLabel(session) ?? destinationLabel(session))
+        : h('button', {
+          class: 'link-button', type: 'button',
+          on: { click: () => app.actions.openCreateWorktreeDialog(session.id) },
+        }, 'Create worktree…'))
+      : null,
+    h('span', { class: 'landing-label' }, icon('spark', 14), 'Role'),
+    roleSelect);
+}
+
+function landingFooter(container, app, draft, goalOpen, fileInput, modelSelect, postureSelect, sendButton) {
+  return h('div', { class: 'landing-footer' },
+    h('div', { class: 'composer-tools' },
+      h('button', {
+        class: 'icon-button', type: 'button', title: 'Attach files', attrs: { 'aria-label': 'Attach files' },
+        on: { click: () => fileInput.click() },
+      }, icon('paperclip', 16)),
+      h('button', {
+        class: `tool-toggle ${goalOpen ? 'active' : ''}`, type: 'button', title: 'Durable goal',
+        on: { click: () => {
+          draft.goalOpen = !goalOpen;
+          renderNewSession(container, app);
+        } },
+      }, icon('target', 15), h('span', null, 'Goal')),
+      modelSelect,
+      postureSelect,
+      h('span', { class: 'composer-hint' }, '/ skills · # snippets')),
+    sendButton);
+}
+
+function createLandingComposerInput(app, state, draft, container, transfer) {
   const menu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
   let picker = null;
   const textarea = h('textarea', {
@@ -123,11 +159,20 @@ function createLandingComposerInput(app, state, draft) {
           void app.actions.sendNewSession();
         }
       },
+      paste: transfer.paste,
     },
   });
   textarea.value = state.composer.drafts.get(draft.id) ?? '';
   picker = createComposerPicker(app, menu, textarea, (value) => {
     state.composer.drafts.set(draft.id, value);
+  }, {
+    scopeId: draft.id,
+    onReference: (path) => {
+      if (app.actions.addReference(draft.id, path) === false) {
+        app.actions.toast?.('At most 8 file references per prompt.', 'warning');
+      }
+      renderNewSession(container, app);
+    },
   });
   return { menu, textarea };
 }

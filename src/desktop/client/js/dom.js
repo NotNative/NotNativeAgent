@@ -144,10 +144,46 @@ export function prettyJson(value) {
 
 export function attachmentChips(attachments, onRemove) {
   return (attachments ?? []).map((attachment) => h('span', { class: 'attachment-chip' },
-    icon('paperclip', 12),
+    attachment.preview
+      ? h('img', { class: 'attachment-thumb', src: attachment.preview, attrs: { alt: '' } })
+      : icon('paperclip', 12),
     h('span', null, attachment.filename),
     h('button', {
       class: 'chip-remove', type: 'button', attrs: { 'aria-label': `Remove ${attachment.filename}` },
       on: { click: () => onRemove(attachment.upload_id) },
     }, icon('x', 11))));
+}
+
+export function referenceChips(references, onRemove) {
+  return (references ?? []).map((reference) => h('span', { class: 'attachment-chip reference-chip' },
+    icon('file', 12),
+    h('span', null, `@${reference.path}`),
+    h('button', {
+      class: 'chip-remove', type: 'button', attrs: { 'aria-label': `Remove reference ${reference.path}` },
+      on: { click: () => onRemove(reference.path) },
+    }, icon('x', 11))));
+}
+
+export function attachmentFailures(failures, onRetry, onRemove) {
+  if (!Array.isArray(failures) || failures.length === 0) return null;
+  const rows = failures.map((failure) => h('div', {
+    class: 'attachment-failure', dataset: { failureId: failure.id },
+  },
+  icon('alert', 13),
+  h('div', { class: 'attachment-failure-body' },
+    h('span', { class: 'attachment-failure-name' }, failure.name),
+    h('span', { class: 'attachment-failure-message' }, failure.message)),
+  failure.retryable === true
+    ? h('button', {
+      class: 'link-button attachment-retry', type: 'button',
+      attrs: { 'aria-label': `Retry ${failure.name}` },
+      on: { click: () => onRetry(failure.id) },
+    }, 'Retry')
+    : null,
+  h('button', {
+    class: 'link-button attachment-remove', type: 'button',
+    attrs: { 'aria-label': `Remove ${failure.name}` },
+    on: { click: () => onRemove(failure.id) },
+  }, 'Remove')));
+  return h('div', { class: 'attachment-failures', attrs: { role: 'alert', 'aria-label': 'Attachment failures' } }, rows);
 }

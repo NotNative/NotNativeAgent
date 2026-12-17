@@ -129,6 +129,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'desktop_goal_loop_rejected',
     'desktop_model_invalid',
     'desktop_path_invalid',
+    'desktop_reference_invalid',
     'desktop_paths_missing',
     'desktop_preferences_invalid',
     'desktop_folder_capacity',

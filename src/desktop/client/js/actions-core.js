@@ -86,6 +86,8 @@ export function installNewSessionActions(app, actions) {
         state.sidebar.mobileOpen = false;
         state.composer.attachments.set(session.id, []);
         state.composer.drafts.set(session.id, '');
+        if (state.composer.references instanceof Map) state.composer.references.set(session.id, []);
+        if (state.composer.failedAttachments instanceof Map) state.composer.failedAttachments.set(session.id, []);
         await actions.loadSkills(session.id);
         app.renderAll();
       } catch (error) {
@@ -177,21 +179,26 @@ export function installNewSessionSendAction(app, actions) {
       draft.sending = true;
       app.renderCenterView();
       try {
+        const resolved = typeof actions.preparePromptContent === 'function'
+          ? await actions.preparePromptContent(draft.id, content)
+          : content;
         if (draft.goal?.trim()) {
           await api.put(`/api/sessions/${encodeURIComponent(draft.id)}/work/goal`, { objective: draft.goal.trim() });
         }
         await api.post(`/api/sessions/${encodeURIComponent(draft.id)}/prompt`, {
-          content,
+          content: resolved,
           attachments: attachmentDescriptors(state, draft.id),
         });
         const session = draft.session ?? findSession(draft.id);
         const data = newSessionData(session);
         data.loaded = true;
         data.status = 'running';
-        data.optimisticPrompt = { content, attachments: attachmentDisplay(state, draft.id) };
+        data.optimisticPrompt = { content: resolved, attachments: attachmentDisplay(state, draft.id) };
         state.sessionData.set(draft.id, data);
         state.composer.drafts.delete(draft.id);
         state.composer.attachments.delete(draft.id);
+        if (state.composer.references instanceof Map) state.composer.references.delete(draft.id);
+        if (state.composer.failedAttachments instanceof Map) state.composer.failedAttachments.delete(draft.id);
         state.newSession = null;
         selectSessionState(draft.id);
         persistView('chat');

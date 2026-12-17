@@ -17,7 +17,7 @@ import { addWorkTask, notifyGoalLoop, readWork, runGoalAction, updateWorkTask, w
 import { autoTitle, hasConnection } from './session-inspect.js';
 import { applyTimelineRevert, applyTimelineUnrevert, defaultForkBoundary } from './session-timeline.js';
 import { createChatDirectory, moveArtifactsToTrash, restoreArtifactsFromTrash } from './session-host-files.js';
-import { contextInfo, mcpStatus, recordedChanges, recordedDiff, sessionSkills, trajectory } from './session-host-queries.js';
+import { contextInfo, discardAttachment, mcpStatus, recordedChanges, recordedDiff, sessionSkills, trajectory } from './session-host-queries.js';
 import { createSessionWorktree, removeSessionWorktree, sessionWorktreeInfo } from './session-worktrees.js';
 import { leadControlFor } from './lead-delegation.js';
 import { applySessionRolePolicy } from '../../session-roles.js';
@@ -193,7 +193,6 @@ export class DesktopSessionHost {
     }
     return this.uploads.upload(sessionId, 'local-operator', input, ctx.engine.config.attachments.maxBytes);
   }
-
   async setModel(sessionId, model) {
     const ctx = this.#contexts.get(sessionId);
     if (ctx) {
@@ -237,7 +236,6 @@ export class DesktopSessionHost {
   async rename(sessionId, title) {
     return this.#patchSession(sessionId, { title });
   }
-
   async archive(sessionId, archived) {
     return this.#patchSession(sessionId, { archivedAt: archived ? Date.now() : null });
   }
@@ -378,6 +376,7 @@ export class DesktopSessionHost {
   contextInfo = (sessionId) => contextInfo(this, sessionId);
   trajectory = (sessionId) => trajectory(this, sessionId);
   mcpStatus = (sessionId) => mcpStatus(this, sessionId);
+  discardAttachment = (sessionId, uploadId) => discardAttachment(this, sessionId, uploadId);
   createWorktree = (sessionId, input = {}) => createSessionWorktree(this, sessionId, input);
   removeWorktree = (sessionId, options = {}) => removeSessionWorktree(this, sessionId, options);
   worktreeInfo = (sessionId) => sessionWorktreeInfo(this, sessionId);

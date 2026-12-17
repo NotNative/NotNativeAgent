@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, saveRightState } from './state.js';
-import { attachmentDescriptors, attachmentDisplay, attachmentMime, readFileAsDataUrl, pathFromArgs } from './action-helpers.js';
+import { attachmentDescriptors, attachmentDisplay, pathFromArgs } from './action-helpers.js';
 
 export function installSessionNavigationActions(app, actions) {
   const { state, api } = app;
@@ -103,6 +103,7 @@ export function installConversationActions(app, actions) {
         }
         state.composer.drafts.set(sessionId, '');
         state.composer.attachments.set(sessionId, []);
+        clearComposerLists(state, sessionId);
         data.optimisticPrompt = { content, attachments: attachmentDisplay(state, sessionId, attachments) };
         data.live = null;
         data.steeringEcho = [];
@@ -123,6 +124,7 @@ export function installConversationActions(app, actions) {
       try {
         await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/steer`, { content });
         state.composer.drafts.delete(sessionId);
+        clearComposerLists(state, sessionId);
         const data = ensureSessionData(sessionId);
         data.steeringEcho.push({ content });
         app.renderComposer();
@@ -137,6 +139,7 @@ export function installConversationActions(app, actions) {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/queue`, { content, attachments });
         state.composer.drafts.delete(sessionId);
         state.composer.attachments.set(sessionId, []);
+        clearComposerLists(state, sessionId);
         const data = ensureSessionData(sessionId);
         data.queue = result.queue?.items ?? data.queue;
         app.renderWaitingDock();
@@ -177,55 +180,9 @@ export function installConversationActions(app, actions) {
   });
 }
 
-export function installAttachmentActions(app, actions) {
-  const { state, api } = app;
-  Object.assign(actions, {
-    async uploadFiles(sessionId, files) {
-      const maxBytes = 1_000_000;
-      for (const file of files) {
-        const mime = attachmentMime(file);
-        if (!mime) {
-          state.composer.attachmentNotice = `${file.name} is not a supported attachment (use PNG, JPEG, GIF, WebP, or text/plain).`;
-          app.renderWaitingDock();
-          continue;
-        }
-        if (file.size > maxBytes) {
-          state.composer.attachmentNotice = `${file.name} is larger than the 1 MB attachment limit.`;
-          app.renderWaitingDock();
-          continue;
-        }
-        try {
-          const dataUrl = await readFileAsDataUrl(file);
-          const uploadId = `up_${crypto.randomUUID().replaceAll('-', '')}`;
-          const receipt = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/attachments`, {
-            upload_id: uploadId, filename: file.name, mime_type: mime, data_url: dataUrl,
-          });
-          const list = state.composer.attachments.get(sessionId) ?? [];
-          list.push(receipt);
-          state.composer.attachments.set(sessionId, list);
-          state.composer.attachmentNotice = null;
-          app.renderWaitingDock();
-        } catch (error) {
-          state.composer.attachmentNotice = `Attachment ${file.name} failed: ${error.message || error.code}`;
-          app.renderWaitingDock();
-        }
-      }
-    },
-    removeAttachment(sessionId, uploadId) {
-      const list = state.composer.attachments.get(sessionId) ?? [];
-      state.composer.attachments.set(sessionId, list.filter((item) => item.upload_id !== uploadId));
-    },
-    async loadSkills(sessionId) {
-      if (state.composer.skillsLoadedFor === sessionId) return;
-      try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/skills`);
-        state.composer.skills = result.skills ?? [];
-        state.composer.skillsLoadedFor = sessionId;
-      } catch {
-        state.composer.skills = [];
-      }
-    },
-  });
+function clearComposerLists(state, sessionId) {
+  if (state.composer.references instanceof Map) state.composer.references.set(sessionId, []);
+  if (state.composer.failedAttachments instanceof Map) state.composer.failedAttachments.set(sessionId, []);
 }
 
 export function installSessionConfigActions(app, actions) {
