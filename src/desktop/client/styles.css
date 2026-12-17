@@ -385,6 +385,7 @@ a:hover { text-decoration: underline; }
 .work-text-row .message-actions { flex-direction: column; opacity: 0.55; }
 @media (hover: none) {
   .message-actions { opacity: 1; }
+  .session-actions { opacity: 1; }
 }
 .user-bubble {
   max-width: min(78%, 680px); background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);

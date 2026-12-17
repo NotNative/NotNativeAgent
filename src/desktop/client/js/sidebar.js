@@ -290,7 +290,8 @@ function renderFolderGroup(group, state, app) {
     on: folderDragHandlers(folder, state, app),
   },
     h('button', {
-      class: 'project-head folder-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
+      class: 'project-head folder-head', type: 'button', title: folder.name,
+      attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
       on: { click: () => app.actions.toggleSection(key) },
     }, icon(collapsed ? 'chevron' : 'chevronDown', 13), icon('folder', 15),
     h('span', { class: 'project-name' }, folder.name),
@@ -446,7 +447,7 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
       h('div', { class: 'project-head-row' },
         h('button', {
           class: 'project-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
-          title: project.directory,
+          title: `${project.name} · ${project.directory}`,
           on: { click: () => app.actions.toggleProjectCollapsed(project.id) },
         }, icon(collapsed ? 'chevron' : 'chevronDown', 13), projectIcon, h('span', { class: 'project-name' }, project.name),
         h('span', { class: 'section-count' }, sessions.length)),
@@ -472,7 +473,7 @@ function renderArchiveSection(archived, trash, state, app) {
     for (const session of archived) {
       nodes.push(h('div', { class: 'archive-row' },
         h('div', { class: 'archive-info' },
-          h('span', { class: 'archive-title' }, session.title),
+          h('span', { class: 'archive-title', title: session.title }, session.title),
           h('span', { class: 'archive-meta' }, `${destinationLabel(session)} · archived ${formatRelative(session.archivedAt)}`)),
         h('button', {
           class: 'button ghost small', type: 'button', on: { click: () => {
@@ -488,7 +489,7 @@ function renderArchiveSection(archived, trash, state, app) {
     for (const item of trash) {
       nodes.push(h('div', { class: 'archive-row' },
         h('div', { class: 'archive-info' },
-          h('span', { class: 'archive-title' }, item.session?.title ?? item.id),
+          h('span', { class: 'archive-title', title: item.session?.title ?? item.id }, item.session?.title ?? item.id),
           h('span', { class: 'archive-meta' }, `deleted ${formatRelative(item.deletedAt)}`)),
         h('button', {
           class: 'button ghost small', type: 'button', on: { click: () => {
@@ -520,6 +521,9 @@ function renderSessionItem(session, app, options) {
   } else if (unread) {
     mainAttrs['aria-label'] = `${session.title} · ${attentionLabel(attentionKind)}`;
   }
+  if (selected && !selectionMode) mainAttrs['aria-current'] = 'page';
+  const subline = [session.draft ? 'Draft' : null, sessionWorktreeLabel(session),
+    options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ');
   const main = h('button', {
     class: 'session-main', type: 'button',
     attrs: Object.keys(mainAttrs).length > 0 ? mainAttrs : undefined,
@@ -534,21 +538,22 @@ function renderSessionItem(session, app, options) {
   selectionMode ? h('span', {
     class: `bulk-check ${bulkSelected ? 'checked' : ''}`, attrs: { 'aria-hidden': 'true' },
   }, bulkSelected ? icon('check', 11) : null) : null,
-  h('span', { class: `session-status ${running ? 'running' : unread ? 'unread' : done ? 'done' : 'idle'}`, title: statusText },
-    running ? h('span', { class: 'status-dot pulse' })
-      : unread ? h('span', { class: 'status-dot attention-dot' })
-        : done ? icon('check', 12) : h('span', { class: 'status-dot' })),
+  h('span', {
+    class: `session-status ${running ? 'running' : unread ? 'unread' : done ? 'done' : 'idle'}`,
+    title: statusText, attrs: { role: 'img', 'aria-label': statusText },
+  },
+  running ? h('span', { class: 'status-dot pulse' })
+    : unread ? h('span', { class: 'status-dot attention-dot' })
+      : done ? icon('check', 12) : h('span', { class: 'status-dot' })),
   h('span', { class: 'session-text' },
-    h('span', { class: 'session-title' }, session.title,
+    h('span', { class: 'session-title', title: session.title }, session.title,
       isLeadSession(session) ? h('span', {
         class: 'session-lead-mark', title: 'Lead session', attrs: { 'aria-label': 'Lead session' },
       }, sessionRoleLabel(session.role)) : null),
     h('span', { class: 'session-sub' }, pinned
       ? h('span', { class: 'session-pin-mark', title: 'Pinned' }, icon('pin', 10)) : null,
     session.worktree ? h('span', { class: 'session-worktree-mark', title: session.worktree.path }, icon('git', 10)) : null,
-    h('span', { class: 'session-sub-text' },
-      [session.draft ? 'Draft' : null, sessionWorktreeLabel(session),
-        options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ')))));
+    h('span', { class: 'session-sub-text', title: subline.length > 0 ? subline : undefined }, subline))));
   return h('div', {
     class: `session-item ${selected ? 'selected' : ''} ${bulkSelected ? 'bulk-selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''} ${unread ? 'unread' : ''}`,
     draggable: selectionMode ? undefined : true,
@@ -576,7 +581,7 @@ function renderSessionItem(session, app, options) {
       }, icon('eye', 14)) : h('button', {
         class: `icon-button check-button ${done ? 'checked' : ''}`, type: 'button',
         title: done ? 'Mark not done' : 'Mark done',
-        attrs: { 'aria-label': done ? 'Mark not done' : 'Mark done' },
+        attrs: { 'aria-label': done ? 'Mark not done' : 'Mark done', 'aria-pressed': done ? 'true' : 'false' },
         on: { click: (event) => {
           event.stopPropagation();
           void app.actions.setDone(session.id, !done);
