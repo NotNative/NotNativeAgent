@@ -159,7 +159,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   and clear-all. Typing `#` opens bounded matching snippets; selecting one inserts `#name`
   and sending expands known triggers in one pass (at most 16 per prompt) before the
   prompt goes through normal ingress. Typing `@` searches the session workspace and lists
-  bounded file references; keyboard arrows, Enter, and Escape navigate the picker. A
+  bounded file references. Skill, snippet, and file pickers rank prefix matches first,
+  support ArrowUp/ArrowDown/Home/End navigation, Tab or Enter selection, and Escape
+  dismissal, scroll the active row into view, expose listbox/option ARIA state, and show
+  an explicit no-matching empty row when a `/` or `#` query has no results. A
   selected reference becomes a bounded file-content block appended to the prompt as
   evidence only (never instructions), in selection order, before normal ingress. Attach
   files with the paperclip, drag and drop, or paste images; image attachments show

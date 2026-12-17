@@ -363,8 +363,12 @@ test('composer picker drives snippet and skill completion keyboard behavior', ()
 
     textarea.value = 'Please #zzz';
     picker.update();
-    assert.equal(picker.isOpen(), false);
+    assert.equal(picker.isOpen(), true);
+    assert.equal(textOf(menu).includes('No matching snippets'), true);
+    assert.equal(rows().length, 0);
     assert.equal(picker.keydown(keyEvent('Enter')), false);
+    assert.equal(picker.keydown(keyEvent('Escape')), true);
+    assert.equal(picker.isOpen(), false);
 
     textarea.value = '/tr';
     picker.update();
