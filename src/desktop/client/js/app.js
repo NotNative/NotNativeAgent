@@ -3,6 +3,7 @@ import { h, icon, mount, clear } from './dom.js';
 import { DesktopApi } from './api.js';
 import { state, ensureSessionData, findSession, destinationLabel, modelLabel } from './state.js';
 import { isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleToggleLabel, sessionWorktreeLabel } from './sidebar-model.js';
+import { flattenFolders, folderPath } from './folders-model.js';
 import { createActions } from './actions.js';
 import { renderSidebar } from './sidebar.js';
 import { renderTranscript } from './transcript.js';
@@ -322,9 +323,10 @@ app.openSessionMenu = (sessionId, anchor) => {
 function sessionFolderMenuItems(session) {
   const folders = Array.isArray(state.folders) ? state.folders : [];
   const activeFolderId = folders.some((folder) => folder.id === session.folderId) ? session.folderId : null;
-  const items = folders.map((folder) => {
+  const items = flattenFolders(folders).map(({ folder }) => {
     const current = folder.id === activeFolderId;
-    return menuItem(current ? 'check' : 'folder', current ? `In ${folder.name}` : `Move to ${folder.name}`, () => {
+    const label = folderPath(folders, folder.id) || folder.name;
+    return menuItem(current ? 'check' : 'folder', current ? `In ${label}` : `Move to ${label}`, () => {
       app.closeSessionMenu();
       void app.actions.setSessionFolder(session.id, folder.id);
     });
@@ -341,17 +343,33 @@ function sessionFolderMenuItems(session) {
 app.openFolderMenu = (folderId, anchor) => {
   app.closeContextPopover();
   const folders = Array.isArray(state.folders) ? state.folders : [];
-  const index = folders.findIndex((item) => item.id === folderId);
-  if (index < 0) return;
+  const folder = folders.find((item) => item.id === folderId);
+  if (!folder) return;
+  const siblings = folders.filter((item) => (item.parentId ?? null) === (folder.parentId ?? null));
+  const index = siblings.findIndex((item) => item.id === folderId);
   const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Folder actions' } },
     menuItem('chevronUp', 'Move folder up', () => {
       app.closeSessionMenu();
       void app.actions.moveFolder(folderId, 'up');
-    }, '', index === 0),
+    }, '', index <= 0),
     menuItem('chevronDown', 'Move folder down', () => {
       app.closeSessionMenu();
       void app.actions.moveFolder(folderId, 'down');
-    }, '', index === folders.length - 1),
+    }, '', index < 0 || index === siblings.length - 1),
+    h('div', { class: 'menu-separator' }),
+    menuItem('plus', 'New subfolder…', () => {
+      app.closeSessionMenu();
+      app.actions.openCreateFolderDialog(folderId);
+    }),
+    menuItem('folder', 'Move into…', () => {
+      app.closeSessionMenu();
+      app.actions.openMoveFolderDialog(folderId);
+    }),
+    ...(folder.parentId
+      ? [menuItem('chevronUp', 'Move to top level', () => {
+        app.closeSessionMenu();
+        void app.actions.moveFolderToTop(folderId);
+      })] : []),
     h('div', { class: 'menu-separator' }),
     menuItem('edit', 'Rename folder…', () => {
       app.actions.openRenameFolderDialog(folderId);
@@ -360,7 +378,7 @@ app.openFolderMenu = (folderId, anchor) => {
       app.actions.openDeleteFolderDialog(folderId);
     }, 'danger'));
   mount(app.refs.menuRoot, menu);
-  positionMenu(menu, anchor, 154);
+  positionMenu(menu, anchor, 230);
 };
 
 function positionMenu(menu, anchor, fallbackHeight) {

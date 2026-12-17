@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import { findSession, upsertSession } from './state.js';
+import { folderSubtreeIds } from './folders-model.js';
 
 export function installFolderActions(app, actions) {
   const { state, api } = app;
-  Object.assign(actions, {
-    openCreateFolderDialog() {
+  Object.assign(actions, folderDialogActions(app, actions, state, api));
+  Object.assign(actions, folderMutationActions(app, actions, state, api));
+}
+
+function folderDialogActions(app, actions, state) {
+  return {
+    openCreateFolderDialog(parentId = null) {
       app.closeSessionMenu();
-      state.dialogs = { type: 'folder', mode: 'create', name: '' };
+      const parent = typeof parentId === 'string' && parentId ? parentId : null;
+      state.dialogs = { type: 'folder', mode: 'create', name: '', parentId: parent };
       app.renderDialogs();
     },
     openRenameFolderDialog(folderId) {
@@ -16,15 +23,27 @@ export function installFolderActions(app, actions) {
       state.dialogs = { type: 'folder', mode: 'rename', folderId, name: folder.name };
       app.renderDialogs();
     },
+    openMoveFolderDialog(folderId) {
+      const folder = state.folders.find((item) => item.id === folderId);
+      if (!folder) return;
+      app.closeSessionMenu();
+      state.dialogs = {
+        type: 'moveFolder', folderId, name: folder.name, parentId: folder.parentId ?? null,
+      };
+      app.renderDialogs();
+    },
     openDeleteFolderDialog(folderId) {
       const folder = state.folders.find((item) => item.id === folderId);
       if (!folder) return;
       app.closeSessionMenu();
-      const count = state.sessions.filter((session) => session.folderId === folderId).length;
-      state.dialogs = { type: 'deleteFolder', folderId, name: folder.name, count };
+      const subtree = folderSubtreeIds(state.folders, folderId);
+      const count = state.sessions.filter((session) => subtree.has(session.folderId)).length;
+      state.dialogs = {
+        type: 'deleteFolder', folderId, name: folder.name, count, childCount: subtree.size - 1,
+      };
       app.renderDialogs();
     },
-    async saveFolderDialog(name) {
+    async saveFolderDialog(name, parentId) {
       const dialog = state.dialogs;
       if (!dialog || dialog.type !== 'folder') return;
       const trimmed = typeof name === 'string' ? name.trim() : '';
@@ -33,9 +52,14 @@ export function installFolderActions(app, actions) {
         return;
       }
       try {
-        const result = dialog.mode === 'rename'
-          ? await api.patch(`/api/folders/${encodeURIComponent(dialog.folderId)}`, { name: trimmed })
-          : await api.post('/api/folders', { name: trimmed });
+        let result;
+        if (dialog.mode === 'rename') {
+          result = await app.api.patch(`/api/folders/${encodeURIComponent(dialog.folderId)}`, { name: trimmed });
+        } else {
+          const parent = parentId === undefined ? dialog.parentId ?? null : parentId || null;
+          const body = parent ? { name: trimmed, parentId: parent } : { name: trimmed };
+          result = await app.api.post('/api/folders', body);
+        }
         state.folders = result.folders ?? state.folders;
         state.dialogs = null;
         app.renderAll();
@@ -44,12 +68,57 @@ export function installFolderActions(app, actions) {
         actions.toast(error.message || error.code, 'error');
       }
     },
+  };
+}
+
+function folderMutationActions(app, actions, state, api) {
+  return {
+    async saveMoveFolderDialog(parentId) {
+      const dialog = state.dialogs;
+      if (!dialog || dialog.type !== 'moveFolder') return;
+      const parent = typeof parentId === 'string' && parentId ? parentId : null;
+      try {
+        const result = await api.post(`/api/folders/${encodeURIComponent(dialog.folderId)}/parent`, { parentId: parent });
+        state.folders = result.folders ?? state.folders;
+        state.dialogs = null;
+        app.renderAll();
+        if (result.moved === false) {
+          actions.toast('Folder is already there.');
+        } else {
+          actions.toast(parent ? 'Folder moved.' : 'Folder moved to top level.');
+        }
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async moveFolderToTop(folderId) {
+      const folder = state.folders.find((item) => item.id === folderId);
+      if (!folder) return;
+      await actions.saveFolderParent(folderId, null);
+    },
+    async saveFolderParent(folderId, parentId) {
+      try {
+        const result = await api.post(`/api/folders/${encodeURIComponent(folderId)}/parent`, { parentId });
+        state.folders = result.folders ?? state.folders;
+        app.closeSessionMenu();
+        app.renderAll();
+        if (result.moved === false) {
+          actions.toast('Folder is already there.');
+        } else {
+          actions.toast(parentId ? 'Folder moved.' : 'Folder moved to top level.');
+        }
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
     async deleteFolder(folderId) {
       try {
         const result = await api.delete(`/api/folders/${encodeURIComponent(folderId)}`);
-        state.folders = result.folders ?? state.folders.filter((folder) => folder.id !== folderId);
+        const removedIds = Array.isArray(result.removedIds) ? result.removedIds : [folderId];
+        const cleared = new Set(removedIds);
+        state.folders = result.folders ?? state.folders.filter((folder) => !cleared.has(folder.id));
         state.sessions = state.sessions.map((session) => (
-          session.folderId === folderId ? { ...session, folderId: null } : session
+          cleared.has(session.folderId) ? { ...session, folderId: null } : session
         ));
         if (state.selectedId) {
           const selected = findSession(state.selectedId);
@@ -92,5 +161,5 @@ export function installFolderActions(app, actions) {
         actions.toast(error.message || error.code, 'error');
       }
     },
-  });
+  };
 }

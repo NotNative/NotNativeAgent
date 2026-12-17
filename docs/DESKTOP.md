@@ -24,14 +24,19 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   groups folders (header `+` adds and trusts a local folder) and files completed project
   chats under their project; **Pinned** holds sessions pinned by the operator; **Folders**
   holds custom operator-created session folders in operator order (header `+` creates a
-  folder; folder menu moves it up or down, renames, or deletes it); **Archive** restores
+  folder; folders nest up to 8 levels deep under an optional parent; folder menu moves a
+  folder among its siblings, creates a subfolder, moves it into another folder or to the
+  top level, renames, or deletes it); **Archive** restores
   archived sessions and **Recently deleted**
   sessions. Each session appears in exactly one section: pinned sessions move to Pinned
   until unpinned; custom folders claim assigned sessions next; remaining project chats stay
   in Active until the check action marks them complete, which moves them to their project
   group; projectless chats stay in Chats with completed ones at the bottom. Session menu
-  entries move a session to a folder or remove it from its folder. Deleting a folder returns
-  its sessions to their usual sections without deleting session files or history. Opening a
+  entries move a session to a folder (nested folders show their parent path) or remove it
+  from its folder. Deleting a folder also removes its nested subfolders and returns their
+  sessions to their usual sections without deleting session files or history. Folder
+  parent/child links reject missing parents, self-parenting, descendant cycles, and depth
+  overflow, and persist in the folder index. Opening a
   completed project chat does not move it back to Active; only its hover **Track as in work**
   (eye) action does. Pin or unpin from the row pin action or session menu. Pinned state,
   folder definitions, and folder assignments are durable service metadata and survive reload
@@ -215,8 +220,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   note and message snapshots, goal continuation loop policy and state, draft state, unread
   and attention state, and lineage.
 - `desktop/sidebar-folders.json` - durable custom sidebar folder definitions (bounded to
-  100 folders, printable names up to 80 characters, unique case-insensitive names). The
-  file is written atomically with owner-only permissions.
+  100 folders, nesting up to 8 levels, optional `parentId`, printable names up to 80
+  characters, unique case-insensitive names). The file is written atomically with
+  owner-only permissions; legacy entries without `parentId` load at the top level.
 - `desktop/chats/<sessionId>/` — managed workspaces for projectless chats.
 - `desktop/worktrees/<sessionId>/` — managed Git worktrees for worktree sessions.
   Worktree sessions bind their worktree directory for their lifetime; the workspace root
@@ -298,11 +304,15 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - Attention presence: `POST /api/attention/presence` takes bounded
   `{ "clientId", "sessionId" | null, "focused", "visible" }`; focused visible reports mark
   that session read, and background attention transitions publish `attention.changed`.
-- Folders: `GET/POST /api/folders`, `PATCH/DELETE /api/folders/:id`, and
-  `POST /api/folders/:id/move` with `{ "direction": "up" | "down" }`, all with bounded
-  JSON bodies. The stored folder order is authoritative. Mutations publish
-  `folders.changed`; deleting a folder clears its session assignments and publishes the
-  affected `session.updated` events.
+- Folders: `GET/POST /api/folders`, `PATCH/DELETE /api/folders/:id`,
+  `POST /api/folders/:id/move` with `{ "direction": "up" | "down" }` (sibling order),
+  and `POST /api/folders/:id/parent` with `{ "parentId": "<id>" | null }`, all with
+  bounded JSON bodies. `POST /api/folders` accepts `{ "name", "parentId"? }`. The stored
+  folder order is authoritative for siblings; parents are cycle-checked and bounded to 8
+  levels (`desktop_folder_cycle`, `desktop_folder_depth`). Mutations publish
+  `folders.changed`; deleting a folder cascades to its nested subfolders, clears every
+  removed folder's session assignments, and publishes the affected `session.updated`
+  events.
 - Snippets: `GET/POST /api/snippets`, `PATCH/DELETE /api/snippets/:id` with bounded JSON
   bodies. Mutations publish `snippets.changed` with the snippet list; names are unique
   case-insensitively. Unknown names in composer text stay literal.
@@ -405,7 +415,8 @@ Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, w
 branch switching and existing-branch checkout, session move, Git branch create/switch UI,
 rich editor, PTY, STT, lead briefs/digests and sleep compaction, agent-type
 selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
-clients, custom theme packages, sidebar folder nesting, drag reordering and per-project
-folder scopes, scheduled-task bounded delivery retries, loop-file edits beyond the
+clients, custom theme packages, sidebar folder drag reordering, bulk session actions,
+per-project folder scopes, project icon/color customization, scheduled-task bounded
+delivery retries, loop-file edits beyond the
 `enabled` flag, and cross-instance scheduled occurrence leases. Extensibility seams
 remain in the engine skill/hook/MCP and protocol boundaries.

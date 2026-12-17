@@ -22,8 +22,8 @@ async function dispatchFolders(context, request, response) {
     return sendJson(response, 200, { folders: context.folders.list() });
   }
   if (request.method !== 'POST') throw methodNotAllowed(['GET', 'POST']);
-  const body = await readFolderBody(request);
-  const folder = await context.folders.create(body.name);
+  const body = await readCreateFolderBody(request);
+  const folder = await context.folders.create(body.name, body.parentId);
   const folders = context.folders.list();
   context.eventBus.publish('folders.changed', { folders });
   return sendJson(response, 201, { folder, folders });
@@ -31,7 +31,7 @@ async function dispatchFolders(context, request, response) {
 
 async function dispatchFolder(context, request, response, id) {
   if (request.method === 'PATCH') {
-    const body = await readFolderBody(request);
+    const body = await readFolderNameBody(request);
     const folder = await context.folders.rename(id, body.name);
     const folders = context.folders.list();
     context.eventBus.publish('folders.changed', { folders });
@@ -39,18 +39,23 @@ async function dispatchFolder(context, request, response, id) {
   }
   if (request.method === 'DELETE') {
     const removed = await context.folders.remove(id);
-    await context.host.clearFolder(id);
+    for (const removedId of removed.removedIds) {
+      await context.host.clearFolder(removedId);
+    }
     const folders = context.folders.list();
     context.eventBus.publish('folders.changed', { folders });
-    return sendJson(response, 200, { removed, folders });
+    return sendJson(response, 200, { removed: removed.removed, removedIds: removed.removedIds, folders });
   }
   throw methodNotAllowed(['PATCH', 'DELETE']);
 }
 
 async function dispatchFolderAction(context, request, response, id, action) {
-  if (action !== 'move') {
-    throw new HttpError(404, 'desktop_endpoint_missing', 'folder endpoint was not found');
-  }
+  if (action === 'move') return dispatchFolderMove(context, request, response, id);
+  if (action === 'parent') return dispatchFolderParent(context, request, response, id);
+  throw new HttpError(404, 'desktop_endpoint_missing', 'folder endpoint was not found');
+}
+
+async function dispatchFolderMove(context, request, response, id) {
   if (request.method !== 'POST') throw methodNotAllowed(['POST']);
   const body = await readJsonBody(request, BODY_LIMIT);
   const keys = Object.keys(body);
@@ -58,6 +63,18 @@ async function dispatchFolderAction(context, request, response, id, action) {
     throw new ContractError('desktop_folder_invalid', 'folder move requires only a direction');
   }
   const result = await context.folders.move(id, body.direction);
+  if (result.moved) context.eventBus.publish('folders.changed', { folders: result.folders });
+  return sendJson(response, 200, result);
+}
+
+async function dispatchFolderParent(context, request, response, id) {
+  if (request.method !== 'POST') throw methodNotAllowed(['POST']);
+  const body = await readJsonBody(request, BODY_LIMIT);
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'parentId') {
+    throw new ContractError('desktop_folder_invalid', 'folder parent update requires only parentId');
+  }
+  const result = await context.folders.setParent(id, validatedFolderId(body.parentId));
   if (result.moved) context.eventBus.publish('folders.changed', { folders: result.folders });
   return sendJson(response, 200, result);
 }
@@ -78,7 +95,18 @@ async function dispatchSessionFolder(context, request, response, sessionId) {
   return sendJson(response, 200, { session });
 }
 
-async function readFolderBody(request) {
+async function readCreateFolderBody(request) {
+  const body = await readJsonBody(request, BODY_LIMIT);
+  const keys = Object.keys(body);
+  const allowed = keys.every((key) => key === 'name' || key === 'parentId');
+  if (!allowed || !Object.hasOwn(body, 'name')) {
+    throw new ContractError('desktop_folder_invalid', 'folder request requires a name and optional parentId');
+  }
+  const parentId = Object.hasOwn(body, 'parentId') ? validatedFolderId(body.parentId) : null;
+  return { name: body.name, parentId };
+}
+
+async function readFolderNameBody(request) {
   const body = await readJsonBody(request, BODY_LIMIT);
   const keys = Object.keys(body);
   if (keys.length !== 1 || keys[0] !== 'name') {

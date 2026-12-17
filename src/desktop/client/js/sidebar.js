@@ -152,8 +152,7 @@ function renderPinnedSection(sessions, state, app) {
 
 function renderFoldersSection(folderGroups, state, app, searchActive) {
   const open = sectionOpen(state, 'folders');
-  const visibleGroups = searchActive
-    ? folderGroups.filter((group) => group.sessions.length > 0) : folderGroups;
+  const visibleGroups = searchActive ? filterFolderGroups(folderGroups) : folderGroups;
   const header = sectionHeader(app, state, 'folders', 'Folders', visibleGroups.length, {
     action: h('button', {
       class: 'icon-button section-add', type: 'button', title: 'New folder',
@@ -171,8 +170,20 @@ function renderFoldersSection(folderGroups, state, app, searchActive) {
   return h('section', { class: 'sidebar-section section-folders', attrs: { 'aria-label': 'Folders' } }, header, body);
 }
 
+function filterFolderGroups(groups) {
+  const kept = [];
+  for (const group of groups) {
+    const children = filterFolderGroups(group.children ?? []);
+    if (group.sessions.length > 0 || children.length > 0) {
+      kept.push({ ...group, children });
+    }
+  }
+  return kept;
+}
+
 function renderFolderGroup(group, state, app) {
   const { folder, sessions } = group;
+  const children = group.children ?? [];
   const key = `folder:${folder.id}`;
   const collapsed = !sectionOpen(state, key);
   const head = h('div', { class: 'folder-head-row' },
@@ -190,10 +201,22 @@ function renderFolderGroup(group, state, app) {
         app.openFolderMenu(folder.id, event.currentTarget);
       } },
     }, icon('more', 15)));
-  const body = collapsed ? null : (sessions.length === 0
-    ? h('div', { class: 'section-empty nested' }, 'No sessions in this folder.')
-    : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true }))));
+  const body = collapsed ? null : renderFolderBody(sessions, children, state, app);
   return h('div', { class: 'folder-group' }, head, body);
+}
+
+function renderFolderBody(sessions, children, state, app) {
+  const parts = [];
+  if (sessions.length > 0) {
+    parts.push(h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true }))));
+  }
+  if (children.length > 0) {
+    parts.push(h('div', { class: 'folder-children' }, children.map((child) => renderFolderGroup(child, state, app))));
+  }
+  if (parts.length === 0) {
+    return h('div', { class: 'section-empty nested' }, 'No sessions in this folder.');
+  }
+  return parts;
 }
 
 function renderActiveSection(sessions, state, app) {

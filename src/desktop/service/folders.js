@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ContractError, newId } from '../../ids.js';
 
 const MAX_FOLDERS = 100;
+const MAX_FOLDER_DEPTH = 8;
 const MAX_NAME_LENGTH = 80;
 const MAX_NAME_INPUT = 200;
 const MAX_FILE_BYTES = 131_072;
@@ -32,17 +33,27 @@ export class DesktopFolderStore {
     return this.folders.some((folder) => folder.id === id);
   }
 
-  create(name) {
+  create(name, parentId = null) {
     return this.#mutate(async () => {
       if (this.folders.length >= MAX_FOLDERS) {
         throw new ContractError('desktop_folder_capacity', 'folder limit is reached', { httpStatus: 429 });
       }
       const validated = validatedFolderName(name);
+      const parent = validatedFolderId(parentId);
+      if (parent !== null && !this.has(parent)) {
+        throw new ContractError('desktop_folder_missing', 'parent folder was not found');
+      }
       assertUniqueName(this.folders, validated, null);
+      const levels = computeFolderLevels(this.folders, STORED_HIERARCHY_CODES);
+      const level = parent === null ? 1 : levels.get(parent) + 1;
+      if (level > MAX_FOLDER_DEPTH) {
+        throw new ContractError('desktop_folder_depth', 'folder nesting limit is reached');
+      }
       const now = Date.now();
       const folder = Object.freeze({
         id: newId('fld'),
         name: validated,
+        parentId: parent,
         createdAt: now,
         updatedAt: now,
       });
@@ -66,12 +77,40 @@ export class DesktopFolderStore {
     });
   }
 
+  setParent(id, parentId) {
+    return this.#mutate(async () => {
+      const index = this.#findIndex(id);
+      const prior = this.folders[index];
+      const parent = validatedFolderId(parentId);
+      if (parent !== null && !this.has(parent)) {
+        throw new ContractError('desktop_folder_missing', 'parent folder was not found');
+      }
+      if (parent === prior.parentId) {
+        return { moved: false, folder: copyFolder(prior), folders: this.list() };
+      }
+      const nextFolder = Object.freeze({ ...prior, parentId: parent, updatedAt: Date.now() });
+      const next = [...this.folders];
+      next[index] = nextFolder;
+      computeFolderLevels(next, {
+        missing: 'desktop_folder_missing',
+        cycle: 'desktop_folder_cycle',
+        depth: 'desktop_folder_depth',
+      });
+      this.folders = next;
+      await this.#save();
+      return { moved: true, folder: copyFolder(nextFolder), folders: this.list() };
+    });
+  }
+
   remove(id) {
     return this.#mutate(async () => {
       const index = this.#findIndex(id);
-      const [folder] = this.folders.splice(index, 1);
+      const subtree = subtreeIds(this.folders, id);
+      const removed = copyFolder(this.folders[index]);
+      const removedIds = this.folders.filter((folder) => subtree.has(folder.id)).map((folder) => folder.id);
+      this.folders = this.folders.filter((folder) => !subtree.has(folder.id));
       await this.#save();
-      return copyFolder(folder);
+      return { removed, removedIds };
     });
   }
 
@@ -81,13 +120,17 @@ export class DesktopFolderStore {
         throw new ContractError('desktop_folder_invalid', 'folder move direction must be up or down');
       }
       const index = this.#findIndex(id);
-      const target = direction === 'up' ? index - 1 : index + 1;
-      if (target < 0 || target >= this.folders.length) {
+      const folder = this.folders[index];
+      const siblings = this.folders.filter((item) => item.parentId === folder.parentId);
+      const siblingIndex = siblings.findIndex((item) => item.id === id);
+      const targetSibling = siblingIndex + (direction === 'up' ? -1 : 1);
+      if (targetSibling < 0 || targetSibling >= siblings.length) {
         return { moved: false, folders: this.list() };
       }
+      const targetIndex = this.#findIndex(siblings[targetSibling].id);
       const next = [...this.folders];
-      next[index] = this.folders[target];
-      next[target] = this.folders[index];
+      next[index] = this.folders[targetIndex];
+      next[targetIndex] = this.folders[index];
       this.folders = next;
       await this.#save();
       return { moved: true, folders: this.list() };
@@ -138,6 +181,7 @@ export class DesktopFolderStore {
       seen.add(validated.id);
       return Object.freeze(validated);
     });
+    computeFolderLevels(this.folders, STORED_HIERARCHY_CODES);
   }
 
   async #save() {
@@ -149,6 +193,79 @@ export class DesktopFolderStore {
   }
 }
 
+const STORED_HIERARCHY_CODES = Object.freeze({
+  missing: 'desktop_folders_invalid',
+  cycle: 'desktop_folders_invalid',
+  depth: 'desktop_folders_invalid',
+});
+
+function computeFolderLevels(folders, codes) {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const levels = new Map();
+  for (const folder of folders) {
+    const path = [];
+    const seen = new Set();
+    let cursor = folder;
+    while (cursor) {
+      const cached = levels.get(cursor.id);
+      if (cached !== undefined) {
+        break;
+      }
+      if (seen.has(cursor.id)) {
+        throw new ContractError(codes.cycle, 'folder nesting contains a cycle');
+      }
+      seen.add(cursor.id);
+      path.push(cursor);
+      const parentId = cursor.parentId ?? null;
+      if (parentId === null) {
+        cursor = null;
+        break;
+      }
+      const parent = byId.get(parentId);
+      if (!parent) {
+        throw new ContractError(codes.missing, 'parent folder was not found');
+      }
+      cursor = parent;
+    }
+    let base = cursor ? levels.get(cursor.id) : 0;
+    for (let index = path.length - 1; index >= 0; index -= 1) {
+      base += 1;
+      if (base > MAX_FOLDER_DEPTH) {
+        throw new ContractError(codes.depth, 'folder nesting limit is reached');
+      }
+      levels.set(path[index].id, base);
+    }
+  }
+  return levels;
+}
+
+function subtreeIds(folders, rootId) {
+  const children = new Map();
+  for (const folder of folders) {
+    const parentId = folder.parentId ?? null;
+    if (parentId === null) {
+      continue;
+    }
+    if (!children.has(parentId)) {
+      children.set(parentId, []);
+    }
+    children.get(parentId).push(folder.id);
+  }
+  const ids = new Set();
+  const stack = [rootId];
+  while (stack.length > 0) {
+    const id = stack.pop();
+    if (ids.has(id)) {
+      continue;
+    }
+    ids.add(id);
+    for (const childId of children.get(id) ?? []) {
+      stack.push(childId);
+    }
+  }
+  return ids;
+}
+
 function validateStoredFolder(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || typeof value.id !== 'string' || !FOLDER_ID.test(value.id)) {
@@ -158,11 +275,22 @@ function validateStoredFolder(value) {
   try {
     name = validatedFolderName(value.name);
   } catch {
+    name = null;
+  }
+  if (name === null) {
     throw new ContractError('desktop_folders_invalid', 'folder index entry is invalid');
+  }
+  let parentId = null;
+  if (value.parentId !== undefined && value.parentId !== null) {
+    if (typeof value.parentId !== 'string' || !FOLDER_ID.test(value.parentId)) {
+      throw new ContractError('desktop_folders_invalid', 'folder index entry is invalid');
+    }
+    parentId = value.parentId;
   }
   return {
     id: value.id,
     name,
+    parentId,
     createdAt: Number.isSafeInteger(value.createdAt) ? value.createdAt : Date.now(),
     updatedAt: Number.isSafeInteger(value.updatedAt) ? value.updatedAt : Date.now(),
   };
@@ -177,6 +305,16 @@ function validatedFolderName(value) {
     throw new ContractError('desktop_folder_invalid', 'folder name must be bounded printable text');
   }
   return name;
+}
+
+function validatedFolderId(value) {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || !FOLDER_ID.test(value)) {
+    throw new ContractError('desktop_folder_invalid', 'parentId must be a folder identifier or null');
+  }
+  return value;
 }
 
 function assertUniqueName(folders, name, excludeId) {

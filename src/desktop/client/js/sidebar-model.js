@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { buildFolderTree } from './folders-model.js';
 
 export function filterSidebarSessions(sessions, projects, query) {
   const tokens = typeof query === 'string'
@@ -54,10 +55,7 @@ export function sidebarModel(sessions, projects, folders = []) {
   const unpinned = visible.filter((session) => !isPinnedSession(session));
   const filed = unpinned.filter((session) => folderIds.has(session.folderId));
   const unfiled = unpinned.filter((session) => !folderIds.has(session.folderId));
-  const folderGroups = folderList.map((folder) => ({
-    folder,
-    sessions: sortSessions(filed.filter((session) => session.folderId === folder.id)),
-  }));
+  const folderGroups = attachFolderSessions(buildFolderTree(folderList), filed);
   const projectSessions = unfiled.filter((session) => session.destination?.kind === 'project');
   const active = sortSessions(projectSessions.filter((session) => session.workState !== 'done'));
   const chats = sortSessions(unfiled.filter((session) => session.destination?.kind === 'chats'));
@@ -68,6 +66,31 @@ export function sidebarModel(sessions, projects, folders = []) {
     ))),
   }));
   return { pinned, folderGroups, active, chats, projectGroups, archived };
+}
+
+function attachFolderSessions(roots, filed) {
+  const byFolder = new Map();
+  for (const session of filed) {
+    const key = session.folderId;
+    if (!byFolder.has(key)) {
+      byFolder.set(key, []);
+    }
+    byFolder.get(key).push(session);
+  }
+  const stack = [...roots];
+  const visited = new Set();
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (visited.has(node.folder.id)) {
+      continue;
+    }
+    visited.add(node.folder.id);
+    node.sessions = sortSessions(byFolder.get(node.folder.id) ?? []);
+    for (const child of node.children) {
+      stack.push(child);
+    }
+  }
+  return roots;
 }
 
 function sortSessions(sessions) {
