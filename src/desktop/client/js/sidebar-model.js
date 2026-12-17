@@ -23,6 +23,11 @@ export function pinToggleLabel(session) {
   return isPinnedSession(session) ? 'Unpin session' : 'Pin session';
 }
 
+export function sessionWorktreeLabel(session) {
+  const branch = session?.worktree?.branch;
+  return typeof branch === 'string' && branch ? `Worktree · ${branch}` : null;
+}
+
 // Why: the sidebar shows each session in exactly one place. Pinned sessions move to Pinned
 // until unpinned; custom folders claim assigned sessions next; remaining project chats stay
 // Active until marked done, then file under their project; projectless chats stay under Chats.

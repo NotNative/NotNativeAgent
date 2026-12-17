@@ -18,6 +18,8 @@ export function renderDialogs(root, app) {
   else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
   else if (dialog.type === 'folder') content = renderFolderDialog(app, dialog);
   else if (dialog.type === 'deleteFolder') content = renderDeleteFolder(app, dialog);
+  else if (dialog.type === 'createWorktree') content = renderCreateWorktreeDialog(app, dialog);
+  else if (dialog.type === 'removeWorktree') content = renderRemoveWorktreeDialog(app, dialog);
   else if (dialog.type === 'settings') content = renderSettingsDialog(app, dialog);
   else if (dialog.type === 'scheduled') content = renderScheduledDialog(app, dialog);
   else content = null;
@@ -184,6 +186,58 @@ function renderDeleteFolder(app, dialog) {
         void app.actions.deleteFolder(dialog.folderId);
       } },
     }, icon('trash', 14), 'Delete folder'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderCreateWorktreeDialog(app, dialog) {
+  const input = h('input', {
+    class: 'input', type: 'text', maxlength: '120', placeholder: 'nna/auto-branch',
+    attrs: { 'aria-label': 'Worktree branch name', name: 'branch', autocomplete: 'off' },
+    on: {
+      keydown: (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          void app.actions.createSessionWorktree(dialog.sessionId, input.value.trim());
+        }
+      },
+    },
+  });
+  return dialogShell('Create Git worktree', h('div', { class: 'form-stack' },
+    h('p', { class: 'muted' }, 'Creates a new branch from the repository HEAD in a managed worktree under the NNA data folder. This workspace stays fixed for the session.'),
+    h('label', { class: 'field' },
+      h('span', { class: 'field-label' }, 'Branch name (optional)'),
+      input,
+      h('span', { class: 'field-hint' }, 'Leave blank to use nna/<session id>. The branch must not already exist.'))),
+  [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button primary', type: 'button',
+      on: { click: () => {
+        void app.actions.createSessionWorktree(dialog.sessionId, input.value.trim());
+      } },
+    }, icon('git', 14), 'Create worktree'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderRemoveWorktreeDialog(app, dialog) {
+  const worktree = dialog.worktree ?? {};
+  const force = h('input', { type: 'checkbox', attrs: { 'aria-label': 'Discard uncommitted changes' } });
+  const deleteBranch = h('input', { type: 'checkbox', attrs: { 'aria-label': 'Delete branch if merged' } });
+  return dialogShell('Remove worktree?', h('div', { class: 'form-stack' },
+    h('p', null, `“${dialog.title ?? 'Session'}” will move back to its project folder.`),
+    h('p', { class: 'muted' }, `${worktree.branch ?? 'branch'} · ${worktree.path ?? ''}`),
+    h('label', { class: 'check-row' }, force, h('span', null, 'Discard uncommitted changes')),
+    h('label', { class: 'check-row' }, deleteBranch, h('span', null, 'Delete NNA-created branch if merged'))),
+  [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button danger', type: 'button',
+      on: { click: () => {
+        void app.actions.removeSessionWorktree(dialog.sessionId, {
+          force: force.checked === true, deleteBranch: deleteBranch.checked === true,
+        });
+      } },
+    }, icon('trash', 14), 'Remove worktree'),
   ], { onClose: () => app.actions.closeDialog() });
 }
 

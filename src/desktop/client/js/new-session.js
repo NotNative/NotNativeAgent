@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, attachmentChips } from './dom.js';
-import { profileFields } from './state.js';
+import { profileFields, destinationLabel } from './state.js';
+import { sessionWorktreeLabel } from './sidebar-model.js';
 import { POSTURE_LABELS } from './composer.js';
 import { createComposerPicker } from './composer-picker.js';
 
@@ -20,6 +21,7 @@ export function renderNewSession(container, app) {
   h('option', { value: '' }, 'Chats — no project'),
   state.projects.map((project) => h('option', { value: project.id }, project.name)));
   destinationSelect.value = destinationValue;
+  destinationSelect.disabled = Boolean(session.worktree);
   const attachments = state.composer.attachments.get(draft.id) ?? [];
   const wasFocused = document.activeElement?.dataset?.role === 'landing-input';
   const { menu, textarea } = createLandingComposerInput(app, state, draft);
@@ -58,7 +60,16 @@ export function renderNewSession(container, app) {
       destinationSelect,
       state.projects.length === 0 ? h('button', {
         class: 'link-button', type: 'button', on: { click: () => app.actions.openAddProjectDialog() },
-      }, '+ Add project folder') : null),
+      }, '+ Add project folder') : null,
+      session.destination?.kind === 'project'
+        ? (session.worktree
+          ? h('span', { class: 'badge worktree-badge', title: session.worktree.path },
+            sessionWorktreeLabel(session) ?? destinationLabel(session))
+          : h('button', {
+            class: 'link-button', type: 'button',
+            on: { click: () => app.actions.openCreateWorktreeDialog(session.id) },
+          }, 'Create worktree…'))
+        : null),
     h('div', { class: 'landing-composer' },
       goalInput ? h('div', { class: 'landing-goal' }, icon('target', 15), goalInput) : null,
       chipNodes.length ? h('div', { class: 'attachment-row' }, chipNodes) : null,

@@ -3,7 +3,7 @@ import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util
 import { WorkspaceFiles } from './workspace-files.js';
 import { gitCommit, gitDiff, gitLog, gitStage, gitStatus, gitUnstage } from './workspace-git.js';
 
-const WORKSPACE_ROUTE = /^\/api\/sessions\/([^/]+)\/(files|file|changes|git|recorded|terminals)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
+const WORKSPACE_ROUTE = /^\/api\/sessions\/([^/]+)\/(files|file|changes|git|recorded|terminals|worktree)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 
 export async function dispatchWorkspaceRequest(context, request, response, url) {
   const match = WORKSPACE_ROUTE.exec(url.pathname);
@@ -40,6 +40,7 @@ export async function dispatchWorkspaceRequest(context, request, response, url) 
       throw error;
     }
   }
+  if (resource === 'worktree' && first === null) return dispatchWorktree(context, request, response, sessionId);
   if (resource === 'terminals') return dispatchTerminals(context, request, response, sessionId, session, first, second, url);
   throw new HttpError(404, 'desktop_endpoint_missing', 'workspace endpoint was not found');
 }
@@ -49,7 +50,40 @@ async function changesSnapshot(context, session, sessionId) {
     gitStatus(session.directory),
     context.host.recordedChanges(sessionId).catch(() => []),
   ]);
-  return { ...git, recorded };
+  return { ...git, worktree: session.worktree ?? null, recorded };
+}
+
+async function dispatchWorktree(context, request, response, sessionId) {
+  if (request.method === 'GET') {
+    return sendJson(response, 200, await context.host.worktreeInfo(sessionId));
+  }
+  if (request.method === 'POST') {
+    const body = await readJsonBody(request, 8_192);
+    const session = await context.host.createWorktree(sessionId, body);
+    context.eventBus.publish('workspace.changed', { sessionId, resource: 'worktree', action: 'create' });
+    return sendJson(response, 201, { session });
+  }
+  if (request.method === 'DELETE') {
+    const body = await readJsonBody(request, 8_192);
+    const options = normalizeWorktreeRemovalOptions(body);
+    const result = await context.host.removeWorktree(sessionId, options);
+    context.eventBus.publish('workspace.changed', { sessionId, resource: 'worktree', action: 'remove' });
+    return sendJson(response, 200, result);
+  }
+  throw methodNotAllowed(['GET', 'POST', 'DELETE']);
+}
+
+function normalizeWorktreeRemovalOptions(body) {
+  const keys = Object.keys(body);
+  if (keys.some((key) => !['force', 'deleteBranch'].includes(key))) {
+    throw new HttpError(400, 'desktop_worktree_invalid', 'worktree removal request contains an unknown field');
+  }
+  for (const key of ['force', 'deleteBranch']) {
+    if (Object.hasOwn(body, key) && typeof body[key] !== 'boolean') {
+      throw new HttpError(400, 'desktop_worktree_invalid', `${key} must be a boolean`);
+    }
+  }
+  return { force: body.force === true, deleteBranch: body.deleteBranch === true };
 }
 
 async function dispatchGitWrite(context, request, response, session, sessionId, action) {

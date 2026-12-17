@@ -17,8 +17,9 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   browser windows attach to the same engine through one event stream; each client keeps
   independent selected-session and view state.
 - Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
-  (destination, directory, model, review posture, Active/done/archive/pinned/folder
-  assignment, pinned context, goal continuation policy/state/draft state), custom sidebar folder definitions, prompt snippet
+  (destination, directory, optional worktree metadata, model, review posture,
+  Active/done/archive/pinned/folder assignment, pinned context, goal continuation
+  policy/state/draft state), custom sidebar folder definitions, prompt snippet
   definitions, projectless chat roots, preferences, durable scheduled-task records,
   durable bounded per-session queued follow-up messages, recoverable trash, and the
   service lock.
@@ -62,6 +63,16 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   panel exposes per-file and bulk stage/unstage controls plus a commit box, refreshes open
   diffs, and surfaces non-repository, clean, conflict, identity, unavailable, and timeout
   failures without changing reviewer, journal, or authority behavior.
+- Project sessions may bind a managed Git worktree under `~/.nna/desktop/worktrees/<sessionId>`
+  on a new branch created from repository HEAD. Session metadata stores the repository,
+  worktree path, branch, creation time, and created-branch flag; the session workspace
+  directory stays fixed to that worktree until explicit removal returns it to the project
+  directory. Authenticated bounded `/api/sessions/:id/worktree` endpoints create, list, and
+  remove worktrees through argument-array Git calls with the existing timeout/output bounds
+  and trust check. Removal requires an idle session and clean checkout unless forced; Git
+  branches are kept unless an NNA-created branch is merged and deletion is requested.
+  Sidebar rows, the new-session landing, and the Changes panel show worktree state without
+  changing destination or sidebar section rules.
 - Global search is a bounded read-only service projection over the durable session index
   and session journals. It matches session titles and destinations, returns bounded message
   snippets with session and turn references, and does not load engines or change authority.
@@ -89,6 +100,8 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
 - Service API is versioned as protocol `1` under `/api/*`; auth token rotates each service
   start. Error responses use `{ "error": { "code", "message", "retryable" } }`.
 - Old installed-GUI state remains retired; `nna desktop` is not reintroduced.
+- Session records without worktree metadata load with `worktree: null`; managed worktree
+  metadata is validated when the session index loads or updates.
 
 ## Consequences
 

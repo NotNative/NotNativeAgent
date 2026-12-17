@@ -55,7 +55,7 @@ export async function dispatchCoreRequest(context, request, response, url) {
   if (contextPins !== false) return;
   const goalLoop = await dispatchGoalLoopRequest(context, request, response, url);
   if (goalLoop !== false) return;
-  if (/^\/api\/sessions\/[^/]+\/(?:files|file|changes|git|recorded|terminals)(?:\/|$)/u.test(url.pathname)) {
+  if (/^\/api\/sessions\/[^/]+\/(?:files|file|changes|git|recorded|terminals|worktree)(?:\/|$)/u.test(url.pathname)) {
     return false;
   }
   const taskMatch = TASK_ROUTE.exec(url.pathname);

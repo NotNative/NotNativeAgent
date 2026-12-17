@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+import { desktopContextInfo, desktopMcpStatus, desktopTrajectory } from './session-inspect.js';
+
+export async function sessionSkills(host, sessionId) {
+  const ctx = await host.ensureContext(sessionId);
+  return ctx.engine.skills.catalog();
+}
+
+export async function recordedChanges(host, sessionId) {
+  const ctx = await host.ensureContext(sessionId);
+  return ctx.engine.tools.changeSnapshot();
+}
+
+export async function recordedDiff(host, sessionId, path = null) {
+  const ctx = await host.ensureContext(sessionId);
+  return ctx.engine.tools.diff(path);
+}
+
+export function contextInfo(host, sessionId) {
+  return desktopContextInfo(host, sessionId);
+}
+
+export function trajectory(host, sessionId) {
+  return desktopTrajectory(host, sessionId);
+}
+
+export function mcpStatus(host, sessionId) {
+  return desktopMcpStatus(host, sessionId);
+}

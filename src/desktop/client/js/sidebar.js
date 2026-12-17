@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
-import { filterSidebarSessions, isPinnedSession, pinToggleLabel, sidebarModel } from './sidebar-model.js';
+import { filterSidebarSessions, isPinnedSession, pinToggleLabel, sessionWorktreeLabel, sidebarModel } from './sidebar-model.js';
 
 export function renderSidebar(root, app) {
   const { state } = app;
@@ -305,8 +305,10 @@ function renderSessionItem(session, app, options) {
     h('span', { class: 'session-title' }, session.title),
     h('span', { class: 'session-sub' }, pinned
       ? h('span', { class: 'session-pin-mark', title: 'Pinned' }, icon('pin', 10)) : null,
+    session.worktree ? h('span', { class: 'session-worktree-mark', title: session.worktree.path }, icon('git', 10)) : null,
     h('span', { class: 'session-sub-text' },
-      [session.draft ? 'Draft' : null, options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ')))));
+      [session.draft ? 'Draft' : null, sessionWorktreeLabel(session),
+        options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ')))));
   return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''}` },
     main,
     h('div', { class: 'session-actions' },

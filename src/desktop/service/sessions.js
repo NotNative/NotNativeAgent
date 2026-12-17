@@ -6,6 +6,7 @@ import { ContractError, newId } from '../../ids.js';
 import { isReviewPosture } from '../../review-posture.js';
 import { validateStoredContextPins } from './context-pins.js';
 import { defaultGoalLoop, validateStoredGoalLoop } from './goal-loop-policy.js';
+import { validateWorktreeMetadata } from './workspace-worktree.js';
 
 const MAX_SESSIONS = 2_000;
 const MAX_TRASH = 500;
@@ -53,6 +54,7 @@ export class DesktopSessionStore {
         title: validatedTitle(input.title ?? 'New chat'),
         destination: validatedDestination(input.destination),
         directory: input.directory,
+        worktree: validateWorktreeMetadata(input.worktree ?? null),
         model: validatedModel(input.model ?? null),
         reviewPosture: validatedPosture(input.reviewPosture ?? 'auto-review'),
         workState: 'open',
@@ -86,6 +88,7 @@ export class DesktopSessionStore {
     if (Object.hasOwn(changes, 'title')) next.title = validatedTitle(changes.title);
     if (Object.hasOwn(changes, 'destination')) next.destination = validatedDestination(changes.destination);
     if (Object.hasOwn(changes, 'directory')) next.directory = changes.directory;
+    if (Object.hasOwn(changes, 'worktree')) next.worktree = validateWorktreeMetadata(changes.worktree);
     if (Object.hasOwn(changes, 'model')) next.model = validatedModel(changes.model);
     if (Object.hasOwn(changes, 'reviewPosture')) next.reviewPosture = validatedPosture(changes.reviewPosture);
     if (Object.hasOwn(changes, 'workState')) next.workState = validatedWorkState(changes.workState);
@@ -254,6 +257,7 @@ function validateStoredSession(value) {
     title: validatedTitle(value.title),
     destination: validatedDestination(value.destination),
     directory: value.directory,
+    worktree: validateWorktreeMetadata(value.worktree ?? null),
     model: validatedModel(value.model ?? null),
     reviewPosture: validatedPosture(value.reviewPosture ?? 'auto-review'),
     workState: validatedWorkState(value.workState ?? 'open'),

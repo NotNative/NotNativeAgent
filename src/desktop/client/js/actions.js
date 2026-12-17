@@ -9,6 +9,7 @@ import { installPaletteActions } from './actions-palette.js';
 import { installFolderActions } from './actions-folders.js';
 import { installSnippetActions } from './actions-snippets.js';
 import { installContextPinActions } from './actions-context-pins.js';
+import { installWorktreeActions } from './actions-worktree.js';
 
 export function createActions(app) {
   const actions = {};
@@ -38,5 +39,6 @@ export function createActions(app) {
   installFolderActions(app, actions);
   installSnippetActions(app, actions);
   installContextPinActions(app, actions);
+  installWorktreeActions(app, actions);
   return actions;
 }

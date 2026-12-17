@@ -119,7 +119,7 @@ function parsePorcelain(output) {
   return entries;
 }
 
-async function requireRepository(root) {
+export async function requireRepository(root) {
   const probe = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   if (probe.code === 127) {
     throw new HttpError(503, 'desktop_git_unavailable', 'Git is not available on this machine.');
@@ -178,7 +178,7 @@ function commitFailure(result) {
   return gitFailure(result, 'Commit failed');
 }
 
-function gitFailure(result, fallback) {
+export function gitFailure(result, fallback) {
   if (result.code === 127) {
     return new HttpError(503, 'desktop_git_unavailable', 'Git is not available on this machine.');
   }
@@ -256,7 +256,7 @@ function countLines(text) {
   return lines.length;
 }
 
-function runGit(root, args) {
+export function runGit(root, args) {
   return new Promise((resolvePromise) => {
     let stdout = '';
     let stderr = '';

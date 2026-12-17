@@ -2,7 +2,7 @@
 import { h, icon, mount, clear } from './dom.js';
 import { DesktopApi } from './api.js';
 import { state, ensureSessionData, findSession, destinationLabel, modelLabel } from './state.js';
-import { isPinnedSession, pinToggleLabel } from './sidebar-model.js';
+import { isPinnedSession, pinToggleLabel, sessionWorktreeLabel } from './sidebar-model.js';
 import { createActions } from './actions.js';
 import { renderSidebar } from './sidebar.js';
 import { renderTranscript } from './transcript.js';
@@ -72,8 +72,9 @@ app.renderTopbar = () => {
   const draft = state.newSession;
   const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
   const title = draft ? 'New session' : session?.title ?? 'NNA Desktop';
-  const subtitle = draft ? `Draft · ${destinationLabel(draft.session ?? session)}`
-    : session ? `${destinationLabel(session)} · ${modelLabel(session.model)}` : 'Local-first agent workspace';
+  const worktreeText = session ? sessionWorktreeLabel(session) : null;
+  const subtitle = draft ? `Draft · ${destinationLabel(draft.session ?? session)}${worktreeText ? ` · ${worktreeText}` : ''}`
+    : session ? `${destinationLabel(session)}${worktreeText ? ` · ${worktreeText}` : ''} · ${modelLabel(session.model)}` : 'Local-first agent workspace';
   const status = draft ? 'draft' : data?.status ?? session?.status ?? 'idle';
   const left = h('div', { class: 'topbar-left' },
     h('button', {
@@ -254,6 +255,17 @@ app.openSessionMenu = (sessionId, anchor) => {
       void app.actions.setPinned(sessionId, !pinned);
     }),
     menuItem('edit', 'Rename…', () => app.actions.openRenameDialog(sessionId)),
+    ...(session.destination?.kind === 'project' ? [
+      session.worktree
+        ? menuItem('git', 'Remove worktree…', () => {
+          app.closeSessionMenu();
+          app.actions.openRemoveWorktreeDialog(sessionId);
+        })
+        : menuItem('git', 'Create worktree…', () => {
+          app.closeSessionMenu();
+          app.actions.openCreateWorktreeDialog(sessionId);
+        }),
+    ] : []),
     ...(folderItems.length > 0 ? [h('div', { class: 'menu-separator' }), ...folderItems] : []),
     h('div', { class: 'menu-separator' }),
     menuItem(session.workState === 'done' && session.destination?.kind === 'project' ? 'eye' : 'check',

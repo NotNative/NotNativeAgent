@@ -171,6 +171,7 @@ export function renderChanges(app) {
       icon('refresh', 13), 'Refresh'),
     changes.repository ? h('span', { class: 'badge' }, `branch ${changes.branch ?? 'detached'}`) : h('span', { class: 'badge subtle' }, 'Not a Git repository'));
   const nodes = [toolbar];
+  if (changes.worktree) nodes.push(renderWorktreeBanner(app, changes.worktree));
   if (changes.repository) nodes.push(renderGitCommitBox(app, changes));
   if (diffView) nodes.push(diffView);
   if (!changes.repository && !changes.recorded?.length) {
@@ -198,6 +199,18 @@ export function renderChanges(app) {
     h('span', { class: 'badge subtle' }, (entry.operations ?? []).at(-1)?.replace('fs_', '') ?? 'edit')))));
   }
   return h('div', { class: 'changes-panel' }, nodes);
+}
+
+function renderWorktreeBanner(app, worktree) {
+  return h('div', { class: 'worktree-banner' },
+    icon('git', 14),
+    h('span', { class: 'worktree-banner-text' },
+      h('strong', null, `Worktree · ${worktree.branch}`),
+      h('span', { class: 'worktree-banner-path', title: worktree.path }, worktree.path)),
+    h('button', {
+      class: 'button ghost small', type: 'button', attrs: { 'aria-label': 'Remove worktree' },
+      on: { click: () => app.actions.openRemoveWorktreeDialog(app.state.selectedId) },
+    }, 'Remove'));
 }
 
 function renderGitCommitBox(app, changes) {

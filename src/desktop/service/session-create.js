@@ -2,6 +2,8 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newId, ContractError } from '../../ids.js';
+import { HttpError } from './http-util.js';
+import { createManagedWorktree, normalizeWorktreeRequest, removeManagedWorktree } from './workspace-worktree.js';
 
 export async function createDesktopSession(context, body) {
   const destination = body.destination ?? { kind: 'chats' };
@@ -17,22 +19,49 @@ export async function createDesktopSession(context, body) {
     directory = join(context.paths.desktopChats, id);
     await mkdir(directory, { recursive: true, mode: 0o700 });
   } else {
-    const project = context.projects.get(normalizedDestination.projectId);
-    directory = project.directory;
+    directory = context.projects.get(normalizedDestination.projectId).directory;
+  }
+  if (normalizedDestination.kind === 'chats' && body.worktree !== undefined
+    && body.worktree !== null && body.worktree !== false) {
+    throw new HttpError(400, 'desktop_worktree_invalid', 'Worktrees are available only for project sessions.');
+  }
+  const request = body.worktree === undefined || body.worktree === null || body.worktree === false
+    ? null : normalizeWorktreeRequest(body.worktree);
+  const project = normalizedDestination.kind === 'project'
+    ? context.projects.get(normalizedDestination.projectId) : null;
+  if (request && project?.trusted === false) {
+    throw new HttpError(403, 'desktop_workspace_untrusted', 'project workspace is not trusted');
   }
   const model = body.model === undefined ? await defaultModel(context) : normalizeModel(body.model);
   if (body.goal !== undefined && body.goal !== null
     && (typeof body.goal !== 'string' || body.goal.length > 2048)) {
     throw new ContractError('work_goal_invalid', 'goal must be bounded text');
   }
-  const session = await context.sessions.create({
-    id,
-    title: typeof body.title === 'string' && body.title.trim() ? body.title : 'New chat',
-    destination: normalizedDestination,
-    directory,
-    model,
-    reviewPosture: body.reviewPosture ?? 'auto-review',
-  });
+  let worktree = null;
+  if (request && project) {
+    worktree = await createManagedWorktree({
+      repository: project.directory,
+      path: join(context.paths.desktopWorktrees, id),
+      sessionId: id,
+      branch: request.branch,
+    });
+    directory = worktree.path;
+  }
+  let session;
+  try {
+    session = await context.sessions.create({
+      id,
+      title: typeof body.title === 'string' && body.title.trim() ? body.title : 'New chat',
+      destination: normalizedDestination,
+      directory,
+      worktree,
+      model,
+      reviewPosture: body.reviewPosture ?? 'auto-review',
+    });
+  } catch (error) {
+    if (worktree) await removeManagedWorktree(worktree, { force: true, deleteBranch: true }).catch(() => undefined);
+    throw error;
+  }
   if (typeof body.goal === 'string' && body.goal.trim()) {
     await context.host.setGoal(session.id, body.goal);
   }

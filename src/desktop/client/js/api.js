@@ -54,8 +54,8 @@ export class DesktopApi {
     return this.request('PATCH', path, body);
   }
 
-  delete(path) {
-    return this.request('DELETE', path);
+  delete(path, body = {}) {
+    return this.request('DELETE', path, body);
   }
 
   async request(method, path, body = null, allowUnauthenticated = false) {

@@ -69,6 +69,7 @@ export function userDataPaths(options = {}) {
     desktopFolders: join(root, 'desktop', 'sidebar-folders.json'),
     desktopSnippets: join(root, 'desktop', 'snippets.json'),
     desktopChats: join(root, 'desktop', 'chats'),
+    desktopWorktrees: join(root, 'desktop', 'worktrees'),
     desktopTrash: join(root, 'desktop', 'trash'),
     desktopLocks: join(root, 'desktop', 'locks'),
   });

@@ -14,9 +14,11 @@ import { integrationContextObservation } from '../../integration-context-observa
 import { runtimeHookRoots, runtimeSkillRoots } from '../../startup-configuration.js';
 import { projectTranscript } from './transcript.js';
 import { addWorkTask, notifyGoalLoop, readWork, runGoalAction, updateWorkTask, writeGoal } from './session-goals.js';
-import { autoTitle, desktopContextInfo, desktopMcpStatus, desktopTrajectory, hasConnection } from './session-inspect.js';
+import { autoTitle, hasConnection } from './session-inspect.js';
 import { applyTimelineRevert, applyTimelineUnrevert, defaultForkBoundary } from './session-timeline.js';
 import { createChatDirectory, moveArtifactsToTrash, restoreArtifactsFromTrash } from './session-host-files.js';
+import { contextInfo, mcpStatus, recordedChanges, recordedDiff, sessionSkills, trajectory } from './session-host-queries.js';
+import { createSessionWorktree, removeSessionWorktree, sessionWorktreeInfo } from './session-worktrees.js';
 
 const DEFAULT_HOT_ENGINES = 12;
 const HARD_HOT_LIMIT = 64;
@@ -194,6 +196,9 @@ export class DesktopSessionHost {
 
   async setDestination(sessionId, destination) {
     const session = this.sessions.get(sessionId);
+    if (session.worktree) {
+      throw new ContractError('desktop_worktree_locked', 'destination cannot change while a worktree is attached');
+    }
     if (!session.draft) {
       throw new ContractError('desktop_destination_locked', 'destination can change only before the first prompt');
     }
@@ -353,48 +358,30 @@ export class DesktopSessionHost {
     return result;
   }
 
-  async work(sessionId) {
-    return readWork(this, sessionId);
-  }
-  async setGoal(sessionId, objective) {
-    return writeGoal(this, sessionId, objective);
-  }
-  async addTask(sessionId, title) {
-    return addWorkTask(this, sessionId, title);
-  }
-  async updateTask(sessionId, taskId, status, detail) {
-    return updateWorkTask(this, sessionId, taskId, status, detail);
+  work = (sessionId) => readWork(this, sessionId);
+  setGoal = (sessionId, objective) => writeGoal(this, sessionId, objective);
+  addTask = (sessionId, title) => addWorkTask(this, sessionId, title);
+  updateTask = (sessionId, taskId, status, detail) => updateWorkTask(this, sessionId, taskId, status, detail);
+  goalAction = (sessionId, action, body = {}) => runGoalAction(this, sessionId, action, body);
+  skills = (sessionId) => sessionSkills(this, sessionId);
+  recordedChanges = (sessionId) => recordedChanges(this, sessionId);
+  recordedDiff = (sessionId, path = null) => recordedDiff(this, sessionId, path);
+  contextInfo = (sessionId) => contextInfo(this, sessionId);
+  trajectory = (sessionId) => trajectory(this, sessionId);
+  mcpStatus = (sessionId) => mcpStatus(this, sessionId);
+  createWorktree = (sessionId, input = {}) => createSessionWorktree(this, sessionId, input);
+  removeWorktree = (sessionId, options = {}) => removeSessionWorktree(this, sessionId, options);
+  worktreeInfo = (sessionId) => sessionWorktreeInfo(this, sessionId);
+
+  async evictIdleContext(sessionId, code, message) {
+    const ctx = this.#contexts.get(sessionId);
+    if (!ctx) return;
+    this.#assertIdle(ctx, code, message);
+    await this.#evict(sessionId);
   }
 
-  async goalAction(sessionId, action, body = {}) {
-    return runGoalAction(this, sessionId, action, body);
-  }
-
-  async skills(sessionId) {
-    const ctx = await this.ensureContext(sessionId);
-    return ctx.engine.skills.catalog();
-  }
-
-  async recordedChanges(sessionId) {
-    const ctx = await this.ensureContext(sessionId);
-    return ctx.engine.tools.changeSnapshot();
-  }
-
-  async recordedDiff(sessionId, path = null) {
-    const ctx = await this.ensureContext(sessionId);
-    return ctx.engine.tools.diff(path);
-  }
-
-  async contextInfo(sessionId) {
-    return desktopContextInfo(this, sessionId);
-  }
-
-  async trajectory(sessionId) {
-    return desktopTrajectory(this, sessionId);
-  }
-
-  async mcpStatus(sessionId) {
-    return desktopMcpStatus(this, sessionId);
+  async patchSessionMetadata(sessionId, changes) {
+    return this.#patchSession(sessionId, changes);
   }
 
   async ensureContext(sessionId) {

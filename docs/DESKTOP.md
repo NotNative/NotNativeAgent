@@ -36,8 +36,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   (eye) action does. Pin or unpin from the row pin action or session menu. Pinned state,
   folder definitions, and folder assignments are durable service metadata and survive reload
   and service restart. Rename, fork, compact, revert/unrevert, archive, and delete live in
-  the session menu. The sidebar filter narrows sessions by title and destination without
-  changing session data.
+  the session menu. Project sessions can create or remove a Git worktree from the session
+  menu; worktree sessions show a worktree mark and branch in their sidebar row and keep
+  their normal Active/Projects/Pinned/Folder filing. The sidebar filter narrows sessions by
+  title and destination without changing session data.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and
   the workspace panel toggle. Transcript messages have a pin action, and Context details
@@ -61,7 +63,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **New session** — creates a durable draft before the first message. Choose destination
   (`Chats` or a trusted project), attachments, provider/model, review posture (Prompt,
   Auto-review, or Unattended), and an optional durable goal. The draft stays in the sidebar
-  and its destination can change until the first prompt is sent.
+  and its destination can change until the first prompt is sent. A trusted project draft
+  can create a Git worktree before sending; the draft then shows its worktree branch and
+  keeps that workspace fixed.
 - **Transcript** — user bubbles, a live working card while a turn runs, OpenChamber-style
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a turn fold above
   the final answer, markdown rendering, and expandable tool rows with arguments, result,
@@ -86,8 +90,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   console; PTY is deferred). Git writes run with literal pathspecs and argument arrays (no
   shell text) against the session workspace; project writes require a trusted project.
   Non-repository, clean, conflict, missing identity, unavailable, and timeout failures
-  produce bounded error messages. Commit completion and diffs refresh in the panel and
-  notify other windows with `workspace.changed`.
+  produce bounded error messages. Worktree sessions show a worktree banner with branch and
+  path plus a Remove action in Changes. Commit completion and diffs refresh in the panel
+  and notify other windows with `workspace.changed`.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
   appearance (System / Light / Dark, density, reduced motion), trusted projects, service
@@ -107,13 +112,23 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 All state stays under `~/.nna` (or `NNA_HOME`):
 
 - `desktop/projects.json` — trusted project registry.
-- `desktop/sessions.json` - durable session metadata: destination, directory, model,
-  review posture, Active/done/archive/pinned/folder assignment state, pinned context note
-  and message snapshots, goal continuation loop policy and state, draft state, and lineage.
+- `desktop/sessions.json` - durable session metadata: destination, directory, optional
+  worktree metadata (repository, managed path, branch, creation time, created-branch flag),
+  model, review posture, Active/done/archive/pinned/folder assignment state, pinned context
+  note and message snapshots, goal continuation loop policy and state, draft state, and
+  lineage.
 - `desktop/sidebar-folders.json` - durable custom sidebar folder definitions (bounded to
   100 folders, printable names up to 80 characters, unique case-insensitive names). The
   file is written atomically with owner-only permissions.
 - `desktop/chats/<sessionId>/` — managed workspaces for projectless chats.
+- `desktop/worktrees/<sessionId>/` — managed Git worktrees for worktree sessions.
+  Worktree sessions bind their worktree directory for their lifetime; the workspace root
+  does not change until the operator explicitly removes the worktree, which returns the
+  session to its project directory. Removal requires an idle session, a registered
+  worktree, and a clean checkout unless `force` is requested; the branch is kept by default,
+  and `deleteBranch` deletes only an NNA-created branch that is already merged
+  (`git branch -d`), reporting when an unmerged branch is kept. Deleting a session to
+  Recently deleted keeps its worktree and metadata so restore works.
 - `desktop/snippets.json` — durable prompt snippets (up to 100; unique case-insensitive
   names up to 64 characters, descriptions up to 160 characters, content up to 8000
   characters). The file is written atomically with owner-only permissions.
@@ -180,13 +195,23 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   pins. Mutations publish `context.pins.changed` and update the live engine context for
   the session.
 - Workspace: `/files`, `/file`, `/git/diff`, `/git/log`, `/git/stage`, `/git/unstage`,
-  `/git/commit`, `/changes`, `/recorded/diff`, `/terminals` (create, input, stop,
-  transcript). Stage and unstage take `{ "paths": ["<workspace path>"] }` (1 to 200
+  `/git/commit`, `/changes`, `/worktree`, `/recorded/diff`, `/terminals` (create, input,
+  stop, transcript). Stage and unstage take `{ "paths": ["<workspace path>"] }` (1 to 200
   literal paths); commit takes `{ "message": "..." }` (up to 4000 characters). All three
   are authenticated, bounded POST requests scoped to the session workspace and project
   trust; they return the refreshed changes snapshot and publish `workspace.changed`
   `{ "sessionId", "resource": "changes", "action" }`. Commit returns `{ "commit":
   { "hash", "subject" } }` and rejects unresolved conflicts and empty staged sets.
+- Worktrees: `GET /api/sessions/:id/worktree` returns the session's worktree metadata and
+  the bounded repository worktree list. `POST` attaches a new worktree (body optional
+  `{ "branch": "<new branch>" }`, default `nna/<sessionId>`) to a project session or draft
+  and returns `{ "session" }` with `201`; `POST /api/sessions` accepts `"worktree": true`
+  or `{ "branch": "..." }` for project sessions. `DELETE` takes bounded booleans
+  `{ "force", "deleteBranch" }`, returns `{ "session", "removal" }`, and publishes
+  `workspace.changed` `{ "sessionId", "resource": "worktree", "action" }`. Non-repository,
+  unborn-branch, existing-branch, invalid-branch, dirty, untrusted, busy, and missing
+  worktree failures use bounded error codes; branch creation runs Git through argument
+  arrays with the existing timeout and output limits.
 - Providers and settings: `/api/providers`, `/api/providers/primary`,
   `/api/providers/:id/{discover,test}`, `/api/settings`, `/api/preferences`.
 - Scheduled tasks: `GET/POST /api/scheduled-tasks`, `GET/PATCH/DELETE
@@ -206,8 +231,9 @@ results for the shared service.
 
 ## Deferred
 
-Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktrees,
-session move, Git branch create/switch UI, rich editor, PTY, STT, Lead sessions, agent-type
+Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktree
+branch switching and existing-branch checkout, session move, Git branch create/switch UI,
+rich editor, PTY, STT, Lead sessions, agent-type
 selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
 clients, custom theme packages, sidebar folder nesting, drag reordering and per-project
 folder scopes, scheduled-task existing-session targeting, cron expressions, markdown loop
