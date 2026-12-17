@@ -170,7 +170,11 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   text/plain). Skills keep `/` completion unchanged. A queued prompt stays durable in the
   service, sends after the current turn settles, and keeps steering distinct. If a queued
   dispatch fails, the item stays visible with a bounded error and retries with backoff;
-  after five failed attempts it is marked failed until removed.
+  after five failed attempts it is marked failed until removed. Both chat and new-session
+  composers auto-grow within bounded height, preserve per-session drafts, focus, and
+  selection across re-renders, sync the Send control after picker insertion, and treat IME
+  composition (including `keyCode 229`) as non-sending; a rejected or failed send keeps the
+  draft and re-enables Send.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent

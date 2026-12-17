@@ -113,6 +113,7 @@ export function installConversationActions(app, actions) {
         const response = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { content, attachments });
         if (response.accepted === false) {
           actions.toast(response.duplicate ? 'That prompt was already accepted.' : 'Session is busy.', 'warning');
+          app.renderComposer();
           return;
         }
         state.composer.drafts.set(sessionId, '');
@@ -145,6 +146,7 @@ export function installConversationActions(app, actions) {
         app.renderTranscript();
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
+        app.renderComposer();
       }
     },
     async queuePrompt(sessionId, content) {

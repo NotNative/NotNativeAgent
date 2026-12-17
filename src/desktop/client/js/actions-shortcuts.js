@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  eventToChord, isValidChord, isShortcutModifierKey, shortcutAction, shortcutConflict,
-  shortcutOverridesWith, formatChord,
+  eventToChord, isComposingKeyEvent, isValidChord, isShortcutModifierKey, shortcutAction,
+  shortcutConflict, shortcutOverridesWith, formatChord,
 } from './shortcuts.js';
 import { shortcutCaptureHint, shortcutUi } from './shortcuts-settings.js';
 
@@ -38,7 +38,7 @@ export function installShortcutActions(app, actions) {
       const ui = shortcutUi(state);
       const actionId = ui.recordingId;
       if (!actionId) return;
-      if (event.isComposing === true || event.repeat === true) return;
+      if (isComposingKeyEvent(event) || event.repeat === true) return;
       if (isShortcutModifierKey(event.key)) return;
       if (event.key === 'Escape' && event.ctrlKey !== true && event.metaKey !== true
         && event.shiftKey !== true && event.altKey !== true) {

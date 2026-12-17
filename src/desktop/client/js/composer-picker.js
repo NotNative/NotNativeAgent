@@ -2,6 +2,7 @@
 import { h, mount } from './dom.js';
 import { snippetMatches, snippetTokenAtEnd, insertSnippetToken, snippetPreview } from './snippets.js';
 import { referenceMatches, referenceTokenAtEnd, insertReferenceToken } from './composer-attachments.js';
+import { isComposingKeyEvent } from './shortcuts.js';
 
 const SLASH_QUERY = /^\/([A-Za-z0-9_-]*)$/u;
 const MAX_SKILL_ITEMS = 8;
@@ -73,6 +74,7 @@ export function createComposerPicker(app, menu, textarea, onTextChange, options 
     render();
   };
   const keydown = (event) => {
+    if (isComposingKeyEvent(event)) return false;
     if (menu.dataset.open !== 'true' || view.items.length === 0) return false;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -89,7 +91,7 @@ export function createComposerPicker(app, menu, textarea, onTextChange, options 
       move(-1);
       return true;
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       choose(view.items[view.activeIndex]);
       return true;

@@ -2,10 +2,12 @@
 import { h, icon, mount, attachmentChips, attachmentFailures, referenceChips } from './dom.js';
 import { profileFields, destinationLabel } from './state.js';
 import { sessionWorktreeLabel } from './sidebar-model.js';
-import { POSTURE_LABELS } from './composer.js';
+import { POSTURE_LABELS, autoGrow } from './composer.js';
 import { createComposerPicker } from './composer-picker.js';
 import { composerAttachmentHandlers, composerList } from './composer-attachments.js';
 import { matchesShortcut } from './shortcuts.js';
+
+const LANDING_INPUT_MAX_HEIGHT = 320;
 
 export function renderNewSession(container, app) {
   const { state } = app;
@@ -27,9 +29,18 @@ export function renderNewSession(container, app) {
   const attachments = composerList(state, 'attachments', draft.id);
   const failures = composerList(state, 'failedAttachments', draft.id);
   const references = composerList(state, 'references', draft.id);
-  const wasFocused = document.activeElement?.dataset?.role === 'landing-input';
+  const active = document.activeElement;
+  const wasFocused = active?.dataset?.role === 'landing-input';
+  const selectionStart = wasFocused ? active.selectionStart : null;
+  const selectionEnd = wasFocused ? active.selectionEnd : null;
+  const selectionDirection = wasFocused ? active.selectionDirection : null;
   const transfer = composerAttachmentHandlers(app, draft.id, () => renderNewSession(container, app));
-  const { menu, textarea } = createLandingComposerInput(app, state, draft, container, transfer);
+  const sendButton = landingSendButton(app, draft, state);
+  const syncInput = (value, input) => {
+    autoGrow(input, LANDING_INPUT_MAX_HEIGHT);
+    sendButton.disabled = draft.sending === true || !value.trim();
+  };
+  const { menu, textarea } = createLandingComposerInput(app, state, draft, container, transfer, syncInput);
   const fileInput = landingFileInput(draft, app, container);
   const modelSelect = newSessionModelSelect(app, session, draft);
   const roleSelect = newSessionRoleSelect(app, session);
@@ -45,10 +56,6 @@ export function renderNewSession(container, app) {
     } },
   }) : null;
   if (goalInput) goalInput.value = draft.goal ?? '';
-  const sendButton = landingSendButton(app, draft, state);
-  textarea.addEventListener('input', () => {
-    sendButton.disabled = draft.sending === true || !textarea.value.trim();
-  });
   const attachmentNodes = landingAttachmentNodes(container, app, draft.id, {
     attachments, references, failures,
   });
@@ -75,9 +82,13 @@ export function renderNewSession(container, app) {
       h('span', null, icon('shield', 13), 'Review posture applies to every tool call in this session.'),
       h('span', null, icon('target', 13), 'A goal and task plan are tracked as durable conversation work.')),
     fileInput));
+  autoGrow(textarea, LANDING_INPUT_MAX_HEIGHT);
   if (wasFocused) {
     textarea.focus();
-    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    if (selectionStart !== null && typeof textarea.setSelectionRange === 'function') {
+      const end = selectionEnd ?? textarea.value.length;
+      textarea.setSelectionRange(selectionStart, end, selectionDirection ?? 'none');
+    }
   }
 }
 
@@ -142,7 +153,7 @@ function landingFooter(container, app, draft, goalOpen, fileInput, modelSelect, 
     sendButton);
 }
 
-function createLandingComposerInput(app, state, draft, container, transfer) {
+function createLandingComposerInput(app, state, draft, container, transfer, onTextChange) {
   const menu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
   let picker = null;
   const textarea = h('textarea', {
@@ -152,6 +163,7 @@ function createLandingComposerInput(app, state, draft, container, transfer) {
       input: (event) => {
         state.composer.drafts.set(draft.id, event.target.value);
         picker?.update();
+        onTextChange(event.target.value, event.target);
       },
       keydown: (event) => {
         if (picker?.keydown(event) === true) return;
@@ -166,6 +178,7 @@ function createLandingComposerInput(app, state, draft, container, transfer) {
   textarea.value = state.composer.drafts.get(draft.id) ?? '';
   picker = createComposerPicker(app, menu, textarea, (value) => {
     state.composer.drafts.set(draft.id, value);
+    onTextChange(value, textarea);
   }, {
     scopeId: draft.id,
     onReference: (path) => {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount } from './dom.js';
+import { isComposingKeyEvent } from './shortcuts.js';
 
 export function enabledMenuItems(menu) {
   const items = menu?.querySelectorAll?.('.session-menu-item') ?? [];
@@ -18,7 +19,7 @@ export function menuFocusIndex(count, current, move) {
 }
 
 export function handleMenuKeydown(event, menu, closeMenu) {
-  if (!event || event.isComposing === true) return false;
+  if (!event || isComposingKeyEvent(event)) return false;
   if (event.key === 'Escape') {
     event.preventDefault?.();
     event.stopPropagation?.();

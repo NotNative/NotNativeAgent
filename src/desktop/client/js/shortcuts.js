@@ -145,8 +145,12 @@ export function shortcutConflict(preferences, actionId, chord) {
   return null;
 }
 
+export function isComposingKeyEvent(event) {
+  return Boolean(event) && (event.isComposing === true || event.keyCode === 229);
+}
+
 export function eventToChord(event, actionId) {
-  if (!event || event.isComposing === true) return null;
+  if (!event || isComposingKeyEvent(event)) return null;
   const key = String(event.key ?? '').toLowerCase();
   if (actionId === 'send') {
     if (key !== 'enter') return null;
@@ -174,13 +178,13 @@ export function chordMatchesEvent(chord, event) {
 }
 
 export function matchesShortcut(actionId, event, preferences) {
-  if (!event || event.isComposing === true) return false;
+  if (!event || isComposingKeyEvent(event)) return false;
   const shortcuts = effectiveShortcuts(preferences);
   return chordMatchesEvent(shortcuts[actionId], event);
 }
 
 export function matchGlobalShortcut(event, preferences) {
-  if (!event || event.isComposing === true) return null;
+  if (!event || isComposingKeyEvent(event)) return null;
   const shortcuts = effectiveShortcuts(preferences);
   for (const action of SHORTCUT_ACTIONS) {
     if (action.id === 'send') continue;
@@ -197,7 +201,7 @@ export function isEditableTarget(target) {
 }
 
 export function isShortcutHelpKey(event, target) {
-  if (!event || event.isComposing === true || isEditableTarget(target)) return false;
+  if (!event || isComposingKeyEvent(event) || isEditableTarget(target)) return false;
   if (event.key !== '?') return false;
   return event.ctrlKey !== true && event.metaKey !== true && event.altKey !== true;
 }

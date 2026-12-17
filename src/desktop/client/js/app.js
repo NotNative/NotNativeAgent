@@ -20,7 +20,7 @@ import { connectEventStream } from './events.js';
 import { applyAttentionCue, installAttentionTracking } from './notifications.js';
 import { applyTheme } from './themes.js';
 import { handleTranscriptClick } from './message-actions.js';
-import { isShortcutHelpKey, matchGlobalShortcut } from './shortcuts.js';
+import { isComposingKeyEvent, isShortcutHelpKey, matchGlobalShortcut } from './shortcuts.js';
 import { createMenuController } from './menu.js';
 
 const api = new DesktopApi();
@@ -535,7 +535,7 @@ function installGlobalListeners() {
       app.actions.captureShortcut(event);
       return;
     }
-    if (event.isComposing !== true) {
+    if (!isComposingKeyEvent(event)) {
       const shortcut = matchGlobalShortcut(event, state.preferences);
       if (shortcut === 'newSession') {
         event.preventDefault();
@@ -568,7 +568,7 @@ function installGlobalListeners() {
         return;
       }
     }
-    if (event.key === 'Escape' && event.isComposing !== true) {
+    if (event.key === 'Escape' && !isComposingKeyEvent(event)) {
       if (state.palette.open) app.actions.closeCommandPalette();
       else if (state.contextPopoverOpen) app.closeContextPopover();
       else if (menuController.isOpen()) app.closeSessionMenu();

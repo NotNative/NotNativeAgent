@@ -22,6 +22,8 @@ export function renderComposer(root, app) {
   const active = document.activeElement;
   const restoreFocus = active?.dataset?.role === 'composer-input';
   const selectionStart = restoreFocus ? active.selectionStart : null;
+  const selectionEnd = restoreFocus ? active.selectionEnd : null;
+  const selectionDirection = restoreFocus ? active.selectionDirection : null;
   const draft = state.composer.drafts.get(sessionId) ?? '';
   const attachments = composerList(state, 'attachments', sessionId);
   const failures = composerList(state, 'failedAttachments', sessionId);
@@ -56,6 +58,8 @@ export function renderComposer(root, app) {
   textarea.value = draft;
   picker = createComposerPicker(app, slashMenu, textarea, (value) => {
     state.composer.drafts.set(sessionId, value);
+    autoGrow(textarea);
+    updateSendState(sendButton, textarea, running, mode);
   }, {
     scopeId: sessionId,
     onReference: (path) => {
@@ -97,7 +101,10 @@ export function renderComposer(root, app) {
   updateSendState(sendButton, textarea, running, mode);
   if (restoreFocus) {
     textarea.focus();
-    if (selectionStart !== null) textarea.setSelectionRange(selectionStart, selectionStart);
+    if (selectionStart !== null && typeof textarea.setSelectionRange === 'function') {
+      const end = selectionEnd ?? selectionStart;
+      textarea.setSelectionRange(selectionStart, end, selectionDirection ?? 'none');
+    }
   }
 }
 
@@ -162,6 +169,7 @@ function composerFileInput(app, sessionId, root) {
 }
 
 export async function submitComposer(app, sessionId, textarea, sendButton) {
+  if (sendButton?.disabled === true) return;
   let content = expandSnippets(textarea.value.trim(), app.state.snippets);
   if (!content) return;
   sendButton.disabled = true;
@@ -308,7 +316,7 @@ function updateSendState(button, textarea, running, mode = 'steer') {
   button.setAttribute('aria-label', sendLabel(running, mode));
 }
 
-function autoGrow(textarea) {
+export function autoGrow(textarea, maxHeight = 220) {
   textarea.style.height = 'auto';
-  textarea.style.height = `${Math.min(textarea.scrollHeight, 220)}px`;
+  textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
 }

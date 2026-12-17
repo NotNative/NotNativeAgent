@@ -652,7 +652,7 @@ a:hover { text-decoration: underline; }
   padding: 16px 16px 12px; box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 8px;
 }
 .landing-composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent), var(--shadow-md); }
-.landing-input { width: 100%; border: 0; outline: none; resize: vertical; background: transparent; font-size: 16.5px; line-height: 1.55; min-height: 86px; }
+.landing-input { width: 100%; border: 0; outline: none; resize: none; background: transparent; font-size: 16.5px; line-height: 1.55; min-height: 86px; max-height: 320px; overflow-y: auto; }
 .landing-goal { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); color: var(--warning); }
 .goal-input { flex: 1; border: 0 !important; background: transparent !important; padding: 0 !important; box-shadow: none !important; font-size: 13px; }
 .landing-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
