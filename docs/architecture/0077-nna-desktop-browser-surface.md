@@ -203,11 +203,11 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   state.
 - The Browser workspace panel previews loopback or HTTPS pages in a sandboxed iframe with
   a per-session address persisted in browser storage. The client validates addresses
-  (HTTPS anywhere, HTTP only on loopback hosts, no embedded credentials, at most 2048
-  characters) and always keeps an Open in new tab link as fallback; the static asset
-  Content Security Policy allows only same-origin, HTTPS, and loopback HTTP `frame-src`
-  targets. The preview remains presentation state and does not authorize workspace or
-  session mutations.
+  (HTTPS anywhere, HTTP only on `localhost`, `*.localhost`, `127.0.0.1`, or `[::1]`, no
+  embedded credentials, at most 2048 characters) and always keeps an Open in new tab link
+  as fallback; the static asset Content Security Policy allows only same-origin, HTTPS,
+  and those same loopback HTTP `frame-src` targets. The preview remains presentation state
+  and does not authorize workspace or session mutations.
 
 ## Compatibility
 

@@ -168,7 +168,7 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   frames, and recorded `cols`/`rows` resize metadata; PTY is deferred), and **Browser**
   (a per-session local preview with address bar, Go, Reload, Clear, a sandboxed iframe,
   and an always-present Open in new tab link fallback). Preview addresses allow `https`
-  anywhere or `http` only on loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`,
+  anywhere or `http` only on loopback hosts (`localhost`, `*.localhost`, `127.0.0.1`,
   `[::1]`), reject embedded credentials and addresses over 2048 characters, and persist
   per session in browser storage after validation; the preview iframe uses
   `referrerpolicy="no-referrer"` and a sandbox, and the static Content Security Policy

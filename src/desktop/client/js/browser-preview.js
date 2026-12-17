@@ -37,13 +37,11 @@ export function normalizeBrowserUrl(input, options = {}) {
   return { ok: true, url: url.href };
 }
 
+// Why: the static CSP frame-src can name these exact loopback hosts but not a 127/8 range.
 export function isLoopbackPreviewHost(hostname) {
   const host = String(hostname ?? '').trim().toLowerCase();
-  if (host === 'localhost' || host === '[::1]' || host === '::1') return true;
-  if (host.endsWith('.localhost') && host.length > '.localhost'.length) return true;
-  const match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host);
-  if (!match) return false;
-  return match.slice(1).every((part) => Number.parseInt(part, 10) <= 255);
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1') return true;
+  return host.endsWith('.localhost') && host.length > '.localhost'.length;
 }
 
 export function browserStorageKey(sessionId) {

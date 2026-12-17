@@ -143,7 +143,8 @@ test('browser preview URL validation enforces loopback, HTTPS, bounds, and crede
   assert.equal(normalizeBrowserUrl('http://localhost:3000').url, 'http://localhost:3000/');
   assert.equal(normalizeBrowserUrl(' localhost:5173/app?x=1#top ').url, 'http://localhost:5173/app?x=1#top');
   assert.equal(normalizeBrowserUrl('http://127.0.0.1:8080').url, 'http://127.0.0.1:8080/');
-  assert.equal(normalizeBrowserUrl('http://127.42.0.9:80').url, 'http://127.42.0.9/');
+  assert.equal(normalizeBrowserUrl('http://127.42.0.9:80').ok, false);
+  assert.equal(normalizeBrowserUrl('http://127.0.0.2:80').ok, false);
   assert.equal(normalizeBrowserUrl('http://[::1]:3000').url, 'http://[::1]:3000/');
   assert.equal(normalizeBrowserUrl('http://dev.localhost:3000').url, 'http://dev.localhost:3000/');
   assert.equal(normalizeBrowserUrl('https://example.com/docs').url, 'https://example.com/docs');
@@ -164,7 +165,8 @@ test('browser preview URL validation enforces loopback, HTTPS, bounds, and crede
   assert.equal(normalizeBrowserUrl('https://').ok, false);
   assert.equal(isLoopbackPreviewHost('localhost'), true);
   assert.equal(isLoopbackPreviewHost('127.0.0.1'), true);
-  assert.equal(isLoopbackPreviewHost('127.255.255.255'), true);
+  assert.equal(isLoopbackPreviewHost('127.0.0.2'), false);
+  assert.equal(isLoopbackPreviewHost('127.255.255.255'), false);
   assert.equal(isLoopbackPreviewHost('127.300.0.1'), false);
   assert.equal(isLoopbackPreviewHost('127.0.0'), false);
   assert.equal(isLoopbackPreviewHost('[::1]'), true);
@@ -360,10 +362,21 @@ test('desktop static assets allow loopback and HTTPS preview frames in CSP', asy
   assert.equal(response.status, 200);
   const csp = response.headers.get('content-security-policy');
   assert.match(csp, /default-src 'self'/u);
-  assert.match(csp, /frame-src [^;]*https:/u);
-  assert.match(csp, /frame-src [^;]*http:\/\/localhost:\*/u);
-  assert.match(csp, /frame-src [^;]*http:\/\/127\.0\.0\.1:\*/u);
-  assert.match(csp, /frame-src [^;]*http:\/\/\[::1\]:\*/u);
+  const frameSrcMatch = /(?:^|;)\s*frame-src\s+([^;]*)/u.exec(csp);
+  assert.ok(frameSrcMatch, `frame-src is missing from CSP: ${csp}`);
+  const frameTokens = frameSrcMatch[1].trim().split(/\s+/u).filter(Boolean);
+  assert.ok(frameTokens.includes('https:'));
+  const acceptedLoopback = [
+    ['http://localhost:3000', 'http://localhost:*'],
+    ['http://dev.localhost:3000', 'http://*.localhost:*'],
+    ['http://127.0.0.1:8080', 'http://127.0.0.1:*'],
+    ['http://[::1]:3000', 'http://[::1]:*'],
+  ];
+  for (const [input, expectedToken] of acceptedLoopback) {
+    const normalized = normalizeBrowserUrl(input);
+    assert.equal(normalized.ok, true, `${input} should be accepted`);
+    assert.ok(frameTokens.includes(expectedToken), `${normalized.url} needs ${expectedToken} in frame-src`);
+  }
   const script = await fetch(`${service.baseUrl}/js/browser-panel.js`);
   assert.equal(script.status, 200);
 });
