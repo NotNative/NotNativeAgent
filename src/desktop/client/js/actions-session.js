@@ -409,37 +409,51 @@ export function installSessionLifecycleActions(app, actions) {
   });
 }
 
+function waitingBusyState(state) {
+  if (!state.waitingDock) {
+    state.waitingDock = { selectedId: null, busyId: null, busyAction: null };
+  }
+  return state.waitingDock;
+}
+
+function beginWaitingBusy(state, waitingId, action) {
+  const dock = waitingBusyState(state);
+  dock.busyId = waitingId;
+  dock.busyAction = action;
+}
+
+function endWaitingBusy(state, waitingId) {
+  const dock = state.waitingDock;
+  if (!dock || dock.busyId !== waitingId) return;
+  dock.busyId = null;
+  dock.busyAction = null;
+}
+
 export function installWaitingActions(app, actions) {
   const { state, api } = app;
+  async function submitWaiting(waitingId, action, path, body) {
+    const sessionId = state.selectedId;
+    if (!sessionId || waitingBusyState(state).busyId === waitingId) return;
+    beginWaitingBusy(state, waitingId, action);
+    app.renderWaitingDock?.();
+    try {
+      await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/waiting/${encodeURIComponent(waitingId)}/${path}`, body);
+    } catch (error) {
+      actions.toast(error.message || error.code, 'error');
+    } finally {
+      endWaitingBusy(state, waitingId);
+      app.renderWaitingDock?.();
+    }
+  }
   Object.assign(actions, {
-    async decidePermission(waitingId, choice, toolRequestId) {
-      const sessionId = state.selectedId;
-      if (!sessionId) return;
-      try {
-        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/waiting/${encodeURIComponent(waitingId)}/decision`, {
-          choice, tool_request_id: toolRequestId,
-        });
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+    decidePermission(waitingId, choice, toolRequestId) {
+      return submitWaiting(waitingId, 'decision', 'decision', { choice, tool_request_id: toolRequestId });
     },
-    async answerQuestion(waitingId, answers) {
-      const sessionId = state.selectedId;
-      if (!sessionId) return;
-      try {
-        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/waiting/${encodeURIComponent(waitingId)}/question`, { answers });
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+    answerQuestion(waitingId, answers) {
+      return submitWaiting(waitingId, 'question', 'question', { answers });
     },
-    async declineQuestion(waitingId) {
-      const sessionId = state.selectedId;
-      if (!sessionId) return;
-      try {
-        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/waiting/${encodeURIComponent(waitingId)}/decline`, { reason: 'dismissed' });
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+    declineQuestion(waitingId) {
+      return submitWaiting(waitingId, 'decline', 'decline', { reason: 'dismissed' });
     },
   });
 }

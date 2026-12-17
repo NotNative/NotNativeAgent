@@ -155,9 +155,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   a confirmation dialog (both fork and revert wait for an idle session), and the context
   pin action.
 - **Waiting dock** — one slot above the composer, in priority order: reviewer
-  permission/escalation, NNA question, and any remaining attachment notice. Operator waits
-  have no fixed timeout; they end on answer/decline or when the turn is cancelled or
-  invalidated.
+  permission/escalation, NNA question, and any remaining attachment notice. One request
+  card is shown at a time; when several requests wait, numbered queue tabs switch between
+  them without answering, and permissions stay ahead of questions by default. The card
+  states clearly that the wait has no timeout and ends on answer/decline or when the turn
+  is cancelled or invalidated. Permission choices are native buttons with a focusable
+  arguments pane; questions use labelled option groups, per-question custom-answer labels,
+  Enter to submit a single-question custom answer, and Ctrl/Cmd+Enter to submit. In-flight
+  responses disable the card and ignore duplicate submissions until the request settles.
+  Narrow viewports wrap queue tabs and stretch actions without horizontal overflow.
 - **Composer** — text, explicit **Steer** or **Queue** while a turn runs, cancel, `/`
   skills completion, `#` snippet completion, `@` file references, attachments, per-session
   model selector, review-posture selector, and a queued-follow-up list with per-item remove
