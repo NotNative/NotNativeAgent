@@ -8,58 +8,10 @@ import {
   contextSourcesSummaryText, mcpStateLabel, mcpStateTone, outcomeTokenBreakdown,
   tokenSummaryText, turnHasSources, turnSourceSummaryText, workspaceLabel,
 } from './context-details.js';
+import { renderTrajectoryView } from './trajectory.js';
 
 export function renderTrajectory(container, app) {
-  const data = app.state.sessionData.get(app.state.selectedId);
-  if (!data) return;
-  if (!data.trajectoryLoaded && !data.trajectory) {
-    mount(container, h('div', { class: 'view-state' }, h('span', { class: 'spinner' }), 'Loading trajectory…'));
-    return;
-  }
-  const trajectory = data.trajectory;
-  if (!trajectory) {
-    mount(container, h('div', { class: 'view-state error' }, icon('alert'), data.error ?? 'Trajectory is unavailable.'));
-    return;
-  }
-  const outcome = trajectory.outcome;
-  const records = trajectory.records ?? [];
-  const audit = [
-    ...(trajectory.reviewerAudit ?? []).map((entry) => ({ family: 'reviewer', entry })),
-    ...(trajectory.governanceAudit ?? []).map((entry) => ({ family: 'governance', entry })),
-  ];
-  mount(container, h('div', { class: 'view-scroll trajectory-view' },
-    h('div', { class: 'view-head' },
-      h('div', null, h('h2', null, 'Trajectory'), h('p', null, 'Behind-the-scenes evidence record for this session.')),
-      h('button', { class: 'button secondary small', type: 'button', on: { click: () => {
-        void app.actions.loadTrajectory(true);
-      } } },
-        icon('refresh', 13), 'Refresh')),
-    h('div', { class: 'stat-grid' },
-      statCard('Health', trajectory.health?.status ?? 'unknown'),
-      statCard('Turn outcome', outcome?.outcome ?? 'none yet'),
-      statCard('Journal records', String(trajectory.records?.length ?? 0)),
-      statCard('Audit entries', String(audit.length))),
-    outcome ? h('div', { class: 'view-card' },
-      h('h3', null, 'Latest turn result'),
-      h('div', { class: 'key-values' },
-        keyValue('Outcome', outcome.outcome ?? 'unknown'),
-        keyValue('Turn', outcome.turn_id ?? '—'),
-        keyValue('Failure', outcome.failure?.code ?? outcome.failure?.message ?? 'none'),
-        keyValue('Usage', outcome.usage ? prettyCompact(outcome.usage) : 'not reported')),
-      h('pre', { class: 'detail-pre' }, prettyJson(outcome))) : null,
-    h('div', { class: 'view-card' },
-      h('h3', null, 'Reviewer and governance audit'),
-      audit.length === 0 ? h('p', { class: 'muted' }, 'No reviewer or governance decisions recorded yet.')
-        : h('div', { class: 'audit-list' }, audit.map(({ family, entry }) => h('details', { class: 'audit-row' },
-          h('summary', null, h('span', { class: 'badge subtle' }, family), h('span', null, auditSummary(entry))),
-          h('pre', { class: 'detail-pre' }, prettyJson(entry)))))),
-    h('div', { class: 'view-card' },
-      h('h3', null, 'Journal records'),
-      records.length === 0 ? h('p', { class: 'muted' }, 'This session has no journal records yet.')
-        : h('div', { class: 'record-list' }, records.slice().reverse().map((record) => h('details', { class: 'record-row' },
-          h('summary', null, h('span', { class: 'record-seq' }, `#${record.sequence}`), h('span', { class: 'badge subtle' }, record.type),
-            h('span', { class: 'record-brief' }, recordBrief(record.payload))),
-          h('pre', { class: 'detail-pre' }, prettyJson(record.payload))))))));
+  renderTrajectoryView(container, app);
 }
 
 export function renderContext(container, app) {

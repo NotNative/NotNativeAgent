@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../../ids.js';
-import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util.js';
+import { readJsonBody, sendJson, HttpError, methodNotAllowed, queryInteger } from './http-util.js';
+import { TRAJECTORY_LIMITS } from './trajectory-evidence.js';
 import { createDesktopSession, normalizeModel } from './session-create.js';
 import { dispatchScheduledTaskRequest } from './routes-scheduled.js';
 import { dispatchMessageQueueRequest } from './routes-queue.js';
@@ -152,7 +153,11 @@ async function dispatchSession(context, request, response, match, url) {
     if (request.method !== 'GET') throw methodNotAllowed(['GET']);
     return sendJson(response, 200, await context.host.contextSources(id));
   }
-  if (['messages', 'context', 'trajectory', 'mcp', 'skills', 'work'].includes(action)
+  if (action === 'trajectory' && subaction === null) {
+    if (request.method !== 'GET') throw methodNotAllowed(['GET']);
+    return sendJson(response, 200, await context.host.trajectory(id, trajectoryQuery(url)));
+  }
+  if (['messages', 'context', 'mcp', 'skills', 'work'].includes(action)
     && request.method === 'GET' && subaction === null) {
     return sendJson(response, 200, await sessionRead(context, id, action));
   }
@@ -170,10 +175,18 @@ async function dispatchSession(context, request, response, match, url) {
   return dispatchSessionAction(context, request, response, id, action, subaction);
 }
 
+function trajectoryQuery(url) {
+  return {
+    family: url.searchParams.get('family') ?? 'all',
+    query: url.searchParams.get('q') ?? '',
+    limit: queryInteger(url, 'limit', TRAJECTORY_LIMITS.defaultLimit, 1, TRAJECTORY_LIMITS.maxLimit),
+    cursor: queryInteger(url, 'cursor', 0, 0, TRAJECTORY_LIMITS.maxCursor),
+  };
+}
+
 async function sessionRead(context, id, action) {
   if (action === 'messages') return context.host.messages(id);
   if (action === 'context') return context.host.contextInfo(id);
-  if (action === 'trajectory') return context.host.trajectory(id);
   if (action === 'mcp') return context.host.mcpStatus(id);
   if (action === 'skills') return { skills: await context.host.skills(id) };
   return { work: await context.host.work(id) };

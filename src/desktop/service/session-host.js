@@ -375,7 +375,7 @@ export class DesktopSessionHost {
   recordedDiff = (sessionId, path = null) => recordedDiff(this, sessionId, path);
   contextInfo = (sessionId) => contextInfo(this, sessionId);
   contextSources = (sessionId) => contextSources(this, sessionId);
-  trajectory = (sessionId) => trajectory(this, sessionId);
+  trajectory = (sessionId, options = {}) => trajectory(this, sessionId, options);
   mcpStatus = (sessionId) => mcpStatus(this, sessionId);
   discardAttachment = (sessionId, uploadId) => discardAttachment(this, sessionId, uploadId);
   createWorktree = (sessionId, input = {}) => createSessionWorktree(this, sessionId, input);

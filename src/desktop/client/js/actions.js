@@ -16,6 +16,7 @@ import { installWorktreeActions } from './actions-worktree.js';
 import { installProjectActionActions } from './actions-project-actions.js';
 import { installNotificationActions } from './actions-notifications.js';
 import { installOverviewActions } from './actions-overview.js';
+import { installTrajectoryActions } from './actions-trajectory.js';
 
 export function createActions(app) {
   const actions = {};
@@ -34,6 +35,7 @@ export function createActions(app) {
   installTranscriptActions(app, actions);
   installMessageActions(app, actions);
   installViewActions(app, actions);
+  installTrajectoryActions(app, actions);
   installPanelActions(app, actions);
   installFileActions(app, actions);
   installDiffActions(app, actions);

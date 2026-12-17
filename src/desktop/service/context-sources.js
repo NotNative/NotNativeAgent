@@ -450,7 +450,7 @@ function summarizeWorkspace(session) {
   };
 }
 
-function tokenSummary(usage) {
+export function tokenSummary(usage) {
   if (!plainRecord(usage)) return null;
   const input = firstNonNegative(usage, ['prompt_tokens', 'input_tokens']);
   const output = firstNonNegative(usage, ['completion_tokens', 'output_tokens']);

@@ -545,22 +545,5 @@ export function installViewActions(app, actions) {
         renderContextSourceViews(app, sessionId);
       }
     },
-    async loadTrajectory(force = false) {
-      const sessionId = state.selectedId;
-      if (!sessionId) return;
-      const data = ensureSessionData(sessionId);
-      if (data.trajectoryLoaded && !force) return;
-      if (state.view === 'trajectory') app.renderCenterView();
-      try {
-        const trajectory = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/trajectory`);
-        data.trajectory = trajectory;
-        data.trajectoryLoaded = true;
-        if (state.selectedId === sessionId && state.view === 'trajectory') app.renderCenterView();
-      } catch (error) {
-        data.trajectory = null;
-        data.error = error.message || error.code;
-        actions.toast(data.error, 'error');
-      }
-    },
   });
 }

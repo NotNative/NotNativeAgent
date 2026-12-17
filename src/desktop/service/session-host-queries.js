@@ -25,8 +25,8 @@ export function contextSources(host, sessionId) {
   return desktopContextSources(host, sessionId);
 }
 
-export function trajectory(host, sessionId) {
-  return desktopTrajectory(host, sessionId);
+export function trajectory(host, sessionId, options = {}) {
+  return desktopTrajectory(host, sessionId, options);
 }
 
 export function mcpStatus(host, sessionId) {

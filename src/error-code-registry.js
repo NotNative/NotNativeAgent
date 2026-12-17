@@ -159,6 +159,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'desktop_queue_rejected',
     'desktop_queue_store_invalid',
     'desktop_search_invalid',
+    'desktop_trajectory_invalid',
     'desktop_snippet_capacity',
     'desktop_snippet_exists',
     'desktop_snippet_invalid',

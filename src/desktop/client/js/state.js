@@ -109,6 +109,12 @@ export function newSessionData(session = null) {
     sourcesError: null,
     trajectory: null,
     trajectoryLoaded: false,
+    trajectoryLoading: false,
+    trajectoryError: null,
+    trajectoryFamily: 'all',
+    trajectoryQuery: '',
+    trajectorySelected: new Set(),
+    trajectoryRequestSeq: 0,
     error: null,
   };
 }

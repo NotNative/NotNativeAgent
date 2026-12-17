@@ -142,6 +142,16 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   details also render a latest-turn token breakdown, and the context popover adds
   workspace identity, latest token summary, and a compact sources summary while loading
   only on demand. Sources remain non-authoritative evidence.
+- The Trajectory view is a bounded evidence explorer over the durable session journal and
+  reviewer/governance audit snapshots, exposed by authenticated GET-only
+  `/api/sessions/:id/trajectory`. Event families classify journal record types and audit
+  entries; bounded `family`, `q`, `limit`, and `cursor` query parameters filter and page
+  the newest 2000 scanned journal records and 200 audit entries per source. The endpoint
+  preserves raw journal payloads and audit entries unchanged, returns token and measured
+  latency totals from recorded evidence only, and marks review decisions for client
+  highlighting. The client renders loading, error, empty, and load-more states plus
+  selection, clipboard copy, and faithful JSON export; trajectory evidence remains
+  non-authoritative.
 - Transcript message actions reuse the existing idle-only session `fork` and `revert`
   endpoints with a positional message boundary (`sessionId:message:itemIndex`), so forks
   and reverts keep the same journal, authority, and idle checks as the session menu. Copy,

@@ -70,6 +70,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   prompt through normal ingress after a turn settles while the goal stays active, stopping
   on completion, cancellation, operator wait, needs-input outcome, failure, archive, or
   the turn limit.
+  The **Trajectory** view is an evidence explorer over the durable journal and
+  reviewer/governance audit records. It classifies entries by event family (turn, tool,
+  review, recovery, compaction, other), supports bounded text search and family filters,
+  loads paged evidence from the newest scanned records, expands structured payload and
+  audit details, highlights reviewer and governance decisions, summarizes recorded token
+  and latency evidence, and copies or exports selected entries as faithful JSON.
+  `GET /api/sessions/:id/trajectory` accepts bounded `family`, `q`, `limit`, and `cursor`
+  query parameters; scans keep the newest 2000 journal records and 200 audit entries per
+  source and preserve raw payloads and audit entries unchanged.
   The chat view also shows a compact collapsible **Work** panel near the composer with
   the durable goal and ordered tasks, live status badges, goal editing and completion
   controls, task status controls, add-goal/task inputs, and a clear-work action. It stays
@@ -267,6 +276,11 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   settles.
 - Session data: `/model`, `/posture`, `/work`, `/work/goal`, `/work/tasks`, `/skills`,
   `/context`, `/context-sources`, `/trajectory`, `/mcp`. `GET
+  /api/sessions/:id/trajectory` is GET-only, authenticated, and bounded: optional `family`
+  (all, turn, tool, review, recovery, compaction, other), `q` (up to 200 characters),
+  `limit` (1–200, default 50), and `cursor` (non-negative offset) filter and page the
+  evidence explorer while preserving raw journal payloads and audit entries; token totals
+  and measured tool/reviewer latency come from recorded evidence only. `GET
   /api/sessions/:id/context-sources` is a read-only, GET-only bounded projection (newest
   16 of at most 64 scanned turns, at most 8 items per category, 12 MCP servers, 12
   catalog skills, 16 loaded skills, 128 tool calls per turn, bounded/redacted text) and
