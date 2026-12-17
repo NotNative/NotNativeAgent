@@ -124,8 +124,12 @@ export function installDiffActions(app, actions) {
     async refreshChanges() {
       if (!state.selectedId) return;
       try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/changes`);
+        const result = await api.get(gitSessionPath(state.selectedId, '/changes'));
         state.right.changes = result;
+        state.right.gitError = null;
+        if (state.right.diff && !(result.files ?? []).some((file) => file.path === state.right.diff.path)) {
+          state.right.diff = null;
+        }
         app.renderRightPanel();
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
@@ -136,11 +140,11 @@ export function installDiffActions(app, actions) {
       state.right.diff = { path, loading: true, diff: '', source: 'git' };
       app.renderRightPanel();
       try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/git/diff?path=${encodeURIComponent(path)}`);
+        const result = await api.get(gitSessionPath(state.selectedId, `/git/diff?path=${encodeURIComponent(path)}`));
         if (result.repository && (result.diff || result.untracked)) {
           state.right.diff = { path, loading: false, diff: result.diff, source: 'git', untracked: result.untracked === true };
         } else {
-          const recorded = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/recorded/diff?path=${encodeURIComponent(path)}`);
+          const recorded = await api.get(gitSessionPath(state.selectedId, `/recorded/diff?path=${encodeURIComponent(path)}`));
           state.right.diff = { path, loading: false, diff: recorded.diff ?? '', source: 'recorded' };
         }
       } catch (error) {
@@ -157,7 +161,7 @@ export function installDiffActions(app, actions) {
       state.right.diff = { path, loading: true, diff: '', source: 'recorded' };
       app.renderRightPanel();
       try {
-        const recorded = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/recorded/diff?path=${encodeURIComponent(path)}`);
+        const recorded = await api.get(gitSessionPath(state.selectedId, `/recorded/diff?path=${encodeURIComponent(path)}`));
         state.right.diff = { path, loading: false, diff: recorded.diff ?? '', source: 'recorded' };
       } catch (error) {
         state.right.diff = { path, loading: false, diff: '', error: error.message || error.code };
@@ -165,6 +169,98 @@ export function installDiffActions(app, actions) {
       app.renderRightPanel();
     },
   });
+}
+
+export function installGitWriteActions(app, actions) {
+  const { state } = app;
+  Object.assign(actions, {
+    async stagePaths(paths) {
+      if (!Array.isArray(paths) || paths.length === 0) return false;
+      return runGitMutation(app, actions, '/git/stage', { paths }, null);
+    },
+    async unstagePaths(paths) {
+      if (!Array.isArray(paths) || paths.length === 0) return false;
+      return runGitMutation(app, actions, '/git/unstage', { paths }, null);
+    },
+    async stageFile(path) {
+      return actions.stagePaths([path]);
+    },
+    async unstageFile(path) {
+      return actions.unstagePaths([path]);
+    },
+    async stageAll() {
+      const files = state.right.changes?.files ?? [];
+      const paths = files.filter((file) => file.unstaged).map((file) => file.path);
+      if (paths.length === 0) return false;
+      return actions.stagePaths(paths);
+    },
+    async unstageAll() {
+      const files = state.right.changes?.files ?? [];
+      const paths = files.filter((file) => file.staged).map((file) => file.path);
+      if (paths.length === 0) return false;
+      return actions.unstagePaths(paths);
+    },
+    async commitChanges(message = state.right.commitMessage) {
+      if (!state.selectedId || state.right.gitBusy) return false;
+      const text = typeof message === 'string' ? message : '';
+      if (!text.trim()) {
+        state.right.gitError = 'Enter a commit message before committing.';
+        app.renderRightPanel();
+        return false;
+      }
+      return runGitMutation(app, actions, '/git/commit', { message: text }, (result) => {
+        state.right.commitMessage = '';
+        const hash = result.commit?.hash ?? '';
+        actions.toast(hash ? `Committed ${hash.slice(0, 7)}.` : 'Changes committed.', 'success');
+      });
+    },
+    setCommitMessage(value) {
+      state.right.commitMessage = typeof value === 'string' ? value : '';
+    },
+  });
+}
+
+function gitSessionPath(sessionId, suffix) {
+  return `/api/sessions/${encodeURIComponent(sessionId)}${suffix}`;
+}
+
+function failGit(app, actions, error) {
+  const { state } = app;
+  const message = error?.message || error?.code || 'Git request failed.';
+  state.right.gitBusy = false;
+  state.right.gitError = message;
+  actions.toast(message, 'error');
+  app.renderRightPanel();
+  return false;
+}
+
+async function syncGitChanges(app, actions, changes) {
+  const { state } = app;
+  state.right.changes = changes;
+  const diffPath = state.right.diff?.path ?? null;
+  if (diffPath) {
+    const stillChanged = (changes?.files ?? []).some((file) => file.path === diffPath);
+    if (stillChanged) await actions.openDiff(diffPath);
+    else state.right.diff = null;
+  }
+  app.renderRightPanel();
+}
+
+async function runGitMutation(app, actions, suffix, body, onSuccess) {
+  const { state, api } = app;
+  if (!state.selectedId || state.right.gitBusy) return false;
+  state.right.gitBusy = true;
+  state.right.gitError = null;
+  app.renderRightPanel();
+  try {
+    const result = await api.post(gitSessionPath(state.selectedId, suffix), body);
+    state.right.gitBusy = false;
+    if (onSuccess) onSuccess(result);
+    await syncGitChanges(app, actions, result.changes);
+    return true;
+  } catch (error) {
+    return failGit(app, actions, error);
+  }
 }
 
 export function installTerminalActions(app, actions) {

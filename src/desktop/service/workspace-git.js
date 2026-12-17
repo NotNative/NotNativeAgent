@@ -3,12 +3,17 @@ import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { ContractError } from '../../ids.js';
+import { HttpError } from './http-util.js';
 
 const GIT_TIMEOUT_MS = 20_000;
 const MAX_GIT_OUTPUT = 1_000_000;
 const MAX_STATUS_FILES = 200;
 const MAX_DIFF_BYTES = 500_000;
 const MAX_UNTRACKED_LINES = 20_000;
+const MAX_GIT_PATHS = 200;
+const MAX_COMMIT_MESSAGE = 4_000;
+const MAX_ERROR_TEXT = 500;
+const CONFLICT_STATUS_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 
 export async function gitStatus(root) {
   const probe = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
@@ -53,6 +58,47 @@ export async function gitLog(root) {
   return { repository: true, commits };
 }
 
+export async function gitStage(root, paths) {
+  const normalized = normalizeGitPaths(paths);
+  await requireRepository(root);
+  const result = await runGit(root, ['--literal-pathspecs', 'add', '--', ...normalized]);
+  if (result.code !== 0) throw gitFailure(result, 'Stage failed');
+  return normalized;
+}
+
+export async function gitUnstage(root, paths) {
+  const normalized = normalizeGitPaths(paths);
+  await requireRepository(root);
+  const head = await runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  const args = head.code === 0
+    ? ['--literal-pathspecs', 'restore', '--staged', '--', ...normalized]
+    : ['--literal-pathspecs', 'rm', '--cached', '--quiet', '--ignore-unmatch', '-r', '--', ...normalized];
+  const result = await runGit(root, args);
+  if (result.code !== 0) throw gitFailure(result, 'Unstage failed');
+  return normalized;
+}
+
+export async function gitCommit(root, message) {
+  const text = normalizeCommitMessage(message);
+  await requireRepository(root);
+  const conflicts = await runGit(root, ['ls-files', '-u']);
+  if (conflicts.code !== 0) throw gitFailure(conflicts, 'Commit failed');
+  if (conflicts.stdout.trim()) {
+    throw new HttpError(409, 'desktop_git_conflict', 'Resolve merge conflicts before committing.');
+  }
+  const staged = await runGit(root, ['diff', '--cached', '--quiet']);
+  if (staged.code === 0) {
+    throw new HttpError(409, 'desktop_git_nothing_staged', 'Stage at least one change before committing.');
+  }
+  if (staged.code !== 1) throw gitFailure(staged, 'Commit failed');
+  const result = await runGit(root, ['commit', '-m', text]);
+  if (result.code !== 0) throw commitFailure(result);
+  const head = await runGit(root, ['rev-parse', 'HEAD']);
+  if (head.code !== 0) throw gitFailure(head, 'Commit failed');
+  const hash = head.stdout.trim();
+  return { hash, subject: text.split('\n')[0].slice(0, 200) };
+}
+
 function parsePorcelain(output) {
   const tokens = output.split('\0');
   const entries = [];
@@ -62,9 +108,92 @@ function parsePorcelain(output) {
     const code = token.slice(0, 2);
     const path = token.slice(3).replaceAll('\\', '/');
     if (code[0] === 'R' || code[0] === 'C') index += 1;
-    entries.push({ path, status: code.trim() || 'M', staged: code[0] !== ' ' && code[0] !== '?', unstaged: code[1] !== ' ' });
+    entries.push({
+      path,
+      status: code.trim() || 'M',
+      staged: code[0] !== ' ' && code[0] !== '?',
+      unstaged: code[1] !== ' ',
+      conflicted: CONFLICT_STATUS_CODES.has(code),
+    });
   }
   return entries;
+}
+
+async function requireRepository(root) {
+  const probe = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
+  if (probe.code === 127) {
+    throw new HttpError(503, 'desktop_git_unavailable', 'Git is not available on this machine.');
+  }
+  if (probe.code === 124) {
+    throw new HttpError(504, 'desktop_git_timeout', 'Git did not answer before the timeout.');
+  }
+  if (probe.code !== 0 || probe.stdout.trim() !== 'true') {
+    throw new HttpError(409, 'desktop_git_not_repository', 'The session workspace is not a Git repository.');
+  }
+}
+
+function normalizeGitPaths(paths) {
+  if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_GIT_PATHS) {
+    throw new HttpError(400, 'desktop_git_invalid', `paths must contain 1 to ${MAX_GIT_PATHS} workspace paths`);
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const path of paths) {
+    const normalized = normalizeRelativePath(path);
+    if (normalized === '.') {
+      throw new ContractError('desktop_path_invalid', 'file path is invalid');
+    }
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    unique.push(normalized);
+  }
+  return unique;
+}
+
+function normalizeCommitMessage(message) {
+  if (typeof message !== 'string') {
+    throw new HttpError(400, 'desktop_git_invalid', 'commit message must be text');
+  }
+  if (message.length > MAX_COMMIT_MESSAGE || message.includes('\0')) {
+    throw new HttpError(400, 'desktop_git_invalid', 'commit message exceeds its bound');
+  }
+  const text = message.trim();
+  if (!text) {
+    throw new HttpError(400, 'desktop_git_invalid', 'commit message is required');
+  }
+  return text;
+}
+
+function commitFailure(result) {
+  if (result.code === 127) {
+    return new HttpError(503, 'desktop_git_unavailable', 'Git is not available on this machine.');
+  }
+  if (result.code === 124) {
+    return new HttpError(504, 'desktop_git_timeout', 'Git did not answer before the timeout.');
+  }
+  const combined = `${result.stderr}\n${result.stdout}`.toLowerCase();
+  if (/please tell me who you are|author identity unknown|committer identity unknown|unable to auto-detect email address|empty ident name|empty email/u.test(combined)) {
+    return new HttpError(409, 'desktop_git_identity_missing', 'Git author identity is not configured. Set user.name and user.email in Git.');
+  }
+  return gitFailure(result, 'Commit failed');
+}
+
+function gitFailure(result, fallback) {
+  if (result.code === 127) {
+    return new HttpError(503, 'desktop_git_unavailable', 'Git is not available on this machine.');
+  }
+  if (result.code === 124) {
+    return new HttpError(504, 'desktop_git_timeout', 'Git did not answer before the timeout.');
+  }
+  const detail = boundedErrorText(`${result.stderr}\n${result.stdout}`);
+  const message = detail ? `${fallback}: ${detail}` : `${fallback}.`;
+  return new HttpError(409, 'desktop_git_failed', message);
+}
+
+function boundedErrorText(output) {
+  const text = output.replace(/\s+/gu, ' ').trim();
+  if (!text) return '';
+  return text.length > MAX_ERROR_TEXT ? `${text.slice(0, MAX_ERROR_TEXT)}…` : text;
 }
 
 async function fileStats(root, entry) {
@@ -137,6 +266,7 @@ function runGit(root, args) {
       shell: false,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
     });
     const finish = (value) => {
       if (settled) return;

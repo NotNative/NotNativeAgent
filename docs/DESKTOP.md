@@ -80,9 +80,14 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   error and retries with backoff; after five failed attempts it is marked failed until
   removed.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
-  **Changes** (read-only Git working tree vs `HEAD`, per-file unified diff, recent log, and
-  NNA-recorded file changes), and **Terminal** (streaming `child_process` shell console;
-  PTY is deferred).
+  **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
+  commit message box with staged count and error feedback, per-file unified diff, recent
+  log, and NNA-recorded file changes), and **Terminal** (streaming `child_process` shell
+  console; PTY is deferred). Git writes run with literal pathspecs and argument arrays (no
+  shell text) against the session workspace; project writes require a trusted project.
+  Non-repository, clean, conflict, missing identity, unavailable, and timeout failures
+  produce bounded error messages. Commit completion and diffs refresh in the panel and
+  notify other windows with `workspace.changed`.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
   appearance (System / Light / Dark, density, reduced motion), trusted projects, service
@@ -174,8 +179,14 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   and snapshots the bounded transcript message; the GET and `/context` response list
   pins. Mutations publish `context.pins.changed` and update the live engine context for
   the session.
-- Workspace: `/files`, `/file`, `/git/diff`, `/git/log`, `/changes`, `/recorded/diff`,
-  `/terminals` (create, input, stop, transcript).
+- Workspace: `/files`, `/file`, `/git/diff`, `/git/log`, `/git/stage`, `/git/unstage`,
+  `/git/commit`, `/changes`, `/recorded/diff`, `/terminals` (create, input, stop,
+  transcript). Stage and unstage take `{ "paths": ["<workspace path>"] }` (1 to 200
+  literal paths); commit takes `{ "message": "..." }` (up to 4000 characters). All three
+  are authenticated, bounded POST requests scoped to the session workspace and project
+  trust; they return the refreshed changes snapshot and publish `workspace.changed`
+  `{ "sessionId", "resource": "changes", "action" }`. Commit returns `{ "commit":
+  { "hash", "subject" } }` and rejects unresolved conflicts and empty staged sets.
 - Providers and settings: `/api/providers`, `/api/providers/primary`,
   `/api/providers/:id/{discover,test}`, `/api/settings`, `/api/preferences`.
 - Scheduled tasks: `GET/POST /api/scheduled-tasks`, `GET/PATCH/DELETE
@@ -186,7 +197,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
   `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`,
-  `snippets.changed`, `context.pins.changed`, `goal.loop.changed`, and `work.changed`.
+  `snippets.changed`, `context.pins.changed`, `goal.loop.changed`, `work.changed`, and
+  `workspace.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace
@@ -195,7 +207,7 @@ results for the shared service.
 ## Deferred
 
 Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktrees,
-session move, Git staging/commit/branch UI, rich editor, PTY, STT, Lead sessions, agent-type
+session move, Git branch create/switch UI, rich editor, PTY, STT, Lead sessions, agent-type
 selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
 clients, custom theme packages, sidebar folder nesting, drag reordering and per-project
 folder scopes, scheduled-task existing-session targeting, cron expressions, markdown loop

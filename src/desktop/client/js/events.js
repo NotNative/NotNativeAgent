@@ -8,7 +8,7 @@ const EVENT_TYPES = [
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
   'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
-  'context.pins.changed', 'goal.loop.changed', 'work.changed',
+  'context.pins.changed', 'goal.loop.changed', 'work.changed', 'workspace.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -192,6 +192,12 @@ function routeAuxiliaryEvent(app, type, event) {
   }
   if (type === 'work.changed') {
     applyWorkSnapshot(app, event.sessionId, event.work ?? null);
+  }
+  if (type === 'workspace.changed') {
+    if (state.selectedId === event.sessionId && !state.newSession
+      && state.right.tab === 'changes' && state.right.changes) {
+      void app.actions.refreshChanges();
+    }
   }
 }
 

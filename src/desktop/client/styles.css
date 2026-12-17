@@ -681,12 +681,29 @@ a:hover { text-decoration: underline; }
 .file-row.dir { color: var(--text); font-weight: 550; }
 .file-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .change-row.active { background: var(--primary-soft); }
+.change-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0;
+  background: transparent; padding: 0; color: inherit; text-align: left; font: inherit;
+}
+.change-actions { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.change-action { padding: 3px 6px; font-size: 11px; }
+.commit-box {
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+  border-bottom: 1px solid var(--border); flex: 0 0 auto;
+}
+.commit-row { display: flex; align-items: center; gap: 6px; }
+.commit-message { flex: 1; min-width: 0; }
+.commit-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.commit-summary { font-size: 11px; color: var(--text-muted); }
+.commit-actions { display: inline-flex; align-items: center; gap: 4px; }
+.git-error { padding: 2px 0 0; font-size: 11.5px; }
 .change-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11.5px; }
 .status-letter { font-family: var(--font-mono); font-weight: 700; font-size: 11px; width: 18px; text-align: center; flex: 0 0 auto; }
 .status-letter.status-modified { color: var(--warning); }
 .status-letter.status-added, .status-letter.status-untracked { color: var(--success); }
 .status-letter.status-deleted { color: var(--danger); }
 .status-letter.status-renamed { color: var(--info); }
+.status-letter.status-conflict { color: var(--danger); }
 .panel-subhead { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); font-weight: 700; padding: 8px 10px 4px; }
 .changes-panel > .panel-subhead { flex: 0 0 auto; }
 .panel-empty { padding: 18px 12px; color: var(--text-muted); font-size: 12.5px; display: flex; align-items: center; gap: 7px; line-height: 1.45; }

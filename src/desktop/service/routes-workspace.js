@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util.js';
 import { WorkspaceFiles } from './workspace-files.js';
-import { gitDiff, gitLog, gitStatus } from './workspace-git.js';
+import { gitCommit, gitDiff, gitLog, gitStage, gitStatus, gitUnstage } from './workspace-git.js';
 
 const WORKSPACE_ROUTE = /^\/api\/sessions\/([^/]+)\/(files|file|changes|git|recorded|terminals)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 
@@ -17,11 +17,10 @@ export async function dispatchWorkspaceRequest(context, request, response, url) 
   if (resource === 'files' && first === null) return dispatchFiles(context, files, request, response, url, session);
   if (resource === 'file' && first === null) return dispatchFile(files, request, response, url, session);
   if (resource === 'changes' && first === null && request.method === 'GET') {
-    const [git, recorded] = await Promise.all([
-      gitStatus(session.directory),
-      context.host.recordedChanges(sessionId).catch(() => []),
-    ]);
-    return sendJson(response, 200, { ...git, recorded });
+    return sendJson(response, 200, await changesSnapshot(context, session, sessionId));
+  }
+  if (resource === 'git' && ['stage', 'unstage', 'commit'].includes(first)) {
+    return dispatchGitWrite(context, request, response, session, sessionId, first);
   }
   if (resource === 'git' && first === 'diff' && request.method === 'GET') {
     const filePath = url.searchParams.get('path') ?? '';
@@ -43,6 +42,41 @@ export async function dispatchWorkspaceRequest(context, request, response, url) 
   }
   if (resource === 'terminals') return dispatchTerminals(context, request, response, sessionId, session, first, second, url);
   throw new HttpError(404, 'desktop_endpoint_missing', 'workspace endpoint was not found');
+}
+
+async function changesSnapshot(context, session, sessionId) {
+  const [git, recorded] = await Promise.all([
+    gitStatus(session.directory),
+    context.host.recordedChanges(sessionId).catch(() => []),
+  ]);
+  return { ...git, recorded };
+}
+
+async function dispatchGitWrite(context, request, response, session, sessionId, action) {
+  if (request.method !== 'POST') throw methodNotAllowed(['POST']);
+  assertWorkspaceTrusted(context, session);
+  const body = await readJsonBody(request, 65_536);
+  let payload;
+  if (action === 'commit') {
+    const commit = await gitCommit(session.directory, body.message);
+    payload = { commit };
+  } else {
+    const paths = action === 'stage'
+      ? await gitStage(session.directory, body.paths)
+      : await gitUnstage(session.directory, body.paths);
+    payload = { paths };
+  }
+  const changes = await changesSnapshot(context, session, sessionId);
+  context.eventBus.publish('workspace.changed', { sessionId, resource: 'changes', action });
+  return sendJson(response, 200, { ...payload, changes });
+}
+
+function assertWorkspaceTrusted(context, session) {
+  if (session.destination?.kind !== 'project') return;
+  const project = context.projects.get(session.destination.projectId);
+  if (project.trusted === false) {
+    throw new HttpError(403, 'desktop_workspace_untrusted', 'project workspace is not trusted');
+  }
 }
 
 async function dispatchFiles(context, files, request, response, url, session) {

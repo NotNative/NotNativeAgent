@@ -55,6 +55,13 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   completion, and sending expands known triggers once as bounded prompt text before
   normal ingress. Expansion does not change reviewer, journal, authority, or waiting
   behavior.
+- Workspace Git writes are bounded authenticated service endpoints scoped to the session
+  workspace and trusted project metadata. Stage, unstage, and commit run Git through
+  argument arrays with literal pathspecs, validated path/message bounds, and a timeout;
+  they return the refreshed changes snapshot and publish `workspace.changed`. The Changes
+  panel exposes per-file and bulk stage/unstage controls plus a commit box, refreshes open
+  diffs, and surfaces non-repository, clean, conflict, identity, unavailable, and timeout
+  failures without changing reviewer, journal, or authority behavior.
 - Global search is a bounded read-only service projection over the durable session index
   and session journals. It matches session titles and destinations, returns bounded message
   snippets with session and turn references, and does not load engines or change authority.

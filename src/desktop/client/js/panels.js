@@ -159,7 +159,7 @@ function renderOpenFile(app, file, state) {
     textarea);
 }
 
-function renderChanges(app) {
+export function renderChanges(app) {
   const { state } = app;
   const changes = state.right.changes;
   if (!changes) return h('div', { class: 'changes-panel' }, h('div', { class: 'panel-empty' }, 'Loading changes…'));
@@ -171,6 +171,7 @@ function renderChanges(app) {
       icon('refresh', 13), 'Refresh'),
     changes.repository ? h('span', { class: 'badge' }, `branch ${changes.branch ?? 'detached'}`) : h('span', { class: 'badge subtle' }, 'Not a Git repository'));
   const nodes = [toolbar];
+  if (changes.repository) nodes.push(renderGitCommitBox(app, changes));
   if (diffView) nodes.push(diffView);
   if (!changes.repository && !changes.recorded?.length) {
     nodes.push(h('div', { class: 'panel-empty' }, 'No Git repository and no NNA-recorded file changes yet.'));
@@ -178,19 +179,11 @@ function renderChanges(app) {
   }
   const files = changes.files ?? [];
   if (changes.repository) {
-    nodes.push(h('div', { class: 'panel-subhead' }, `Working tree vs HEAD · ${files.length} file${files.length === 1 ? '' : 's'}`));
+    const stagedCount = files.filter((file) => file.staged).length;
+    const stagedText = stagedCount > 0 ? ` · ${stagedCount} staged` : '';
+    nodes.push(h('div', { class: 'panel-subhead' }, `Working tree vs HEAD · ${files.length} file${files.length === 1 ? '' : 's'}${stagedText}`));
     if (files.length === 0) nodes.push(h('div', { class: 'panel-empty' }, 'Working tree is clean.'));
-    else {
-      nodes.push(h('div', { class: 'change-list' }, files.map((file) => h('button', {
-        class: `change-row ${state.right.diff?.path === file.path ? 'active' : ''}`, type: 'button',
-        on: { click: () => {
-          void app.actions.openDiff(file.path);
-        } },
-      }, h('span', { class: `status-letter status-${statusClass(file.status)}` }, file.status),
-      h('span', { class: 'change-path', title: file.path }, file.path),
-      h('span', { class: 'diff-stats' },
-        h('span', { class: 'add' }, `+${file.additions}`), h('span', { class: 'del' }, `−${file.deletions}`))))));
-    }
+    else nodes.push(h('div', { class: 'change-list' }, files.map((file) => renderChangeRow(app, file))));
   }
   const recorded = changes.recorded ?? [];
   nodes.push(h('div', { class: 'panel-subhead' }, `NNA-recorded changes · ${recorded.length} file${recorded.length === 1 ? '' : 's'}`));
@@ -205,6 +198,86 @@ function renderChanges(app) {
     h('span', { class: 'badge subtle' }, (entry.operations ?? []).at(-1)?.replace('fs_', '') ?? 'edit')))));
   }
   return h('div', { class: 'changes-panel' }, nodes);
+}
+
+function renderGitCommitBox(app, changes) {
+  const { state } = app;
+  const files = changes.files ?? [];
+  const busy = state.right.gitBusy === true;
+  const stagedCount = files.filter((file) => file.staged).length;
+  const unstagedCount = files.filter((file) => file.unstaged).length;
+  const input = h('input', {
+    class: 'input commit-message', type: 'text', placeholder: 'Commit message', value: state.right.commitMessage ?? '',
+    disabled: busy, attrs: { 'aria-label': 'Commit message' },
+    on: { input: (event) => {
+      app.actions.setCommitMessage(event.target.value);
+    } },
+  });
+  const commitButton = h('button', {
+    class: 'button primary small', type: 'button', disabled: busy || stagedCount === 0,
+    attrs: { 'aria-label': 'Commit staged changes' },
+    on: { click: () => {
+      void app.actions.commitChanges();
+    } },
+  }, icon('check', 13), 'Commit');
+  const actionsRow = h('div', { class: 'commit-actions' },
+    h('button', {
+      class: 'button secondary small', type: 'button', disabled: busy || unstagedCount === 0,
+      attrs: { 'aria-label': 'Stage all changes' },
+      on: { click: () => {
+        void app.actions.stageAll();
+      } },
+    }, 'Stage all'),
+    h('button', {
+      class: 'button ghost small', type: 'button', disabled: busy || stagedCount === 0,
+      attrs: { 'aria-label': 'Unstage all changes' },
+      on: { click: () => {
+        void app.actions.unstageAll();
+      } },
+    }, 'Unstage all'));
+  const metaText = busy ? 'Updating Git…' : `${stagedCount} staged · ${unstagedCount} unstaged`;
+  return h('div', { class: 'commit-box' },
+    h('div', { class: 'commit-row' }, input, commitButton),
+    h('div', { class: 'commit-meta' }, h('span', { class: 'commit-summary' }, metaText), actionsRow),
+    state.right.gitError ? h('div', { class: 'panel-empty error git-error', attrs: { role: 'alert' } }, state.right.gitError) : null);
+}
+
+function renderChangeRow(app, file) {
+  const { state } = app;
+  const active = state.right.diff?.path === file.path;
+  const busy = state.right.gitBusy === true;
+  const actionsRow = h('span', { class: 'change-actions' });
+  if (file.unstaged) {
+    const stage = h('button', {
+      class: 'button ghost small change-action', type: 'button', disabled: busy,
+      attrs: { 'aria-label': `Stage ${file.path}` },
+      on: { click: () => {
+        void app.actions.stageFile(file.path);
+      } },
+    }, 'Stage');
+    actionsRow.appendChild(stage);
+  }
+  if (file.staged) {
+    const unstage = h('button', {
+      class: 'button ghost small change-action', type: 'button', disabled: busy,
+      attrs: { 'aria-label': `Unstage ${file.path}` },
+      on: { click: () => {
+        void app.actions.unstageFile(file.path);
+      } },
+    }, 'Unstage');
+    actionsRow.appendChild(unstage);
+  }
+  return h('div', { class: `change-row ${active ? 'active' : ''}` },
+    h('button', {
+      class: 'change-main', type: 'button',
+      on: { click: () => {
+        void app.actions.openDiff(file.path);
+      } },
+    }, h('span', { class: `status-letter status-${statusClass(file.status, file.conflicted)}` }, file.status),
+    h('span', { class: 'change-path', title: file.path }, file.path),
+    h('span', { class: 'diff-stats' },
+      h('span', { class: 'add' }, `+${file.additions}`), h('span', { class: 'del' }, `−${file.deletions}`))),
+    actionsRow);
 }
 
 function renderDiffViewer(app, diff) {
@@ -268,7 +341,8 @@ function renderTerminal(app) {
   return h('div', { class: 'terminal-panel' }, toolbar, tabs, body);
 }
 
-function statusClass(status) {
+function statusClass(status, conflicted = false) {
+  if (conflicted || status.includes('U') || status === 'AA' || status === 'DD') return 'conflict';
   if (status.includes('?')) return 'untracked';
   if (status.includes('D')) return 'deleted';
   if (status.includes('A')) return 'added';
