@@ -4,6 +4,7 @@ import { renderDiffLines } from './transcript.js';
 import { actionStatusLabel } from './actions-project-actions.js';
 import { renderBrowserPanel } from './browser-panel.js';
 import { renderSourceControlCard } from './source-control.js';
+import { activeTurnReview, renderTurnReview } from './turn-review.js';
 
 const TABS = [
   { id: 'files', label: 'Files', icon: 'file' },
@@ -169,25 +170,33 @@ function renderOpenFile(app, file, state) {
 export function renderChanges(app) {
   const { state } = app;
   const changes = state.right.changes;
-  if (!changes) return h('div', { class: 'changes-panel' }, h('div', { class: 'panel-empty' }, 'Loading changes…'));
-  const diffView = state.right.diff ? renderDiffViewer(app, state.right.diff) : null;
+  const review = activeTurnReview(state, state.selectedId);
+  if (!changes && !review) {
+    return h('div', { class: 'changes-panel' }, h('div', { class: 'panel-empty' }, 'Loading changes…'));
+  }
+  const repository = changes?.repository === true;
+  const diffView = !review && state.right.diff ? renderDiffViewer(app, state.right.diff) : null;
   const toolbar = h('div', { class: 'panel-toolbar inline' },
     h('button', { class: 'button secondary small', type: 'button', on: { click: () => {
       void app.actions.refreshChanges();
     } } },
       icon('refresh', 13), 'Refresh'),
-    changes.repository ? h('span', { class: 'badge' }, `branch ${changes.branch ?? 'detached'}`) : h('span', { class: 'badge subtle' }, 'Not a Git repository'));
+    changes ? (repository
+      ? h('span', { class: 'badge' }, `branch ${changes.branch ?? 'detached'}`)
+      : h('span', { class: 'badge subtle' }, 'Not a Git repository')) : null);
   const nodes = [toolbar];
+  if (review) nodes.push(renderTurnReview(app));
+  if (!changes) return h('div', { class: 'changes-panel' }, nodes);
   if (changes.worktree) nodes.push(renderWorktreeBanner(app, changes.worktree));
   nodes.push(renderSourceControlCard(app));
-  if (changes.repository) nodes.push(renderGitCommitBox(app, changes));
+  if (repository) nodes.push(renderGitCommitBox(app, changes));
   if (diffView) nodes.push(diffView);
-  if (!changes.repository && !changes.recorded?.length) {
+  if (!repository && !changes.recorded?.length) {
     nodes.push(h('div', { class: 'panel-empty' }, 'No Git repository and no NNA-recorded file changes yet.'));
     return h('div', { class: 'changes-panel' }, nodes);
   }
   const files = changes.files ?? [];
-  if (changes.repository) {
+  if (repository) {
     const stagedCount = files.filter((file) => file.staged).length;
     const stagedText = stagedCount > 0 ? ` · ${stagedCount} staged` : '';
     nodes.push(h('div', { class: 'panel-subhead' }, `Working tree vs HEAD · ${files.length} file${files.length === 1 ? '' : 's'}${stagedText}`));

@@ -201,6 +201,15 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   and reverts keep the same journal, authority, and idle checks as the session menu. Copy,
   edit-in-composer, and markdown code-block copy are client conveniences without service
   state.
+- Per-turn changed-file review opens from transcript changed-file pills and the turn
+  Review action in the Changes panel. It lists only the turn's changed files, steps
+  previous/next and next-unreviewed, parses unified diffs into hunks for previous/next hunk
+  navigation with active-hunk highlight, and stores local reviewed marks per
+  session/turn/path in browser storage (bounded; never service or authority state). Diffs
+  come from existing GET `/git/diff` and `/recorded/diff` endpoints without workspace
+  mutation; non-repository, Git-missing/timeout, no-diff, loading, and error states are
+  explicit. `GET /git/diff` now also reports `unavailableReason` (`git_missing` or
+  `git_timeout`) instead of conflating unavailable Git with a non-repository workspace.
 - The Changes panel includes a read-only source-control status card backed by
   authenticated GET-only `/api/sessions/:id/source-control`. Local Git refs report the
   branch, upstream ahead/behind/diverged sync, and bounded credential-free remotes. A

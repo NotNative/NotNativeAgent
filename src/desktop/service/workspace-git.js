@@ -36,15 +36,39 @@ export async function gitDiff(root, filePath) {
   const normalized = normalizeRelativePath(filePath);
   const probe = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   if (probe.code !== 0 || probe.stdout.trim() !== 'true') {
-    return { repository: false, path: normalized, diff: '' };
+    return {
+      repository: false,
+      unavailableReason: gitUnavailableReason(probe.code),
+      path: normalized,
+      diff: '',
+    };
   }
   const statusResult = await runGit(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', normalized]);
   const entry = parsePorcelain(statusResult.stdout).find((item) => item.path === normalized);
   if (entry && entry.status === '??') {
-    return { repository: true, path: normalized, untracked: true, diff: await untrackedDiff(root, normalized) };
+    return {
+      repository: true,
+      unavailableReason: null,
+      path: normalized,
+      untracked: true,
+      diff: await untrackedDiff(root, normalized),
+    };
   }
   const result = await runGit(root, ['-c', 'color.ui=false', 'diff', 'HEAD', '--no-ext-diff', '--unified=3', '--', normalized]);
-  return { repository: true, path: normalized, untracked: false, diff: result.stdout.slice(0, MAX_DIFF_BYTES), truncated: result.stdout.length > MAX_DIFF_BYTES };
+  return {
+    repository: true,
+    unavailableReason: null,
+    path: normalized,
+    untracked: false,
+    diff: result.stdout.slice(0, MAX_DIFF_BYTES),
+    truncated: result.stdout.length > MAX_DIFF_BYTES,
+  };
+}
+
+function gitUnavailableReason(code) {
+  if (code === 127) return 'git_missing';
+  if (code === 124) return 'git_timeout';
+  return null;
 }
 
 export async function gitLog(root) {

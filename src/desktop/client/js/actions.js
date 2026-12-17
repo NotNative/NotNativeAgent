@@ -23,6 +23,7 @@ import { installDiagnosticsActions } from './actions-diagnostics.js';
 import { installProjectAppearanceActions } from './actions-projects.js';
 import { installShortcutActions } from './actions-shortcuts.js';
 import { installBrowserPreviewActions } from './actions-browser-preview.js';
+import { installTurnReviewActions } from './actions-review.js';
 
 export function createActions(app) {
   const actions = {};
@@ -65,5 +66,6 @@ export function createActions(app) {
   installProjectAppearanceActions(app, actions);
   installShortcutActions(app, actions);
   installBrowserPreviewActions(app, actions);
+  installTurnReviewActions(app, actions);
   return actions;
 }

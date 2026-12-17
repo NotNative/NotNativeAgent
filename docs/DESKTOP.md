@@ -131,6 +131,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a turn fold above
   the final answer, markdown rendering with a per-code-block Copy control, and expandable
   tool rows with arguments, result, reviewer detail, inline diffs, and changed-file links.
+  Per-turn changed files open a turn review surface in the Changes panel with the turn's
+  file list, previous/next file and next-unreviewed navigation, unified-diff hunk
+  previous/next controls with active-hunk highlight, and a local reviewed mark per file
+  stored in browser storage. Turn review fetches the session's existing Git diff or
+  NNA-recorded diff without mutating the workspace and shows explicit loading, error,
+  non-Git, no-diff, and Git-unavailable states.
   User and assistant messages have a message action row: copy text, edit a user message
   into the composer, fork from the message boundary, revert to the message boundary with
   a confirmation dialog (both fork and revert wait for an idle session), and the context
@@ -160,7 +166,8 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent
-  log, NNA-recorded file changes, and a read-only Source control card with branch,
+  log, NNA-recorded file changes, turn review surface with local reviewed marks, and a
+  read-only Source control card with branch,
   upstream ahead/behind sync, sanitized remotes, and a linked GitHub pull request summary
   when a GitHub remote is present), **Actions** (project-scoped saved commands with
   create/edit/delete, Run/Stop, bounded streaming output with exit status, and a loopback

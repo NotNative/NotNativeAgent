@@ -87,7 +87,10 @@ function renderTurn(turn, index, app, data) {
     nodes.push(h('div', { class: `turn-outcome tone-${outcomeTone(turn.outcome.outcome)}` },
       icon('alert'), h('span', null, `Turn ${turn.outcome.outcome.replaceAll('_', ' ')}${turn.outcome.failure?.message ? ` — ${turn.outcome.failure.message}` : ''}`)));
   }
-  if (turn.changedFiles?.length > 0) nodes.push(renderChangedFiles(turn.changedFiles, app, null));
+  const sessionId = data?.session?.id ?? app.state.selectedId;
+  if (turn.changedFiles?.length > 0) {
+    nodes.push(renderChangedFiles(turn.changedFiles, app, null, { sessionId, turnId: turn.id }));
+  }
   return h('section', { class: 'turn', dataset: { turnId: turn.id } }, nodes);
 }
 
@@ -344,16 +347,28 @@ export function renderDiffLines(diff) {
   return pre;
 }
 
-function renderChangedFiles(files, app, extraClass) {
+function renderChangedFiles(files, app, extraClass, options = {}) {
+  const sessionId = options.sessionId ?? app.state.selectedId;
+  const turnId = options.turnId ?? null;
+  const reviewAvailable = Boolean(sessionId && turnId && typeof app.actions.openTurnReview === 'function');
+  const openFile = (path) => {
+    if (reviewAvailable) void app.actions.openTurnReview(sessionId, turnId, files, path);
+    else app.actions.openChanges(path);
+  };
   return h('div', { class: `changed-files ${extraClass ?? ''}` },
     icon('edit', 13),
     h('span', { class: 'changed-files-label' }, `${files.length} file${files.length === 1 ? '' : 's'} changed`),
     files.slice(0, 6).map((file) => h('button', {
-      class: 'file-pill clickable', type: 'button', title: `Open ${file.path} in Changes`,
-      on: { click: () => app.actions.openChanges(file.path) },
+      class: 'file-pill clickable', type: 'button',
+      title: reviewAvailable ? `Review ${file.path} from this turn` : `Open ${file.path} in Changes`,
+      on: { click: () => openFile(file.path) },
     }, file.path.split('/').at(-1),
     h('span', { class: 'diff-stats' }, h('span', { class: 'add' }, `+${file.additions}`), h('span', { class: 'del' }, `−${file.deletions}`)))),
     files.length > 6 ? h('span', { class: 'muted' }, `+${files.length - 6} more`) : null,
+    reviewAvailable ? h('button', {
+      class: 'link-button turn-review-open', type: 'button', title: 'Review this turn\'s changed files',
+      on: { click: () => openFile(null) },
+    }, 'Review') : null,
     h('button', { class: 'link-button', type: 'button', on: { click: () => app.actions.openChanges(null) } }, 'Open Changes'));
 }
 

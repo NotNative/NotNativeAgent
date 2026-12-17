@@ -165,6 +165,7 @@ export function installDiffActions(app, actions) {
     },
     async openDiff(path) {
       if (!state.selectedId) return;
+      state.right.turnReview = null;
       state.right.diff = { path, loading: true, diff: '', source: 'git' };
       app.renderRightPanel();
       try {
@@ -182,10 +183,12 @@ export function installDiffActions(app, actions) {
     },
     closeDiff() {
       state.right.diff = null;
+      state.right.turnReview = null;
       app.renderRightPanel();
     },
     async openRecordedDiff(path) {
       if (!state.selectedId) return;
+      state.right.turnReview = null;
       state.right.diff = { path, loading: true, diff: '', source: 'recorded' };
       app.renderRightPanel();
       try {
@@ -268,8 +271,13 @@ async function syncGitChanges(app, actions, changes) {
   const diffPath = state.right.diff?.path ?? null;
   if (diffPath) {
     const stillChanged = (changes?.files ?? []).some((file) => file.path === diffPath);
-    if (stillChanged) await actions.openDiff(diffPath);
-    else state.right.diff = null;
+    if (stillChanged && state.right.turnReview && typeof actions.reloadTurnReviewDiff === 'function') {
+      await actions.reloadTurnReviewDiff();
+    } else if (stillChanged) {
+      await actions.openDiff(diffPath);
+    } else {
+      state.right.diff = null;
+    }
   }
   app.renderRightPanel();
 }

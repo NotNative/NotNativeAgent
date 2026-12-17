@@ -48,6 +48,7 @@ export const state = {
     openFile: null,
     fileError: null,
     diff: null,
+    turnReview: null,
     search: '',
     searchResults: null,
     commitMessage: '',
