@@ -3,6 +3,7 @@ import { h, icon, mount, formatNumber, formatRelative, prettyJson } from './dom.
 import { destinationLabel, modelLabel } from './state.js';
 import { POSTURE_LABELS } from './composer.js';
 import { contextPinLabel } from './context-pins.js';
+import { goalLoopStateLabel, goalLoopTone } from './goal-loop.js';
 
 export function renderTrajectory(container, app) {
   const data = app.state.sessionData.get(app.state.selectedId);
@@ -176,6 +177,7 @@ function renderWorkCard(app, context) {
   goalButtons.push(h('button', {
     class: 'button ghost small', type: 'button', on: { click: () => void app.actions.setGoal(sessionId, null) },
   }, work.goal ? 'Clear goal' : 'Save goal'));
+  const session = app.state.sessions.find((item) => item.id === sessionId);
   return h('div', { class: 'view-card' },
     h('h3', null, 'Durable work and goal'),
     h('div', { class: 'work-editor' }, objectiveInput, workSaveButton(app, sessionId, objectiveInput, work.goal)),
@@ -184,6 +186,7 @@ function renderWorkCard(app, context) {
     work.goal?.evidence ? h('p', { class: 'muted' }, `Evidence: ${work.goal.evidence}`) : null,
     work.goal?.blockedReason ? h('p', { class: 'muted' }, `Blocked: ${work.goal.blockedReason}`) : null,
     h('div', { class: 'goal-actions' }, goalButtons),
+    renderGoalLoopControls(app, sessionId, session?.goalLoop),
     (work.tasks ?? []).length > 0 ? h('div', { class: 'task-list' }, work.tasks.map((task) => h('div', { class: 'task-row editable' },
       h('span', { class: 'task-id' }, task.id), h('span', { class: 'task-title' }, task.title),
       taskSelect(app, sessionId, task)))) : h('p', { class: 'muted' }, 'No tasks yet.'),
@@ -194,6 +197,33 @@ function renderWorkCard(app, context) {
         taskInput.value = '';
       } },
     }, 'Add task')));
+}
+
+function renderGoalLoopControls(app, sessionId, loop) {
+  if (!loop) return null;
+  const label = goalLoopStateLabel(loop);
+  const tone = goalLoopTone(loop);
+  const limitInput = h('input', {
+    class: 'input goal-loop-limit', type: 'number', min: '1', max: '50', step: '1', value: String(loop.maxTurns),
+    attrs: { 'aria-label': 'Goal continuation limit' },
+    on: { change: (event) => {
+      const value = Number(event.target.value);
+      if (Number.isInteger(value)) void app.actions.setGoalLoop(sessionId, { maxTurns: value });
+    } },
+  });
+  return h('div', { class: 'goal-loop-panel' },
+    h('div', { class: 'goal-loop-head' },
+      h('strong', null, 'Goal continuation loop'),
+      h('span', { class: `badge ${tone === 'subtle' ? 'subtle' : tone}` }, label)),
+    h('p', { class: 'muted' }, 'Continue automatically after a turn while the goal stays active.'),
+    h('div', { class: 'goal-loop-controls' },
+      h('button', {
+        class: 'button secondary small', type: 'button',
+        on: { click: () => void app.actions.setGoalLoop(sessionId, { enabled: !loop.enabled }) },
+      }, loop.enabled ? 'Stop loop' : 'Start loop'),
+      h('label', { class: 'goal-loop-limit-label' }, 'Limit', limitInput),
+      h('span', { class: 'muted small' }, `${loop.turnsUsed} / ${loop.maxTurns} continuations`)),
+    loop.lastError ? h('p', { class: 'muted small goal-loop-error' }, loop.lastError) : null);
 }
 
 function workSaveButton(app, sessionId, input, goal) {
@@ -232,6 +262,7 @@ export function renderContextPopover(container, app) {
       keyValue('Review posture', POSTURE_LABELS.get(session.reviewPosture) ?? 'Auto-review'),
       keyValue('Status', data.status ?? session.status ?? 'idle'),
       keyValue('Pinned context', String((context?.pins ?? []).length)),
+      keyValue('Goal loop', session.goalLoop?.enabled ? goalLoopStateLabel(session.goalLoop) : 'Off'),
       keyValue('Activity', formatRelative(session.lastActivityAt ?? session.updatedAt))),
     usage ? h('div', { class: 'popover-context' },
       h('div', { class: 'popover-label' }, 'Context fill'),

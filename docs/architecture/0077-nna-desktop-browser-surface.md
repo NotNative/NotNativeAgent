@@ -18,7 +18,7 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   independent selected-session and view state.
 - Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
   (destination, directory, model, review posture, Active/done/archive/pinned/folder
-  assignment/draft state), custom sidebar folder definitions, prompt snippet
+  assignment, pinned context, goal continuation policy/state/draft state), custom sidebar folder definitions, prompt snippet
   definitions, projectless chat roots, preferences, durable scheduled-task records,
   durable bounded per-session queued follow-up messages, recoverable trash, and the
   service lock.
@@ -66,6 +66,14 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   the same bounded list and context construction injects it on every turn and compaction as
   non-authoritative context evidence. Pinned snapshots survive restart and compaction, and
   Context details plus transcript pin actions expose the mandatory context to operators.
+- Each session has an opt-in durable goal continuation loop owned by the desktop service.
+  When enabled, a settled turn with an active durable `ConversationWork` goal sends one
+  bounded continuation prompt through normal ingress while the turn budget allows. The
+  loop stops and records a reason on goal completion/block/clear, cancellation, failure,
+  needs-input outcome, operator waiting, queued message precedence, archive, or the turn
+  limit. Authenticated bounded `GET/PUT /api/sessions/:id/goal-loop` endpoints mutate the
+  policy, `goal.loop.changed` projects state to clients, and a bounded restart recovery
+  re-evaluates a pending persisted turn without bypassing normal governance or journals.
 
 ## Compatibility
 

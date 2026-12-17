@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ensureSessionData } from './state.js';
+import { ensureSessionData, upsertSession } from './state.js';
 
 export function installWorkActions(app, actions) {
   const { state, api } = app;
@@ -46,6 +46,35 @@ export function installWorkActions(app, actions) {
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
       }
+    },
+    async setGoalLoop(sessionId, changes = {}) {
+      const priorEnabled = state.sessions.find((item) => item.id === sessionId)?.goalLoop?.enabled === true;
+      const body = {};
+      if (Object.hasOwn(changes, 'enabled')) body.enabled = changes.enabled === true;
+      if (Object.hasOwn(changes, 'maxTurns')) body.maxTurns = changes.maxTurns;
+      try {
+        const result = await api.put(`/api/sessions/${encodeURIComponent(sessionId)}/goal-loop`, body);
+        if (result.session) upsertSession(result.session);
+        else if (result.goalLoop) {
+          const session = state.sessions.find((item) => item.id === sessionId);
+          if (session) session.goalLoop = result.goalLoop;
+        }
+        if (state.selectedId === sessionId && !state.newSession) {
+          if (state.view === 'context') app.renderCenterView();
+          app.renderTopbar();
+          if (state.contextPopoverOpen) app.renderPopover();
+        }
+        if (result.goalLoop?.enabled === true && !priorEnabled) actions.toast('Goal loop enabled.');
+        else if (result.goalLoop?.enabled === false) actions.toast('Goal loop stopped.');
+        else actions.toast('Goal loop updated.');
+        return result.goalLoop ?? null;
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+        return null;
+      }
+    },
+    async stopGoalLoop(sessionId) {
+      return actions.setGoalLoop(sessionId, { enabled: false });
     },
   });
 }

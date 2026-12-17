@@ -8,6 +8,7 @@ import { dispatchSearchRequest } from './routes-search.js';
 import { dispatchFolderRequest } from './routes-folders.js';
 import { dispatchSnippetRequest } from './routes-snippets.js';
 import { dispatchContextPinRequest } from './routes-context-pins.js';
+import { dispatchGoalLoopRequest } from './routes-goal-loop.js';
 
 const SESSION_ROUTE = /^\/api\/sessions\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 const PROJECT_ROUTE = /^\/api\/projects\/([^/]+)(?:\/([^/]+))?$/u;
@@ -52,6 +53,8 @@ export async function dispatchCoreRequest(context, request, response, url) {
   if (snippets !== false) return;
   const contextPins = await dispatchContextPinRequest(context, request, response, url);
   if (contextPins !== false) return;
+  const goalLoop = await dispatchGoalLoopRequest(context, request, response, url);
+  if (goalLoop !== false) return;
   if (/^\/api\/sessions\/[^/]+\/(?:files|file|changes|git|recorded|terminals)(?:\/|$)/u.test(url.pathname)) {
     return false;
   }

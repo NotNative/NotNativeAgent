@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from '../../ids.js';
+import { applyGoalLoopPatch } from './goal-loop-policy.js';
 
 export async function readWork(host, sessionId) {
   const ctx = await host.ensureContext(sessionId);
@@ -36,4 +37,32 @@ export async function runGoalAction(host, sessionId, action, body = {}) {
   else if (action === 'clear') await ctx.engine.clearWork();
   else throw new ContractError('desktop_goal_action_invalid', 'goal action is not supported');
   return ctx.engine.work.snapshot();
+}
+
+export async function setGoalLoop(host, sessionId, body) {
+  const result = await updateGoalLoop(host, sessionId, (prior) => applyGoalLoopPatch(prior, body));
+  return result.session;
+}
+
+export async function updateGoalLoop(host, sessionId, transform) {
+  const result = await host.sessions.updateGoalLoop(sessionId, transform);
+  if (result.changed) {
+    const described = host.describe(result.session);
+    host.eventBus.publish('session.updated', { sessionId, session: described });
+    host.eventBus.publish('goal.loop.changed', { sessionId, goalLoop: result.session.goalLoop });
+  }
+  return result;
+}
+
+export async function notifyGoalLoop(host, ctx, fallbackOutcome) {
+  if (!host.goalLoopRunner) return;
+  const outcome = ctx.engine.latestTurnOutcome ?? null;
+  try {
+    await host.goalLoopRunner.notifyTurnSettled(ctx.sessionId, {
+      outcome: outcome?.outcome ?? fallbackOutcome ?? null,
+      turnId: outcome?.turn_id ?? null,
+    });
+  } catch {
+    // Why: goal continuation is an optional projection; a failure must not fail the completed turn.
+  }
 }

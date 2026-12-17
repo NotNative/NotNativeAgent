@@ -11,6 +11,7 @@ import { SecretBroker } from '../../secret-broker.js';
 import { DesktopAuth, CSRF_HEADER } from './auth.js';
 import { DesktopEventBus } from './event-bus.js';
 import { DesktopFolderStore } from './folders.js';
+import { DesktopGoalLoop } from './goal-loop.js';
 import { DesktopServiceLock } from './lock.js';
 import { DesktopMessageQueue } from './message-queue.js';
 import { DesktopPreferences } from './preferences.js';
@@ -58,6 +59,7 @@ export async function startDesktopService(options = {}) {
   } catch (error) {
     if (server && server.listening) await new Promise((resolve) => server.close(() => resolve()));
     await resources?.scheduledTasks?.stop?.().catch(() => undefined);
+    resources?.goalLoop?.stop?.();
     resources?.messageQueue?.stop?.();
     resources?.eventBus?.closeAll?.();
     await resources?.host.shutdown?.().catch(() => undefined);
@@ -85,12 +87,12 @@ function serviceHandle(parts) {
     eventBus: resources.eventBus, host: resources.host, projects: resources.projects,
     sessions: resources.sessions, folders: resources.folders, snippets: resources.snippets,
     preferences: resources.preferences, providers: resources.providers, terminals: resources.terminals,
-    scheduledTasks: resources.scheduledTasks, messageQueue: resources.messageQueue,
+    scheduledTasks: resources.scheduledTasks, messageQueue: resources.messageQueue, goalLoop: resources.goalLoop,
     close: () => {
       closing ??= closeService({
         server, eventBus: resources.eventBus, host: resources.host,
         terminals: resources.terminals, scheduledTasks: resources.scheduledTasks,
-        messageQueue: resources.messageQueue, lock,
+        goalLoop: resources.goalLoop, messageQueue: resources.messageQueue, lock,
       });
       return closing;
     },
@@ -126,6 +128,8 @@ async function createServiceResources(options, paths, manifestPath) {
     retryMs: options.queueRetryMs,
   }).initialize();
   host.setMessageQueue(messageQueue);
+  const goalLoop = new DesktopGoalLoop({ host, sessions, eventBus, messageQueue, now: options.clock });
+  host.setGoalLoopRunner(goalLoop);
   const terminals = new DesktopTerminalManager({ eventBus, spawnProcess: options.spawnProcess, platform: options.platform });
   const sessionContext = { paths, projects, sessions, providers, host, eventBus };
   const scheduledTasks = await new DesktopScheduledTasks({
@@ -139,6 +143,7 @@ async function createServiceResources(options, paths, manifestPath) {
   }).initialize();
   scheduledTasks.start();
   messageQueue.start();
+  goalLoop.start();
   const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const baseContext = {
     paths, manifestPath, projects, sessions, folders, snippets, preferences, providers, eventBus, host, terminals,
@@ -150,7 +155,7 @@ async function createServiceResources(options, paths, manifestPath) {
     }),
   };
   return {
-    projects, sessions, folders, snippets, preferences, providers, scheduledTasks, messageQueue, eventBus, host,
+    projects, sessions, folders, snippets, preferences, providers, scheduledTasks, messageQueue, goalLoop, eventBus, host,
     terminals, auth, baseContext, instanceId, startedAt,
   };
 }
@@ -213,6 +218,7 @@ async function handleRequest(request, response, baseContext, clientRoot, auth) {
 
 async function closeService(parts) {
   await parts.scheduledTasks.stop().catch(() => undefined);
+  parts.goalLoop?.stop?.();
   parts.messageQueue?.stop?.();
   parts.terminals.closeAll();
   await parts.host.shutdown().catch(() => undefined);

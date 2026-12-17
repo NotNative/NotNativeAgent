@@ -7,7 +7,7 @@ const EVENT_TYPES = [
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
   'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
-  'context.pins.changed',
+  'context.pins.changed', 'goal.loop.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -174,6 +174,17 @@ function routeAuxiliaryEvent(app, type, event) {
     if (state.selectedId === event.sessionId && !state.newSession) {
       if (state.view === 'context') app.renderCenterView();
       app.renderTranscript();
+      if (state.contextPopoverOpen) app.renderPopover();
+    }
+    return;
+  }
+  if (type === 'goal.loop.changed') {
+    const session = state.sessions.find((item) => item.id === event.sessionId);
+    if (session) session.goalLoop = event.goalLoop;
+    const data = state.sessionData.get(event.sessionId);
+    if (data?.session) data.session.goalLoop = event.goalLoop;
+    if (state.selectedId === event.sessionId && !state.newSession) {
+      if (state.view === 'context') app.renderCenterView();
       if (state.contextPopoverOpen) app.renderPopover();
     }
   }

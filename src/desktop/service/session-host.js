@@ -13,7 +13,7 @@ import { resolveForkBoundary, forkPrefixRecords } from '../../persistence/fork-r
 import { integrationContextObservation } from '../../integration-context-observation.js';
 import { runtimeHookRoots, runtimeSkillRoots } from '../../startup-configuration.js';
 import { projectTranscript } from './transcript.js';
-import { addWorkTask, readWork, runGoalAction, updateWorkTask, writeGoal } from './session-goals.js';
+import { addWorkTask, notifyGoalLoop, readWork, runGoalAction, updateWorkTask, writeGoal } from './session-goals.js';
 import { autoTitle, desktopContextInfo, desktopMcpStatus, desktopTrajectory, hasConnection } from './session-inspect.js';
 import { applyTimelineRevert, applyTimelineUnrevert, defaultForkBoundary } from './session-timeline.js';
 import { createChatDirectory, moveArtifactsToTrash, restoreArtifactsFromTrash } from './session-host-files.js';
@@ -41,9 +41,14 @@ export class DesktopSessionHost {
     this.uploads = new IntegrationAttachmentUploads();
     this.pendingForks = [];
     this.messageQueue = null;
+    this.goalLoopRunner = null;
   }
   setMessageQueue(messageQueue) {
     this.messageQueue = messageQueue;
+    return this;
+  }
+  setGoalLoopRunner(goalLoopRunner) {
+    this.goalLoopRunner = goalLoopRunner;
     return this;
   }
   list() {
@@ -215,7 +220,6 @@ export class DesktopSessionHost {
     }
     return this.#patchSession(sessionId, { reviewPosture: posture });
   }
-
   async rename(sessionId, title) {
     return this.#patchSession(sessionId, { title });
   }
@@ -241,18 +245,15 @@ export class DesktopSessionHost {
     if (session.pinnedAt !== null) return this.describe(session);
     return this.#patchSession(sessionId, { pinnedAt: Date.now() });
   }
-
   async unpin(sessionId) {
     const session = this.sessions.get(sessionId);
     if (session.pinnedAt === null) return this.describe(session);
     return this.#patchSession(sessionId, { pinnedAt: null });
   }
-
   async setFolder(sessionId, folderId) {
     const session = this.sessions.get(sessionId);
     return session.folderId === folderId ? this.describe(session) : this.#patchSession(sessionId, { folderId });
   }
-
   async clearFolder(folderId) {
     const assigned = this.sessions.list().filter((session) => session.folderId === folderId);
     return Promise.all(assigned.map((session) => this.#patchSession(session.id, { folderId: null })));
@@ -355,15 +356,12 @@ export class DesktopSessionHost {
   async work(sessionId) {
     return readWork(this, sessionId);
   }
-
   async setGoal(sessionId, objective) {
     return writeGoal(this, sessionId, objective);
   }
-
   async addTask(sessionId, title) {
     return addWorkTask(this, sessionId, title);
   }
-
   async updateTask(sessionId, taskId, status, detail) {
     return updateWorkTask(this, sessionId, taskId, status, detail);
   }
@@ -655,6 +653,7 @@ export class DesktopSessionHost {
     }
     this.#syncWaiting(ctx);
     this.#publishState(ctx, true);
+    await notifyGoalLoop(this, ctx, null);
     this.messageQueue?.notifyIdle(ctx.sessionId);
   }
 
@@ -665,6 +664,7 @@ export class DesktopSessionHost {
     });
     this.#syncWaiting(ctx);
     this.#publishState(ctx, true);
+    await notifyGoalLoop(this, ctx, 'failed');
     this.messageQueue?.notifyIdle(ctx.sessionId);
   }
 

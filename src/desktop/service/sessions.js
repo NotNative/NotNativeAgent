@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ContractError, newId } from '../../ids.js';
 import { isReviewPosture } from '../../review-posture.js';
 import { validateStoredContextPins } from './context-pins.js';
+import { defaultGoalLoop, validateStoredGoalLoop } from './goal-loop-policy.js';
 
 const MAX_SESSIONS = 2_000;
 const MAX_TRASH = 500;
@@ -60,6 +61,7 @@ export class DesktopSessionStore {
         pinnedAt: null,
         folderId: null,
         contextPins: validateStoredContextPins(input.contextPins ?? []),
+        goalLoop: defaultGoalLoop(now),
         draft: true,
         parentSessionId: input.parentSessionId ?? null,
         createdAt: now,
@@ -108,6 +110,9 @@ export class DesktopSessionStore {
     if (Object.hasOwn(changes, 'contextPins')) {
       next.contextPins = validateStoredContextPins(changes.contextPins);
     }
+    if (Object.hasOwn(changes, 'goalLoop')) {
+      next.goalLoop = validateStoredGoalLoop(changes.goalLoop);
+    }
     if (Object.hasOwn(changes, 'draft')) next.draft = changes.draft === true;
     if (Object.hasOwn(changes, 'activeAt')) next.activeAt = changes.activeAt;
     if (Object.hasOwn(changes, 'lastActivityAt')) next.lastActivityAt = changes.lastActivityAt;
@@ -115,6 +120,24 @@ export class DesktopSessionStore {
     this.sessions[index] = Object.freeze(next);
     await this.#save();
     return copySession(next);
+  }
+
+  updateGoalLoop(id, transform) {
+    return this.#mutate(async () => {
+      const index = this.sessions.findIndex((item) => item.id === id);
+      if (index < 0) throw new ContractError('desktop_session_missing', 'session was not found');
+      const prior = this.sessions[index];
+      const candidate = validateStoredGoalLoop(
+        transform(structuredClone(prior.goalLoop), copySession(prior)),
+      );
+      if (JSON.stringify(candidate) === JSON.stringify(prior.goalLoop)) {
+        return { session: copySession(prior), changed: false };
+      }
+      const next = Object.freeze({ ...prior, goalLoop: candidate, updatedAt: Date.now() });
+      this.sessions[index] = next;
+      await this.#save();
+      return { session: copySession(next), changed: true };
+    });
   }
 
   removeToTrash(id) {
@@ -239,6 +262,7 @@ function validateStoredSession(value) {
     pinnedAt: Number.isSafeInteger(value.pinnedAt) ? value.pinnedAt : null,
     folderId: isFolderId(value.folderId) ? value.folderId : null,
     contextPins: validateStoredContextPins(value.contextPins),
+    goalLoop: validateStoredGoalLoop(value.goalLoop),
     draft: value.draft !== false,
     parentSessionId: typeof value.parentSessionId === 'string' ? value.parentSessionId : null,
     createdAt: Number.isSafeInteger(value.createdAt) ? value.createdAt : Date.now(),

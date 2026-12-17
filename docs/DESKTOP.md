@@ -44,7 +44,11 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   list pinned context notes and message snapshots with add/remove controls. Pinned context
   is durable service metadata, injected into every provider turn and across compaction as
   bounded context evidence rather than instruction authority (up to 16 entries, 4000
-  characters each, 16000 characters total).
+  characters each, 16000 characters total). Context details also show the durable goal
+  continuation loop with its state, continuation count, limit control, and Start/Stop
+  action; when enabled, the service sends a bounded continuation prompt through normal
+  ingress after a turn settles while the goal stays active, stopping on completion,
+  cancellation, operator wait, needs-input outcome, failure, archive, or the turn limit.
 - **Command palette** — `Ctrl/Cmd+K` opens a single searchable list of common actions,
   sessions, and message hits. Arrow keys move the selection, Enter runs or opens the item,
   and Escape closes it. Message hits show a bounded snippet and open the session at the
@@ -96,7 +100,7 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - `desktop/projects.json` — trusted project registry.
 - `desktop/sessions.json` - durable session metadata: destination, directory, model,
   review posture, Active/done/archive/pinned/folder assignment state, pinned context note
-  and message snapshots, draft state, and lineage.
+  and message snapshots, goal continuation loop policy and state, draft state, and lineage.
 - `desktop/sidebar-folders.json` - durable custom sidebar folder definitions (bounded to
   100 folders, printable names up to 80 characters, unique case-insensitive names). The
   file is written atomically with owner-only permissions.
@@ -151,6 +155,12 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   settles.
 - Session data: `/model`, `/posture`, `/work`, `/work/goal`, `/work/tasks`, `/skills`,
   `/context`, `/trajectory`, `/mcp`.
+- Goal loop: `GET/PUT /api/sessions/:id/goal-loop` with bounded JSON bodies (`enabled`
+  boolean and/or integer `maxTurns` from 1 to 50). The loop state and counters persist in
+  the session index, recover a pending turn evaluation after service restart, and publish
+  `goal.loop.changed` plus `session.updated`. Continuation prompts go through normal
+  ingress so reviewer, authority, journal, waiting, cancellation, and queue behavior stay
+  in effect; a queued follow-up dispatches before the next continuation.
 - Pinned context: `GET/POST /api/sessions/:id/context-pins` and
   `DELETE /api/sessions/:id/context-pins/:pinId` with bounded JSON bodies. POST takes
   `{ "kind": "note", "content": "..." }` or `{ "kind": "message", "itemIndex": <n> }`
@@ -169,7 +179,7 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
   `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`,
-  `snippets.changed`, and `context.pins.changed`.
+  `snippets.changed`, `context.pins.changed`, and `goal.loop.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace
