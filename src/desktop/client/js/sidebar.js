@@ -15,10 +15,11 @@ export function renderSidebar(root, app) {
   const active = typeof document !== 'undefined' ? document.activeElement : null;
   const searchFocused = active?.dataset?.role === 'sidebar-search';
   const selectionStart = searchFocused ? active.selectionStart : null;
+  const focusKey = !searchFocused && active && root.contains?.(active) ? active.dataset?.focusKey ?? null : null;
+  const scrollTop = root.querySelector?.('.sidebar-scroll')?.scrollTop ?? 0;
   const query = state.sidebar.searchQuery ?? '';
   const shortcuts = effectiveShortcuts(state.preferences);
   const scroll = renderSidebarScroll(state, app);
-  const connectionLabel = state.connection === 'connected' ? 'Service connected' : state.connection === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
   const searchInput = h('input', {
     class: 'sidebar-search-input', type: 'text', value: query, maxlength: '200',
     placeholder: 'Filter sessions…', dataset: { role: 'sidebar-search' },
@@ -72,42 +73,69 @@ export function renderSidebar(root, app) {
     searchRow,
     renderBulkBar(state, app),
     scroll,
-    h('div', { class: 'sidebar-footer' },
-      h('div', { class: `connection-row ${state.connection}` },
-        h('span', { class: 'connection-dot' }), h('span', null, connectionLabel)),
-      h('div', { class: 'footer-buttons' },
-        h('button', {
-          class: 'footer-button', type: 'button', title: 'Workspace overview',
-          on: { click: () => void app.actions.openOverview() },
-        }, icon('grid', 15), h('span', null, 'Overview')),
-        h('button', {
-          class: 'footer-button', type: 'button', title: 'Keyboard shortcuts (?)',
-          attrs: { 'aria-label': 'Keyboard shortcuts' },
-          on: { click: () => app.actions.openShortcutHelp() },
-        }, icon('keyboard', 15), h('span', null, 'Shortcuts')),
-        h('button', {
-          class: 'footer-button', type: 'button', on: { click: () => app.actions.openSettings() },
-        }, icon('settings', 15), h('span', null, 'Settings')),
-        h('button', {
-          class: 'footer-button', type: 'button', title: 'Scheduled tasks',
-          on: {
-            click: () => {
-              void app.actions.openScheduledTasks();
-            },
-          },
-        }, icon('clock', 15), h('span', null, 'Scheduled')),
-        h('button', {
-          class: 'footer-button footer-theme', type: 'button', title: 'Cycle theme', on: { click: () => {
-            void app.actions.cycleTheme();
-          } },
-        }, icon(activeThemeIcon(state), 15),
-        h('span', null, themeLabel(state)))))));
+    renderSidebarFooter(state, app)));
+  restoreSidebarScroll(root, scrollTop);
   if (searchFocused) {
     const input = root.querySelector('.sidebar-search-input');
     if (input) {
       input.focus();
       if (selectionStart !== null) input.setSelectionRange(selectionStart, selectionStart);
     }
+  } else if (focusKey) {
+    restoreSidebarFocus(root, focusKey);
+  }
+}
+
+function renderSidebarFooter(state, app) {
+  const connectionLabel = state.connection === 'connected'
+    ? 'Service connected'
+    : state.connection === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  return h('div', { class: 'sidebar-footer' },
+    h('div', { class: `connection-row ${state.connection}` },
+      h('span', { class: 'connection-dot' }), h('span', null, connectionLabel)),
+    h('div', { class: 'footer-buttons' },
+      h('button', {
+        class: 'footer-button', type: 'button', title: 'Workspace overview',
+        on: { click: () => void app.actions.openOverview() },
+      }, icon('grid', 15), h('span', null, 'Overview')),
+      h('button', {
+        class: 'footer-button', type: 'button', title: 'Keyboard shortcuts (?)',
+        attrs: { 'aria-label': 'Keyboard shortcuts' },
+        on: { click: () => app.actions.openShortcutHelp() },
+      }, icon('keyboard', 15), h('span', null, 'Shortcuts')),
+      h('button', {
+        class: 'footer-button', type: 'button', on: { click: () => app.actions.openSettings() },
+      }, icon('settings', 15), h('span', null, 'Settings')),
+      h('button', {
+        class: 'footer-button', type: 'button', title: 'Scheduled tasks',
+        on: {
+          click: () => {
+            void app.actions.openScheduledTasks();
+          },
+        },
+      }, icon('clock', 15), h('span', null, 'Scheduled')),
+      h('button', {
+        class: 'footer-button footer-theme', type: 'button', title: 'Cycle theme',
+        on: {
+          click: () => {
+            void app.actions.cycleTheme();
+          },
+        },
+      }, icon(activeThemeIcon(state), 15), h('span', null, themeLabel(state)))));
+}
+
+function restoreSidebarScroll(root, scrollTop) {
+  if (!Number.isFinite(scrollTop) || scrollTop <= 0) return;
+  const scroll = root.querySelector?.('.sidebar-scroll');
+  if (scroll) scroll.scrollTop = scrollTop;
+}
+
+function restoreSidebarFocus(root, focusKey) {
+  const nodes = root.querySelectorAll?.('[data-focus-key]') ?? [];
+  for (const node of nodes) {
+    if (node.dataset?.focusKey !== focusKey) continue;
+    node.focus?.();
+    return;
   }
 }
 
@@ -148,15 +176,23 @@ function sectionOpen(state, key) {
   return state.sidebar.collapsedSections?.has(key) !== true;
 }
 
+function countSuffix(count, singular) {
+  if (!Number.isFinite(count) || count <= 0) return '';
+  return `, ${count} ${count === 1 ? singular : `${singular}s`}`;
+}
+
 function sectionHeader(app, state, key, title, count, options = {}) {
   const open = key === 'archive' ? state.sidebar.showArchive === true : sectionOpen(state, key);
   const toggle = () => {
     if (key === 'archive') app.actions.toggleArchiveSection();
     else app.actions.toggleSection(key);
   };
+  const label = `${open ? 'Collapse' : 'Expand'} ${title} section${countSuffix(count, 'item')}`;
   return h('div', { class: 'section-header' },
     h('button', {
-      class: 'section-toggle', type: 'button', attrs: { 'aria-expanded': open ? 'true' : 'false' },
+      class: 'section-toggle', type: 'button',
+      dataset: { focusKey: `section:${key}` },
+      attrs: { 'aria-expanded': open ? 'true' : 'false', 'aria-label': label },
       on: { click: toggle },
     }, icon(open ? 'chevronDown' : 'chevron', 13),
     h('span', { class: 'section-title' }, title, count ? h('span', { class: 'section-count' }, count) : null)),
@@ -291,7 +327,11 @@ function renderFolderGroup(group, state, app) {
   },
     h('button', {
       class: 'project-head folder-head', type: 'button', title: folder.name,
-      attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
+      dataset: { focusKey: key },
+      attrs: {
+        'aria-expanded': collapsed ? 'false' : 'true',
+        'aria-label': `${collapsed ? 'Expand' : 'Collapse'} folder ${folder.name}${countSuffix(sessions.length, 'session')}`,
+      },
       on: { click: () => app.actions.toggleSection(key) },
     }, icon(collapsed ? 'chevron' : 'chevronDown', 13), icon('folder', 15),
     h('span', { class: 'project-name' }, folder.name),
@@ -405,7 +445,12 @@ function renderChatsSection(sessions, state, app) {
 
 function renderProjectsSection(projects, groups, state, app, searchActive = false) {
   const open = sectionOpen(state, 'projects');
-  const header = sectionHeader(app, state, 'projects', 'Projects', projects.length, {
+  const visibleGroups = searchActive
+    ? groups
+      .map((group) => ({ ...group, folderGroups: filterFolderGroups(group.folderGroups ?? []) }))
+      .filter((group) => group.sessions.length > 0 || group.folderGroups.length > 0)
+    : groups;
+  const header = sectionHeader(app, state, 'projects', 'Projects', visibleGroups.length, {
     action: h('button', {
       class: 'icon-button section-add', type: 'button', title: 'Add project folder',
       attrs: { 'aria-label': 'Add project folder' },
@@ -419,11 +464,6 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
     return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } },
       header, h('div', { class: 'section-empty' }, 'Add a trusted local folder to start project conversations.'));
   }
-  const visibleGroups = searchActive
-    ? groups
-      .map((group) => ({ ...group, folderGroups: filterFolderGroups(group.folderGroups ?? []) }))
-      .filter((group) => group.sessions.length > 0 || group.folderGroups.length > 0)
-    : groups;
   const nodes = visibleGroups.map(({ project, sessions, folderGroups = [] }) => {
     const collapsed = state.sidebar.collapsedProjects?.has(project.id) === true;
     const projectIcon = icon(projectIconName(project), 15);
@@ -446,7 +486,12 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
     return h('div', { class: 'project-group' },
       h('div', { class: 'project-head-row' },
         h('button', {
-          class: 'project-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
+          class: 'project-head', type: 'button',
+          dataset: { focusKey: `project:${project.id}` },
+          attrs: {
+            'aria-expanded': collapsed ? 'false' : 'true',
+            'aria-label': `${collapsed ? 'Expand' : 'Collapse'} project ${project.name}${countSuffix(sessions.length, 'session')}`,
+          },
           title: `${project.name} · ${project.directory}`,
           on: { click: () => app.actions.toggleProjectCollapsed(project.id) },
         }, icon(collapsed ? 'chevron' : 'chevronDown', 13), projectIcon, h('span', { class: 'project-name' }, project.name),

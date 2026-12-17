@@ -61,7 +61,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   menu; worktree sessions show a worktree mark and branch in their sidebar row and keep
   their normal Active/Projects/Pinned/Folder filing. Lead sessions show a Lead mark and the
   session menu toggles Lead/Session role. The sidebar filter narrows sessions by
-  title and destination without changing session data.
+  title and destination without changing session data. Section, project, folder, and
+  Archive collapse state persists in browser storage, and sidebar re-renders keep the
+  scroll position and keyboard focus on the active collapse control.
 - **Workspace overview** — the landing view when no session is selected (also reachable from
   the sidebar footer and command palette). It summarizes sessions from the durable session
   index and live status, waiting/review counts (including permission and question waits and

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { newSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView } from './state.js';
+import { saveArchiveExpanded, saveCollapsedProjects, saveCollapsedSections } from './sidebar-collapse.js';
 import { attachmentDescriptors, attachmentDisplay } from './action-helpers.js';
 import { expandSnippets } from './snippets.js';
 
@@ -250,10 +251,12 @@ export function installProjectDialogActions(app, actions) {
       const set = state.sidebar.collapsedProjects;
       if (set.has(projectId)) set.delete(projectId);
       else set.add(projectId);
+      saveCollapsedProjects(set);
       app.renderSidebar();
     },
     toggleArchiveSection() {
       state.sidebar.showArchive = !state.sidebar.showArchive;
+      saveArchiveExpanded(state.sidebar.showArchive);
       app.renderSidebar();
     },
   });
@@ -281,6 +284,7 @@ export function installActionUtilities(app, actions) {
       const collapsed = state.sidebar.collapsedSections;
       if (collapsed.has(key)) collapsed.delete(key);
       else collapsed.add(key);
+      saveCollapsedSections(collapsed);
       app.renderSidebar();
     },
     openSessionMenu(sessionId, anchor) {

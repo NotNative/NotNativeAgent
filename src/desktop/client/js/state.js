@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readSidebarCollapseState } from './sidebar-collapse.js';
+
 const STORAGE = {
   selected: 'nna.desktop.selected',
   view: 'nna.desktop.view',
@@ -8,6 +10,8 @@ const STORAGE = {
   terminalActive: 'nna.desktop.terminalActive',
   terminalShell: 'nna.desktop.terminalShell',
 };
+
+const storedSidebarCollapse = readSidebarCollapseState();
 
 export const state = {
   info: null,
@@ -35,7 +39,9 @@ export const state = {
   expandedCalls: new Set(),
   diffCache: new Map(),
   sidebar: {
-    mobileOpen: false, showArchive: false, collapsedProjects: new Set(), collapsedSections: new Set(),
+    mobileOpen: false, showArchive: storedSidebarCollapse.archiveExpanded,
+    collapsedProjects: storedSidebarCollapse.collapsedProjects,
+    collapsedSections: storedSidebarCollapse.collapsedSections,
     searchQuery: '', selectionMode: false, selectedSessionIds: new Set(),
   },
   right: {
