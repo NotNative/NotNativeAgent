@@ -21,6 +21,7 @@ import { applyAttentionCue, installAttentionTracking } from './notifications.js'
 import { applyTheme } from './themes.js';
 import { handleTranscriptClick } from './message-actions.js';
 import { isShortcutHelpKey, matchGlobalShortcut } from './shortcuts.js';
+import { createMenuController } from './menu.js';
 
 const api = new DesktopApi();
 const app = {
@@ -30,6 +31,7 @@ const app = {
   actions: null,
 };
 app.actions = createActions(app);
+const menuController = createMenuController({ root: () => app.refs.menuRoot });
 
 app.applyPreferences = () => {
   const prefs = state.preferences;
@@ -317,8 +319,7 @@ app.openSessionMenu = (sessionId, anchor) => {
       app.closeSessionMenu();
       app.actions.openDeleteDialog(sessionId);
     }, 'danger'));
-  mount(app.refs.menuRoot, menu);
-  positionMenu(menu, anchor, 330);
+  showMenu(menu, anchor, 330);
 };
 
 function sessionFolderMenuItems(session) {
@@ -369,8 +370,7 @@ app.openBulkFolderMenu = (anchor) => {
   const menu = h('div', {
     class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Move selected sessions to folder' },
   }, ...items);
-  mount(app.refs.menuRoot, menu);
-  positionMenu(menu, anchor, 260);
+  showMenu(menu, anchor, 260);
 };
 
 app.openFolderMenu = (folderId, anchor) => {
@@ -413,8 +413,7 @@ app.openFolderMenu = (folderId, anchor) => {
     menuItem('trash', 'Delete folder…', () => {
       app.actions.openDeleteFolderDialog(folderId);
     }, 'danger'));
-  mount(app.refs.menuRoot, menu);
-  positionMenu(menu, anchor, 230);
+  showMenu(menu, anchor, 230);
 };
 
 app.openProjectMenu = (projectId, anchor) => {
@@ -434,9 +433,13 @@ app.openProjectMenu = (projectId, anchor) => {
       app.closeSessionMenu();
       void app.actions.openNewSession({ kind: 'project', projectId });
     }));
-  mount(app.refs.menuRoot, menu);
-  positionMenu(menu, anchor, 170);
+  showMenu(menu, anchor, 170);
 };
+
+function showMenu(menu, anchor, fallbackHeight) {
+  menuController.open(menu, anchor);
+  positionMenu(menu, anchor, fallbackHeight);
+}
 
 function positionMenu(menu, anchor, fallbackHeight) {
   const rect = anchor.getBoundingClientRect();
@@ -456,8 +459,8 @@ function menuItem(iconName, label, handler, tone = '', disabled = false) {
   }, icon(iconName, 14), h('span', null, label));
 }
 
-app.closeSessionMenu = () => {
-  if (app.refs.menuRoot) mount(app.refs.menuRoot);
+app.closeSessionMenu = (options = {}) => {
+  menuController.close(options);
 };
 
 function contextUsage(context) {
@@ -565,17 +568,22 @@ function installGlobalListeners() {
         return;
       }
     }
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && event.isComposing !== true) {
       if (state.palette.open) app.actions.closeCommandPalette();
       else if (state.contextPopoverOpen) app.closeContextPopover();
-      else if (app.refs.menuRoot.childElementCount > 0) app.closeSessionMenu();
+      else if (menuController.isOpen()) app.closeSessionMenu();
       else if (state.dialogs) app.actions.closeDialog();
       else if (state.sidebar.mobileOpen) app.actions.toggleSidebar(false);
     }
   });
   document.addEventListener('mousedown', (event) => {
     if (state.contextPopoverOpen && !event.target.closest?.('.popover-root, .context-chip')) app.closeContextPopover();
-    if (app.refs.menuRoot?.childElementCount > 0 && !event.target.closest?.('.session-menu, .more-button, .folder-menu-button, .bulk-folder-button, .project-menu-button')) app.closeSessionMenu();
+    if (menuController.isOpen() && !event.target.closest?.('.session-menu, .more-button, .folder-menu-button, .bulk-folder-button, .project-menu-button')) {
+      app.closeSessionMenu({ restoreFocus: false });
+    }
+  });
+  window.addEventListener('blur', () => {
+    if (menuController.isOpen()) app.closeSessionMenu({ restoreFocus: false });
   });
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
   media?.addEventListener?.('change', () => app.applyPreferences());

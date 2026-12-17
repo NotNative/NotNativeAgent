@@ -9,10 +9,14 @@ import { folderProjectId, folderSelectChoices, folderPath, folderSubtreeIds } fr
 import {
   PROJECT_COLOR_PRESETS, PROJECT_ICON_CHOICES, normalizeProjectColor, normalizeProjectIcon,
 } from './project-appearance.js';
+import {
+  beginDialogRender, finishDialogRender, initialDialogFocusTarget, shouldApplyInitialFocus, trapDialogFocus,
+} from './dialog-behavior.js';
 
 export function renderDialogs(root, app) {
   const dialog = app.state.dialogs;
   if (!dialog) {
+    finishDialogRender(root);
     mount(root);
     root.classList.add('empty');
     return;
@@ -40,20 +44,23 @@ export function renderDialogs(root, app) {
     mount(root);
     return;
   }
+  const renderState = beginDialogRender(root, dialog);
   const overlay = h('div', {
     class: 'dialog-overlay', attrs: { role: 'presentation' },
     on: { mousedown: (event) => {
-      if (event.target === overlay && !dialog.locked) app.actions.closeDialog();
+      if (event.target === overlay && !dialog.locked && dialog.busy !== true) app.actions.closeDialog();
     } },
   }, content);
   mount(root, overlay);
-  const firstInput = overlay.querySelector('input, textarea, select');
-  if (firstInput && !['settings', 'scheduled'].includes(dialog.type)) {
-    requestAnimationFrame(() => firstInput.focus());
+  overlay.addEventListener?.('keydown', (event) => trapDialogFocus(event, content));
+  if (shouldApplyInitialFocus(renderState, dialog)) {
+    const target = initialDialogFocusTarget(overlay, dialog);
+    target?.focus?.({ preventScroll: true });
   }
 }
 
 function dialogShell(title, body, footer, options = {}) {
+  const busy = options.busy === true;
   return h('div', {
     class: `dialog-card ${options.wide ? 'wide' : ''} ${options.className ?? ''}`.trim(),
     attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
@@ -61,7 +68,7 @@ function dialogShell(title, body, footer, options = {}) {
   h('div', { class: 'dialog-head' },
     h('h2', null, title),
     h('button', {
-      class: 'icon-button', type: 'button', attrs: { 'aria-label': 'Close dialog' },
+      class: 'icon-button', type: 'button', disabled: busy, attrs: { 'aria-label': 'Close dialog' },
       on: { click: () => options.onClose?.() },
     }, icon('x', 16))),
   h('div', { class: 'dialog-body' }, body),
@@ -351,6 +358,7 @@ function renderMoveFolderDialog(app, dialog) {
 }
 
 function renderDeleteFolder(app, dialog) {
+  const busy = dialog.busy === true;
   const count = Number.isSafeInteger(dialog.count) ? dialog.count : 0;
   const childCount = Number.isSafeInteger(dialog.childCount) ? dialog.childCount : 0;
   const sessionNote = count === 0
@@ -363,14 +371,15 @@ function renderDeleteFolder(app, dialog) {
     icon('trash', 22),
     h('p', null, `“${dialog.name}” will be removed from the sidebar. Session files and history are not changed.`),
     h('p', { class: 'muted' }, childNote ? `${sessionNote} ${childNote}` : sessionNote)), [
-    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
     h('button', {
-      class: 'button danger', type: 'button',
+      class: 'button danger', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
       on: { click: () => {
         void app.actions.deleteFolder(dialog.folderId);
       } },
     }, icon('trash', 14), 'Delete folder'),
-  ], { onClose: () => app.actions.closeDialog() });
+  ], { onClose: () => app.actions.closeDialog(), busy });
 }
 
 function renderCreateWorktreeDialog(app, dialog) {
@@ -405,44 +414,65 @@ function renderCreateWorktreeDialog(app, dialog) {
 
 function renderRemoveWorktreeDialog(app, dialog) {
   const worktree = dialog.worktree ?? {};
-  const force = h('input', { type: 'checkbox', attrs: { 'aria-label': 'Discard uncommitted changes' } });
-  const deleteBranch = h('input', { type: 'checkbox', attrs: { 'aria-label': 'Delete branch if merged' } });
+  const busy = dialog.busy === true;
+  const force = h('input', {
+    type: 'checkbox', checked: dialog.force === true, disabled: busy,
+    attrs: { 'aria-label': 'Discard uncommitted changes' },
+    on: {
+      change: (event) => {
+        dialog.force = event.target.checked === true;
+      },
+    },
+  });
+  const deleteBranch = h('input', {
+    type: 'checkbox', checked: dialog.deleteBranch === true, disabled: busy,
+    attrs: { 'aria-label': 'Delete branch if merged' },
+    on: {
+      change: (event) => {
+        dialog.deleteBranch = event.target.checked === true;
+      },
+    },
+  });
   return dialogShell('Remove worktree?', h('div', { class: 'form-stack' },
     h('p', null, `“${dialog.title ?? 'Session'}” will move back to its project folder.`),
     h('p', { class: 'muted' }, `${worktree.branch ?? 'branch'} · ${worktree.path ?? ''}`),
     h('label', { class: 'check-row' }, force, h('span', null, 'Discard uncommitted changes')),
     h('label', { class: 'check-row' }, deleteBranch, h('span', null, 'Delete NNA-created branch if merged'))),
   [
-    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
     h('button', {
-      class: 'button danger', type: 'button',
+      class: 'button danger', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
       on: { click: () => {
         void app.actions.removeSessionWorktree(dialog.sessionId, {
           force: force.checked === true, deleteBranch: deleteBranch.checked === true,
         });
       } },
     }, icon('trash', 14), 'Remove worktree'),
-  ], { onClose: () => app.actions.closeDialog() });
+  ], { onClose: () => app.actions.closeDialog(), busy });
 }
 
 function renderRevertMessageDialog(app, dialog) {
+  const busy = dialog.busy === true;
   const data = app.state.sessionData?.get?.(dialog.sessionId);
   const preview = messagePreview(data, dialog.itemIndex);
   return dialogShell('Revert to this message?', h('div', { class: 'confirm-body' },
     icon('undo', 22),
     h('p', null, 'This turn and every later turn will be reverted in this session. The reverted turns stay in the session journal and can be restored afterward.'),
     preview ? h('p', { class: 'muted revert-preview' }, `“${preview}”`) : null), [
-    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
     h('button', {
-      class: 'button primary', type: 'button',
+      class: 'button primary', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
       on: { click: () => {
         void app.actions.confirmRevertFromMessage(dialog.sessionId, dialog.itemIndex);
       } },
     }, icon('undo', 14), 'Revert to here'),
-  ], { onClose: () => app.actions.closeDialog() });
+  ], { onClose: () => app.actions.closeDialog(), busy });
 }
 
 function renderBulkDeleteSessions(app, dialog) {
+  const busy = dialog.busy === true;
   const count = Number.isSafeInteger(dialog.count) ? dialog.count : 0;
   const noun = count === 1 ? 'session' : 'sessions';
   const pronoun = count === 1 ? 'it' : 'them';
@@ -450,27 +480,30 @@ function renderBulkDeleteSessions(app, dialog) {
     icon('trash', 22),
     h('p', null, `${count} ${noun} will be moved to Recently deleted. You can restore ${pronoun} later.`),
     h('p', { class: 'muted' }, 'Project folders and files are not changed.')), [
-    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
     h('button', {
-      class: 'button danger', type: 'button',
+      class: 'button danger', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
       on: { click: () => {
         void app.actions.bulkDelete();
       } },
     }, icon('trash', 14), `Delete ${noun}`),
-  ], { onClose: () => app.actions.closeDialog() });
+  ], { onClose: () => app.actions.closeDialog(), busy });
 }
 
 function renderDeleteSession(app, dialog) {
+  const busy = dialog.busy === true;
   return dialogShell('Delete session?', h('div', { class: 'confirm-body' },
     icon('trash', 22),
     h('p', null, `“${dialog.title}” will be moved to Recently deleted in the sidebar. You can restore it later.`),
     h('p', { class: 'muted' }, 'The project folder and its files are not changed.')), [
-    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
     h('button', {
-      class: 'button danger', type: 'button',
+      class: 'button danger', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
       on: { click: () => {
         void app.actions.deleteSession(dialog.sessionId);
       } },
     }, icon('trash', 14), 'Delete session'),
-  ], { onClose: () => app.actions.closeDialog() });
+  ], { onClose: () => app.actions.closeDialog(), busy });
 }

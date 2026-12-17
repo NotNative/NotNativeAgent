@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, saveRightState } from './state.js';
 import { attachmentDescriptors, attachmentDisplay, pathFromArgs } from './action-helpers.js';
+import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
 export function installSessionNavigationActions(app, actions) {
   const { state, api } = app;
@@ -326,6 +327,8 @@ export function installSessionLifecycleActions(app, actions) {
       app.renderDialogs();
     },
     async deleteSession(sessionId) {
+      const dialog = state.dialogs?.type === 'deleteSession' ? state.dialogs : null;
+      if (!startDialogBusy(app, dialog)) return;
       try {
         await api.delete(`/api/sessions/${encodeURIComponent(sessionId)}`);
         removeSession(sessionId);
@@ -335,6 +338,7 @@ export function installSessionLifecycleActions(app, actions) {
         app.renderAll();
         actions.toast('Session moved to Recently deleted.');
       } catch (error) {
+        finishDialogBusy(app, dialog);
         actions.toast(error.message || error.code, 'error');
       }
     },

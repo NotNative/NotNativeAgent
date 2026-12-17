@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { findSession, upsertSession } from './state.js';
 import { folderSubtreeIds } from './folders-model.js';
+import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
 export function installFolderActions(app, actions) {
   const { state, api } = app;
@@ -161,6 +162,8 @@ function folderMutationActions(app, actions, state, api) {
       }
     },
     async deleteFolder(folderId) {
+      const dialog = state.dialogs?.type === 'deleteFolder' ? state.dialogs : null;
+      if (!startDialogBusy(app, dialog)) return;
       try {
         const result = await api.delete(`/api/folders/${encodeURIComponent(folderId)}`);
         const removedIds = Array.isArray(result.removedIds) ? result.removedIds : [folderId];
@@ -177,6 +180,7 @@ function folderMutationActions(app, actions, state, api) {
         app.renderAll();
         actions.toast('Folder deleted. Sessions moved to their usual sections.');
       } catch (error) {
+        finishDialogBusy(app, dialog);
         actions.toast(error.message || error.code, 'error');
       }
     },

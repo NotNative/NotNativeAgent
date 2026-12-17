@@ -999,7 +999,8 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
   display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 7px 8px;
   border-radius: 7px; font-size: 12.5px; text-align: left; width: 100%;
 }
-.session-menu-item:hover { background: var(--surface-2); }
+.session-menu-item:hover, .session-menu-item:focus-visible { background: var(--surface-2); }
+.session-menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .session-menu-item:disabled { opacity: 0.45; cursor: default; }
 .session-menu-item:disabled:hover { background: transparent; }
 .session-menu-item.danger { color: var(--danger); }

@@ -215,7 +215,7 @@ function renderBulkBar(state, app) {
   }, 'All'),
   h('button', {
     class: 'icon-button bulk-folder-button', type: 'button', title: 'Move selected sessions to folder',
-    attrs: { 'aria-label': 'Move selected sessions to folder' }, disabled,
+    attrs: { 'aria-label': 'Move selected sessions to folder', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, disabled,
     on: { click: (event) => app.openBulkFolderMenu(event.currentTarget) },
   }, icon('folder', 14)),
   h('button', {
@@ -338,7 +338,7 @@ function renderFolderGroup(group, state, app) {
     h('span', { class: 'section-count' }, sessions.length)),
     h('button', {
       class: 'icon-button folder-menu-button', type: 'button', title: 'Folder actions',
-      attrs: { 'aria-label': `Folder actions for ${folder.name}` },
+      attrs: { 'aria-label': `Folder actions for ${folder.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
       on: { click: (event) => {
         event.stopPropagation();
         app.openFolderMenu(folder.id, event.currentTarget);
@@ -498,7 +498,7 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
         h('span', { class: 'section-count' }, sessions.length)),
         h('button', {
           class: 'icon-button project-menu-button', type: 'button', title: 'Project actions',
-          attrs: { 'aria-label': `Project actions for ${project.name}` },
+          attrs: { 'aria-label': `Project actions for ${project.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
           on: { click: (event) => {
             event.stopPropagation();
             app.openProjectMenu(project.id, event.currentTarget);
@@ -634,7 +634,7 @@ function renderSessionItem(session, app, options) {
       }, icon('check', 13)),
       h('button', {
         class: 'icon-button more-button', type: 'button', title: 'Session actions',
-        attrs: { 'aria-label': 'Session actions' },
+        attrs: { 'aria-label': 'Session actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
         on: { click: (event) => {
           event.stopPropagation();
           app.actions.openSessionMenu(session.id, event.currentTarget);

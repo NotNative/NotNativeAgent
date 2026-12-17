@@ -106,6 +106,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   the durable goal and ordered tasks, live status badges, goal editing and completion
   controls, task status controls, add-goal/task inputs, and a clear-work action. It stays
   in sync with API changes and model work-tool updates through `work.changed` events.
+- **Menus and confirmation dialogs** — sidebar, folder, project, session, and bulk menus are
+  keyboard menus. Opening focuses the first enabled item; arrow keys, Home/End, and Ctrl+N/Ctrl+P
+  move through enabled items; Escape returns focus to the trigger; outside click or window blur
+  dismisses the menu. Destructive confirmations focus Cancel first, trap Tab inside the dialog,
+  disable their controls while the request runs so repeated clicks do not send duplicate
+  requests, and return focus to the opener when the dialog closes.
 - **Command palette** — `Ctrl/Cmd+K` (configurable) opens a single searchable list of common
   actions, sessions, and message hits. Arrow keys move the selection, Enter runs or opens
   the item, and Escape closes it. Message hits show a bounded snippet and open the session

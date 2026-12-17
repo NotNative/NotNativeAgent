@@ -163,6 +163,8 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
     assert.deepEqual(calls.done, [['ses_proj_open', true]]);
     const moreButton = findAll(openItem, (node) => node.className.includes('more-button'))[0];
     assert.ok(moreButton);
+    assert.equal(moreButton.attributes['aria-haspopup'], 'menu');
+    assert.equal(moreButton.attributes['aria-expanded'], 'false');
     moreButton.listeners.get('click')({ stopPropagation() {}, currentTarget: moreButton });
     assert.deepEqual(calls.menu, [['ses_proj_open', moreButton]]);
 

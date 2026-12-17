@@ -3,6 +3,7 @@ import { findSession, upsertSession } from './state.js';
 import {
   copyTextToClipboard, editDraftText, focusComposerInput, isSessionBusy, messageBoundaryId,
 } from './message-actions.js';
+import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
 export function installMessageActions(app, actions) {
   const { state, api } = app;
@@ -67,6 +68,8 @@ export function installMessageActions(app, actions) {
         actions.toast('This message has no revert boundary.', 'error');
         return null;
       }
+      const dialog = state.dialogs?.type === 'revertMessage' ? state.dialogs : null;
+      if (!startDialogBusy(app, dialog)) return null;
       try {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/revert`, {
           messageID: boundaryId,
@@ -77,8 +80,9 @@ export function installMessageActions(app, actions) {
         app.renderAll?.();
         return result;
       } catch (error) {
+        finishDialogBusy(app, dialog);
         actions.toast(error.message || error.code, 'error');
-        app.renderDialogs?.();
+        if (!dialog) app.renderDialogs?.();
         return null;
       }
     },

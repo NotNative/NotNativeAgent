@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { findSession, upsertSession, removeSession, selectSessionState } from './state.js';
 import { visibleSidebarSessions } from './sidebar-model.js';
+import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
 export const MAX_BULK_SESSION_SELECTION = 100;
 
@@ -108,11 +109,16 @@ function bulkMutationActions(app, actions, state, api) {
       app.renderDialogs();
     },
     async bulkDelete() {
+      const dialog = state.dialogs?.type === 'bulkDeleteSessions' ? state.dialogs : null;
       const dialogIds = Array.isArray(state.dialogs?.sessionIds)
         ? state.dialogs.sessionIds.filter((id) => findSession(id) !== null) : selectedIds(state);
       if (dialogIds.length === 0) return;
+      if (!startDialogBusy(app, dialog)) return;
       const outcome = await runBulkMutation(app, actions, state, api, 'delete', {}, dialogIds);
-      if (!outcome) return;
+      if (!outcome) {
+        finishDialogBusy(app, dialog);
+        return;
+      }
       const { successes, failures } = applyBulkResults(app, outcome.results);
       pruneSelection(state, successes);
       clearSelectionIfArchived(app, state, successes);

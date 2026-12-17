@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { findSession, upsertSession } from './state.js';
+import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
 export function installWorktreeActions(app, actions) {
   const { state, api } = app;
@@ -43,6 +44,9 @@ export function installWorktreeActions(app, actions) {
       }
     },
     async removeSessionWorktree(sessionId, options = {}) {
+      const dialog = state.dialogs?.type === 'removeWorktree' && state.dialogs.sessionId === sessionId
+        ? state.dialogs : null;
+      if (!startDialogBusy(app, dialog)) return null;
       try {
         const result = await api.delete(`/api/sessions/${encodeURIComponent(sessionId)}/worktree`, {
           force: options.force === true,
@@ -62,8 +66,9 @@ export function installWorktreeActions(app, actions) {
         actions.toast(`Worktree removed.${branchNote}`, 'success');
         return result;
       } catch (error) {
+        finishDialogBusy(app, dialog);
         actions.toast(error.message || error.code, 'error');
-        app.renderDialogs();
+        if (!dialog) app.renderDialogs();
         return null;
       }
     },
