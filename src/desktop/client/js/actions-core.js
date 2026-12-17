@@ -67,8 +67,36 @@ export function installBootActions(app, actions) {
   });
 }
 
+function clearDraftComposerState(state, draftId) {
+  state.composer.drafts.delete(draftId);
+  state.composer.attachments.delete(draftId);
+  if (state.composer.references instanceof Map) state.composer.references.delete(draftId);
+  if (state.composer.failedAttachments instanceof Map) state.composer.failedAttachments.delete(draftId);
+}
+
+function draftUpdateBlocked(draft) {
+  return draft.updating === true || draft.sending === true || draft.discarding === true;
+}
+
 export function installNewSessionActions(app, actions) {
   const { state, api } = app;
+  async function applyDraftUpdate(draft, request) {
+    if (!draft || draftUpdateBlocked(draft)) return false;
+    draft.updating = true;
+    app.renderAll();
+    try {
+      const result = await request();
+      upsertSession(result.session);
+      draft.session = result.session;
+      return true;
+    } catch (error) {
+      actions.toast(error.message || error.code, 'error');
+      return false;
+    } finally {
+      draft.updating = false;
+      app.renderAll();
+    }
+  }
   Object.assign(actions, {
     async openNewSession(target) {
       try {
@@ -84,7 +112,10 @@ export function installNewSessionActions(app, actions) {
         const session = activated.session ?? result.session;
         upsertSession(session);
         selectSessionState(session.id);
-        state.newSession = { id: session.id, session, goal: '', goalOpen: false, sending: false };
+        state.newSession = {
+          id: session.id, session, goal: '', goalOpen: false,
+          sending: false, updating: false, discarding: false, focusPrompt: true,
+        };
         state.sidebar.mobileOpen = false;
         state.composer.attachments.set(session.id, []);
         state.composer.drafts.set(session.id, '');
@@ -98,16 +129,21 @@ export function installNewSessionActions(app, actions) {
     },
     async discardDraft() {
       const draft = state.newSession;
-      if (!draft) return;
+      if (!draft || draft.discarding === true || draft.sending === true) return;
+      draft.discarding = true;
+      app.renderAll();
       try {
         await api.delete(`/api/sessions/${encodeURIComponent(draft.id)}`);
         removeSession(draft.id);
+        clearDraftComposerState(state, draft.id);
         state.newSession = null;
         selectSessionState(null);
         await actions.refreshTrash();
         app.renderAll();
       } catch (error) {
+        draft.discarding = false;
         actions.toast(error.message || error.code, 'error');
+        app.renderAll();
       }
     },
     async setDraftDestination(value) {
@@ -119,50 +155,22 @@ export function installNewSessionActions(app, actions) {
     async setDraftModel(model) {
       const draft = state.newSession;
       if (!draft) return;
-      try {
-        const result = await api.put(`/api/sessions/${encodeURIComponent(draft.id)}/model`, { model });
-        upsertSession(result.session);
-        draft.session = result.session;
-        app.renderAll();
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+      await applyDraftUpdate(draft, () => api.put(`/api/sessions/${encodeURIComponent(draft.id)}/model`, { model }));
     },
     async setDraftPosture(posture) {
       const draft = state.newSession;
       if (!draft) return;
-      try {
-        const result = await api.put(`/api/sessions/${encodeURIComponent(draft.id)}/posture`, { posture });
-        upsertSession(result.session);
-        draft.session = result.session;
-        app.renderAll();
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+      await applyDraftUpdate(draft, () => api.put(`/api/sessions/${encodeURIComponent(draft.id)}/posture`, { posture }));
     },
     async setDraftRole(role) {
       const draft = state.newSession;
       if (!draft) return;
-      try {
-        const result = await api.post(`/api/sessions/${encodeURIComponent(draft.id)}/role`, { role });
-        upsertSession(result.session);
-        draft.session = result.session;
-        app.renderAll();
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+      await applyDraftUpdate(draft, () => api.post(`/api/sessions/${encodeURIComponent(draft.id)}/role`, { role }));
     },
     async patchDraft(changes) {
       const draft = state.newSession;
       if (!draft) return;
-      try {
-        const result = await api.patch(`/api/sessions/${encodeURIComponent(draft.id)}`, changes);
-        upsertSession(result.session);
-        draft.session = result.session;
-        app.renderAll();
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+      await applyDraftUpdate(draft, () => api.patch(`/api/sessions/${encodeURIComponent(draft.id)}`, changes));
     },
   });
 }

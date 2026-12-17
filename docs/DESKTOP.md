@@ -130,11 +130,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **New session** — creates a durable draft before the first message. Choose destination
   (`Chats` or a trusted project), role (`Session` or `Lead`), attachments and `@` file
   references, provider/model, review posture (Prompt, Auto-review, or Unattended), and an
-  optional durable goal. The draft stays in the sidebar and its destination can change
-  until the first prompt is sent. A trusted project draft can create a Git worktree before
-  sending; the draft then shows its worktree branch and keeps that workspace fixed. A lead
-  session receives lead guidance and the governed `lead_delegate` tool for child-session
-  delegation.
+  optional durable goal (at most 2048 characters). The draft stays in the sidebar and its
+  destination can change until the first prompt is sent. The landing focuses the prompt
+  when it opens and keeps focus and prompt selection across re-renders. Draft controls
+  disable while a draft update, send, or discard is in flight; a failed draft update
+  restores the server state and shows the error. Discard prevents duplicate requests,
+  clears the draft composer state, and reports failures without losing the draft. A
+  trusted project draft can create a Git worktree before sending; the draft then shows its
+  worktree branch and keeps that workspace fixed. A lead session receives lead guidance
+  and the governed `lead_delegate` tool for child-session delegation.
 - **Transcript** — user bubbles, a live working card while a turn runs, OpenChamber-style
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a `Worked · …` turn
   fold above the final answer that stays as the collapse toggle while expanded, safe

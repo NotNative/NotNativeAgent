@@ -8,6 +8,44 @@ import { composerAttachmentHandlers, composerList } from './composer-attachments
 import { matchesShortcut } from './shortcuts.js';
 
 const LANDING_INPUT_MAX_HEIGHT = 320;
+const LANDING_GOAL_MAX_LENGTH = 2048;
+
+export function draftControlsLocked(draft) {
+  return draft.sending === true || draft.updating === true || draft.discarding === true;
+}
+
+function captureLandingFocus() {
+  const active = globalThis.document?.activeElement ?? null;
+  const key = active?.dataset?.landingFocus;
+  if (!key) return null;
+  if (key !== 'input') return { key };
+  return {
+    key,
+    selectionStart: active.selectionStart ?? null,
+    selectionEnd: active.selectionEnd ?? null,
+    selectionDirection: active.selectionDirection ?? null,
+  };
+}
+
+function applyLandingFocus(container, focus) {
+  if (!focus) return;
+  const stack = [container];
+  let target = null;
+  while (stack.length > 0 && !target) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (node.dataset?.landingFocus === focus.key) {
+      target = node;
+      break;
+    }
+    if (node.children?.length > 0) stack.push(...Array.from(node.children));
+  }
+  if (!target) return;
+  target.focus?.();
+  if (focus.selectionStart === null || typeof target.setSelectionRange !== 'function') return;
+  const end = focus.selectionEnd ?? target.value.length;
+  target.setSelectionRange(focus.selectionStart, end, focus.selectionDirection ?? 'none');
+}
 
 export function renderNewSession(container, app) {
   const { state } = app;
@@ -15,9 +53,15 @@ export function renderNewSession(container, app) {
   if (!draft) return;
   const session = draft.session ?? state.sessions.find((item) => item.id === draft.id);
   if (!session) return;
+  const locked = draftControlsLocked(draft);
+  const hidden = container.classList?.contains?.('hidden') === true;
+  const focus = captureLandingFocus();
+  const initialFocus = draft.focusPrompt === true && !locked && !hidden;
+  if (!hidden) draft.focusPrompt = false;
   const destinationValue = session.destination?.kind === 'project' ? session.destination.projectId : '';
   const destinationSelect = h('select', {
     class: 'landing-select', attrs: { 'aria-label': 'Destination' },
+    dataset: { landingFocus: 'destination' },
     on: { change: (event) => {
       void app.actions.setDraftDestination(event.target.value);
     } },
@@ -25,46 +69,52 @@ export function renderNewSession(container, app) {
   h('option', { value: '' }, 'Chats — no project'),
   state.projects.map((project) => h('option', { value: project.id }, project.name)));
   destinationSelect.value = destinationValue;
-  destinationSelect.disabled = Boolean(session.worktree);
+  destinationSelect.disabled = Boolean(session.worktree) || locked;
   const attachments = composerList(state, 'attachments', draft.id);
   const failures = composerList(state, 'failedAttachments', draft.id);
   const references = composerList(state, 'references', draft.id);
-  const active = document.activeElement;
-  const wasFocused = active?.dataset?.role === 'landing-input';
-  const selectionStart = wasFocused ? active.selectionStart : null;
-  const selectionEnd = wasFocused ? active.selectionEnd : null;
-  const selectionDirection = wasFocused ? active.selectionDirection : null;
   const transfer = composerAttachmentHandlers(app, draft.id, () => renderNewSession(container, app));
   const sendButton = landingSendButton(app, draft, state);
   const syncInput = (value, input) => {
     autoGrow(input, LANDING_INPUT_MAX_HEIGHT);
-    sendButton.disabled = draft.sending === true || !value.trim();
+    sendButton.disabled = draftControlsLocked(draft) || !value.trim();
   };
   const { menu, textarea } = createLandingComposerInput(app, state, draft, container, transfer, syncInput);
+  textarea.disabled = draft.sending === true || draft.discarding === true;
   const fileInput = landingFileInput(draft, app, container);
+  fileInput.disabled = locked;
   const modelSelect = newSessionModelSelect(app, session, draft);
   const roleSelect = newSessionRoleSelect(app, session);
   const postureSelect = renderPostureControl(session.reviewPosture, (value) => {
     void app.actions.setDraftPosture(value);
   });
+  postureSelect.disabled = locked;
   const goalOpen = draft.goalOpen === true || Boolean(draft.goal);
   const goalInput = goalOpen ? h('input', {
     class: 'input goal-input', type: 'text', placeholder: 'What does done look like? (durable goal)',
-    attrs: { 'aria-label': 'Durable goal' },
+    attrs: { 'aria-label': 'Durable goal', maxlength: String(LANDING_GOAL_MAX_LENGTH) },
+    dataset: { landingFocus: 'goal' },
     on: { input: (event) => {
       app.state.newSession.goal = event.target.value;
     } },
   }) : null;
-  if (goalInput) goalInput.value = draft.goal ?? '';
+  if (goalInput) {
+    goalInput.value = draft.goal ?? '';
+    goalInput.disabled = locked;
+  }
   const attachmentNodes = landingAttachmentNodes(container, app, draft.id, {
     attachments, references, failures,
   });
   mount(container, h('div', { class: 'landing' },
     h('div', { class: 'landing-top' },
       h('div', { class: 'landing-kicker' }, icon('spark', 15), 'New session'),
-      h('button', { class: 'link-button', type: 'button', on: { click: () => {
-        void app.actions.discardDraft();
-      } } }, 'Discard draft')),
+      h('button', {
+        class: 'link-button', type: 'button', disabled: locked,
+        attrs: { 'aria-label': 'Discard draft' }, dataset: { landingFocus: 'discard' },
+        on: { click: () => {
+          void app.actions.discardDraft();
+        } },
+      }, 'Discard draft')),
     h('h1', { class: 'landing-title' }, 'What should we work on?'),
     h('p', { class: 'landing-subtitle' }, 'Start in a trusted project, or keep it in a projectless chat. Your draft is saved as you go.'),
     landingDestination(app, state, session, destinationSelect, roleSelect),
@@ -83,13 +133,7 @@ export function renderNewSession(container, app) {
       h('span', null, icon('target', 13), 'A goal and task plan are tracked as durable conversation work.')),
     fileInput));
   autoGrow(textarea, LANDING_INPUT_MAX_HEIGHT);
-  if (wasFocused) {
-    textarea.focus();
-    if (selectionStart !== null && typeof textarea.setSelectionRange === 'function') {
-      const end = selectionEnd ?? textarea.value.length;
-      textarea.setSelectionRange(selectionStart, end, selectionDirection ?? 'none');
-    }
-  }
+  applyLandingFocus(container, initialFocus ? { key: 'input', selectionStart: null } : focus);
 }
 
 function landingAttachmentNodes(container, app, scopeId, { attachments, references, failures }) {
@@ -134,14 +178,18 @@ function landingDestination(app, state, session, destinationSelect, roleSelect) 
 }
 
 function landingFooter(container, app, draft, goalOpen, fileInput, modelSelect, postureSelect, sendButton) {
+  const locked = draftControlsLocked(draft);
   return h('div', { class: 'landing-footer' },
     h('div', { class: 'composer-tools' },
       h('button', {
-        class: 'icon-button', type: 'button', title: 'Attach files', attrs: { 'aria-label': 'Attach files' },
+        class: 'icon-button', type: 'button', title: 'Attach files', disabled: locked,
+        attrs: { 'aria-label': 'Attach files' }, dataset: { landingFocus: 'attach' },
         on: { click: () => fileInput.click() },
       }, icon('paperclip', 16)),
       h('button', {
         class: `tool-toggle ${goalOpen ? 'active' : ''}`, type: 'button', title: 'Durable goal',
+        disabled: locked, dataset: { landingFocus: 'goal-toggle' },
+        attrs: { 'aria-expanded': goalOpen ? 'true' : 'false' },
         on: { click: () => {
           draft.goalOpen = !goalOpen;
           renderNewSession(container, app);
@@ -158,7 +206,7 @@ function createLandingComposerInput(app, state, draft, container, transfer, onTe
   let picker = null;
   const textarea = h('textarea', {
     class: 'landing-input', rows: 3, placeholder: 'Describe the outcome you want…',
-    dataset: { role: 'landing-input' }, attrs: { 'aria-label': 'New session prompt' },
+    dataset: { role: 'landing-input', landingFocus: 'input' }, attrs: { 'aria-label': 'New session prompt' },
     on: {
       input: (event) => {
         state.composer.drafts.set(draft.id, event.target.value);
@@ -193,10 +241,11 @@ function createLandingComposerInput(app, state, draft, container, transfer, onTe
 
 function landingSendButton(app, draft, state) {
   const button = h('button', {
-    class: 'button primary landing-send', type: 'button', attrs: { 'aria-label': 'Start session' },
+    class: 'button primary landing-send', type: 'button',
+    dataset: { landingFocus: 'send' }, attrs: { 'aria-label': 'Start session' },
     on: { click: () => void app.actions.sendNewSession() },
   }, icon('send', 15), h('span', null, 'Send'));
-  button.disabled = draft.sending === true || !(state.composer.drafts.get(draft.id) ?? '').trim();
+  button.disabled = draftControlsLocked(draft) || !(state.composer.drafts.get(draft.id) ?? '').trim();
   return button;
 }
 
@@ -229,6 +278,7 @@ function newSessionModelSelect(app, session, draft) {
   }
   const select = h('select', {
     class: 'landing-select model-select', attrs: { 'aria-label': 'Provider and model' },
+    dataset: { landingFocus: 'model' }, disabled: draftControlsLocked(draft),
     on: {
       change: (event) => {
         const value = event.target.value;
@@ -248,6 +298,7 @@ function newSessionModelSelect(app, session, draft) {
 function newSessionRoleSelect(app, session) {
   const select = h('select', {
     class: 'landing-select role-select', attrs: { 'aria-label': 'Session role' },
+    dataset: { landingFocus: 'role' }, disabled: draftControlsLocked(app.state.newSession),
     on: { change: (event) => {
       void app.actions.setDraftRole(event.target.value);
     } },
@@ -261,6 +312,7 @@ function newSessionRoleSelect(app, session) {
 function renderPostureControl(value, onChange) {
   const select = h('select', {
     class: 'landing-select posture-select', attrs: { 'aria-label': 'Review posture' },
+    dataset: { landingFocus: 'posture' },
     on: { change: (event) => onChange(event.target.value) },
   }, [...POSTURE_LABELS.entries()].map(([posture, label]) => h('option', { value: posture }, label)));
   select.value = value || 'auto-review';
