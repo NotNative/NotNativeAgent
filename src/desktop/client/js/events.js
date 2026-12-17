@@ -2,6 +2,7 @@
 import { ensureSessionData, upsertSession, removeSession } from './state.js';
 import { applyWorkSnapshot } from './actions-work.js';
 import { phaseForTool, statusTone } from './transcript-groups.js';
+import { handleAttentionEvent } from './notifications.js';
 
 const EVENT_TYPES = [
   'resync', 'session.created', 'session.updated', 'session.deleted', 'session.error',
@@ -9,7 +10,7 @@ const EVENT_TYPES = [
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
   'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
   'context.pins.changed', 'goal.loop.changed', 'work.changed', 'workspace.changed',
-  'project.actions.changed', 'project.action.output', 'project.action.exit',
+  'project.actions.changed', 'project.action.output', 'project.action.exit', 'attention.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -147,6 +148,15 @@ export function routeEvent(app, type, event) {
 
 function routeAuxiliaryEvent(app, type, event) {
   const { state } = app;
+  if (type === 'attention.changed') {
+    if (event.session) upsertSession(event.session);
+    const data = state.sessionData.get(event.sessionId);
+    if (data && event.session) data.session = event.session;
+    app.renderSidebar();
+    app.renderTopbar();
+    handleAttentionEvent(app, event);
+    return;
+  }
   if (type === 'project.action.output') {
     app.actions.appendProjectActionOutput(event);
     return;

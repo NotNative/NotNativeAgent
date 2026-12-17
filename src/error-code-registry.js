@@ -97,6 +97,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'desktop_variant_override_unsupported', 'desktop_delivery_override_unsupported',
     'desktop_attachment_upload_invalid', 'desktop_attachment_upload_conflict', 'desktop_attachment_upload_capacity',
     'desktop_attachment_upload_expired', 'desktop_attachment_upload_scope_denied', 'desktop_attachment_upload_unavailable',
+    'desktop_attention_invalid',
     'desktop_bind_invalid',
     'desktop_configuration_invalid',
     'desktop_destination_invalid',

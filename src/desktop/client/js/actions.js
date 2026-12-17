@@ -11,6 +11,7 @@ import { installSnippetActions } from './actions-snippets.js';
 import { installContextPinActions } from './actions-context-pins.js';
 import { installWorktreeActions } from './actions-worktree.js';
 import { installProjectActionActions } from './actions-project-actions.js';
+import { installNotificationActions } from './actions-notifications.js';
 
 export function createActions(app) {
   const actions = {};
@@ -42,5 +43,6 @@ export function createActions(app) {
   installContextPinActions(app, actions);
   installWorktreeActions(app, actions);
   installProjectActionActions(app, actions);
+  installNotificationActions(app, actions);
   return actions;
 }

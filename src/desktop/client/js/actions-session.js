@@ -34,7 +34,9 @@ export function installSessionNavigationActions(app, actions) {
         } catch {
           // Why: opening a chat still works if the activity stamp write fails; the transcript load reports real errors.
         }
+        await actions.markSessionRead(sessionId);
       }
+      void actions.reportPresence();
       const data = ensureSessionData(sessionId);
       data.scrollToBottom = true;
       await Promise.all([actions.loadSession(sessionId), actions.loadSkills(sessionId)]);

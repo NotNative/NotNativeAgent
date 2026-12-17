@@ -2,6 +2,7 @@
 import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
 import { filterSidebarSessions, isPinnedSession, pinToggleLabel, sessionWorktreeLabel, sidebarModel } from './sidebar-model.js';
+import { attentionLabel } from './notifications.js';
 
 export function renderSidebar(root, app) {
   const { state } = app;
@@ -292,15 +293,21 @@ function renderSessionItem(session, app, options) {
   const running = ['running', 'waiting'].includes(session.status);
   const done = session.workState === 'done';
   const pinned = isPinnedSession(session);
+  const unread = session.unread === true;
+  const attentionKind = session.attention?.kind ?? null;
+  const statusText = unread ? attentionLabel(attentionKind) : session.status ?? 'idle';
   const projectSession = session.destination?.kind === 'project';
   const main = h('button', {
     class: 'session-main', type: 'button',
+    attrs: unread ? { 'aria-label': `${session.title} · ${attentionLabel(attentionKind)}` } : undefined,
     on: { click: () => {
       void app.actions.selectSession(session.id);
     } },
   },
-  h('span', { class: `session-status ${running ? 'running' : done ? 'done' : 'idle'}`, title: session.status ?? 'idle' },
-    running ? h('span', { class: 'status-dot pulse' }) : done ? icon('check', 12) : h('span', { class: 'status-dot' })),
+  h('span', { class: `session-status ${running ? 'running' : unread ? 'unread' : done ? 'done' : 'idle'}`, title: statusText },
+    running ? h('span', { class: 'status-dot pulse' })
+      : unread ? h('span', { class: 'status-dot attention-dot' })
+        : done ? icon('check', 12) : h('span', { class: 'status-dot' })),
   h('span', { class: 'session-text' },
     h('span', { class: 'session-title' }, session.title),
     h('span', { class: 'session-sub' }, pinned
@@ -309,7 +316,7 @@ function renderSessionItem(session, app, options) {
     h('span', { class: 'session-sub-text' },
       [session.draft ? 'Draft' : null, sessionWorktreeLabel(session),
         options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ')))));
-  return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''}` },
+  return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''} ${unread ? 'unread' : ''}` },
     main,
     h('div', { class: 'session-actions' },
       h('button', {

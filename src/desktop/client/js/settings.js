@@ -2,11 +2,13 @@
 import { h, icon, mount, formatRelative } from './dom.js';
 import { profileFields } from './state.js';
 import { renderSnippetsSettings } from './snippets-settings.js';
+import { notificationPermissionStatus } from './notifications.js';
 
 const SETTINGS_TABS = [
   ['providers', 'Providers'],
   ['snippets', 'Snippets'],
   ['appearance', 'Appearance'],
+  ['notifications', 'Notifications'],
   ['workspace', 'Projects'],
   ['status', 'Status & MCP'],
 ];
@@ -43,6 +45,7 @@ function renderSettingsBody(app, tab) {
   if (tab === 'providers') return renderProviders(app);
   if (tab === 'snippets') return renderSnippetsSettings(app);
   if (tab === 'appearance') return renderAppearance(app);
+  if (tab === 'notifications') return renderNotifications(app);
   if (tab === 'workspace') return renderProjects(app);
   return renderStatus(app);
 }
@@ -198,6 +201,42 @@ function renderAppearance(app) {
         h('span', null, 'Reduce motion'))));
 }
 
+const NOTIFICATION_PERMISSION_LABELS = {
+  granted: 'Allowed',
+  denied: 'Blocked in browser settings',
+  default: 'Not requested',
+  unsupported: 'Unsupported in this browser',
+};
+
+function renderNotifications(app) {
+  const prefs = app.state.preferences;
+  const permission = notificationPermissionStatus();
+  const supported = permission !== 'unsupported';
+  const enabled = prefs.browserNotifications === true;
+  return h('div', { class: 'settings-section' },
+    h('div', { class: 'settings-section-head' }, h('h3', null, 'Notifications'),
+      h('p', null, 'Browser notifications fire for background sessions that finish or wait on you. Unread markers, tab title, and favicon cues are always shown.')),
+    h('div', { class: 'form-stack' },
+      h('label', { class: 'switch-field' },
+        h('input', {
+          type: 'checkbox', checked: enabled, disabled: !supported,
+          attrs: { 'aria-label': 'Browser notifications' },
+          on: { change: (event) => void app.actions.setBrowserNotifications(event.target.checked) },
+        }),
+        h('span', null, 'Browser notifications')),
+      h('div', { class: 'key-values notification-status' },
+        h('div', { class: 'key-value' }, h('span', { class: 'key' }, 'Permission'),
+          h('span', { class: 'value' }, notificationPermissionLabel(permission))),
+        h('div', { class: 'key-value' }, h('span', { class: 'key' }, 'Preference'),
+          h('span', { class: 'value' }, enabled ? 'On' : 'Off')))),
+    !supported ? h('div', { class: 'callout' }, icon('alert', 15),
+      h('div', null, 'This browser does not support system notifications. Unread markers still show in the sidebar.')) : null,
+    permission === 'denied' ? h('div', { class: 'callout warning' }, icon('alert', 15),
+      h('div', null, 'Allow notifications for this site in browser settings, then reopen Settings.')) : null,
+    permission === 'default' && supported ? h('div', { class: 'callout' }, icon('alert', 15),
+      h('div', null, 'Turn on browser notifications to ask this browser for permission.')) : null);
+}
+
 function renderProjects(app) {
   const projects = app.state.projects;
   return h('div', { class: 'settings-section' },
@@ -219,6 +258,10 @@ function renderProjects(app) {
             void app.actions.removeProject(project.id);
           } },
         }, 'Remove')))));
+}
+
+function notificationPermissionLabel(permission) {
+  return NOTIFICATION_PERMISSION_LABELS[permission] ?? permission;
 }
 
 function renderStatus(app) {

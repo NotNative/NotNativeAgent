@@ -112,6 +112,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   ingress, so reviewer, authority, journal, waiting, and cancellation behavior stay in
   effect. A one-time task pauses after its scheduled occurrence; a failed run records the
   bounded error on the task without stopping other tasks.
+- **Notifications and attention** — the service tracks unread/attention state per session
+  (`ready`, `waiting`, or `error`) when a background turn settles or a session waits on the
+  operator. Focused clients report presence and mark viewed sessions read, so the active
+  session is not marked unread or notified. Sidebar rows show unread attention markers;
+  the document title shows an unread count and the favicon swaps to an attention badge.
+  Settings → Notifications opts into the browser Notification API with a permission
+  request flow and graceful unsupported/denied states. Clicking a browser notification
+  focuses the window and selects that session. Unread markers and title/favicon cues stay
+  active without notification permission.
 
 ## Data and configuration
 
@@ -121,8 +130,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - `desktop/sessions.json` - durable session metadata: destination, directory, optional
   worktree metadata (repository, managed path, branch, creation time, created-branch flag),
   model, review posture, Active/done/archive/pinned/folder assignment state, pinned context
-  note and message snapshots, goal continuation loop policy and state, draft state, and
-  lineage.
+  note and message snapshots, goal continuation loop policy and state, draft state, unread
+  and attention state, and lineage.
 - `desktop/sidebar-folders.json` - durable custom sidebar folder definitions (bounded to
   100 folders, printable names up to 80 characters, unique case-insensitive names). The
   file is written atomically with owner-only permissions.
@@ -141,7 +150,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - `desktop/project-actions.json` — durable project-scoped saved commands (up to 32 per
   project and 200 total; unique case-insensitive names up to 80 characters, commands up to
   2000 characters). The file is written atomically with owner-only permissions.
-- `desktop/preferences.json` — theme and density.
+- `desktop/preferences.json` — theme, density, reduced motion, and the
+  `browserNotifications` opt-in preference.
 - `desktop/scheduled-tasks.json` — durable scheduled-task definitions and bounded
   runtime state (next/last run, status, error, last session id). A stale `running`
   record recovers as an error when the service restarts.
@@ -170,9 +180,14 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `GET /api/dev-servers` lists bounded loopback listeners with HTTP readiness, status code,
   and page title, or answers `503` when port discovery is unavailable.
 - Sessions: `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/:id`, actions
-  `active`, `rename`, `pin`, `unpin`, `folder`, `archive`, `unarchive`, `done`, `reopen`,
-  `compact`, `fork`, `revert`, `unrevert`; `GET /api/trash`, `POST /api/trash/:id/restore`.
-  `POST /api/sessions/:id/folder` takes `{ "folderId": "<id>" | null }`.
+  `active`, `read`, `rename`, `pin`, `unpin`, `folder`, `archive`, `unarchive`, `done`,
+  `reopen`, `compact`, `fork`, `revert`, `unrevert`; `GET /api/trash`,
+  `POST /api/trash/:id/restore`. `POST /api/sessions/:id/folder` takes
+  `{ "folderId": "<id>" | null }`. `POST /api/sessions/:id/read` clears unread/attention
+  state and returns the updated session.
+- Attention presence: `POST /api/attention/presence` takes bounded
+  `{ "clientId", "sessionId" | null, "focused", "visible" }`; focused visible reports mark
+  that session read, and background attention transitions publish `attention.changed`.
 - Folders: `GET/POST /api/folders`, `PATCH/DELETE /api/folders/:id`, and
   `POST /api/folders/:id/move` with `{ "direction": "up" | "down" }`, all with bounded
   JSON bodies. The stored folder order is authoritative. Mutations publish
@@ -226,7 +241,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   worktree failures use bounded error codes; branch creation runs Git through argument
   arrays with the existing timeout and output limits.
 - Providers and settings: `/api/providers`, `/api/providers/primary`,
-  `/api/providers/:id/{discover,test}`, `/api/settings`, `/api/preferences`.
+  `/api/providers/:id/{discover,test}`, `/api/settings`, `/api/preferences`
+  (`browserNotifications` is a bounded boolean preference).
 - Scheduled tasks: `GET/POST /api/scheduled-tasks`, `GET/PATCH/DELETE
   /api/scheduled-tasks/:id`, `POST /api/scheduled-tasks/:id/run`. Task bodies are
   bounded; scheduled mutations publish `scheduled.changed`.
@@ -236,8 +252,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
   `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`,
   `snippets.changed`, `context.pins.changed`, `goal.loop.changed`, `work.changed`,
-  `workspace.changed`, `project.actions.changed`, `project.action.output`, and
-  `project.action.exit`.
+  `workspace.changed`, `project.actions.changed`, `project.action.output`,
+  `project.action.exit`, and `attention.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace

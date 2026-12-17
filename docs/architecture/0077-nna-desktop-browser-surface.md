@@ -91,6 +91,15 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   stream bounded output events, and stop child processes on service shutdown. Service
   reads for loopback dev servers list bounded listening ports and probe HTTP readiness
   and page titles; discovery does not authorize workspace mutations.
+- Desktop attention state is durable per-session metadata (`unread` plus bounded `ready`,
+  `waiting`, or `error` attention records) owned by the service. Focused visible clients
+  report bounded presence and mark viewed sessions read, so the active session is not
+  marked unread. Authenticated `POST /api/attention/presence` and
+  `POST /api/sessions/:id/read` endpoints publish `session.updated` and
+  `attention.changed`. Clients render unread sidebar markers, a tab title count, and an
+  attention favicon; the persisted `browserNotifications` preference opts into the
+  browser Notification API with graceful unsupported/denied permission handling, and a
+  notification click focuses the window and selects the session.
 - Each session has an opt-in durable goal continuation loop owned by the desktop service.
   When enabled, a settled turn with an active durable `ConversationWork` goal sends one
   bounded continuation prompt through normal ingress while the turn budget allows. The

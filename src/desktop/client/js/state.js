@@ -9,7 +9,8 @@ const STORAGE = {
 
 export const state = {
   info: null,
-  preferences: { theme: 'system', density: 'comfortable', reduceMotion: false },
+  preferences: { theme: 'system', density: 'comfortable', reduceMotion: false, browserNotifications: false },
+  presenceError: null,
   projects: [],
   folders: [],
   snippets: [],

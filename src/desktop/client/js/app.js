@@ -15,6 +15,7 @@ import { renderTrajectory, renderContext, renderContextPopover } from './views.j
 import { renderWorkPanel } from './work-panel.js';
 import { renderPalette } from './palette.js';
 import { connectEventStream } from './events.js';
+import { applyAttentionCue, installAttentionTracking } from './notifications.js';
 
 const api = new DesktopApi();
 const app = {
@@ -62,6 +63,7 @@ app.renderLayout = () => {
 app.renderSidebar = () => {
   if (!app.refs.sidebar) return;
   renderSidebar(app.refs.sidebar, app);
+  applyAttentionCue(state);
   app.renderLayout();
 };
 
@@ -100,6 +102,7 @@ app.renderTopbar = () => {
       on: { click: () => app.actions.toggleRightPanel() },
     }, icon('panel', 17)) : null);
   mount(topbar, left, tabs, right);
+  applyAttentionCue(state);
 };
 
 function statusBadge(status) {
@@ -499,6 +502,7 @@ async function init() {
     app.applyPreferences();
     await app.actions.loadInitial();
     connectEventStream(app);
+    installAttentionTracking(app);
   } catch (error) {
     showBootError(root, error);
   }

@@ -9,6 +9,7 @@ import { ContractError, newId } from '../../ids.js';
 import { VERSION } from '../../product.js';
 import { SecretBroker } from '../../secret-broker.js';
 import { DesktopActionRunner } from './action-runner.js';
+import { DesktopAttention } from './attention.js';
 import { DesktopAuth, CSRF_HEADER } from './auth.js';
 import { DesktopDevServerDiscovery } from './dev-servers.js';
 import { DesktopEventBus } from './event-bus.js';
@@ -26,6 +27,7 @@ import { DesktopSessionHost } from './session-host.js';
 import { DesktopSessionStore } from './sessions.js';
 import { DesktopSnippetStore } from './snippets.js';
 import { DesktopTerminalManager } from './terminal-manager.js';
+import { dispatchAttentionRequest } from './routes-attention.js';
 import { dispatchCoreRequest } from './routes.js';
 import { dispatchDevServerRequest } from './routes-dev-servers.js';
 import { dispatchProjectActionRequest } from './routes-project-actions.js';
@@ -95,6 +97,7 @@ function serviceHandle(parts) {
     preferences: resources.preferences, providers: resources.providers, terminals: resources.terminals,
     scheduledTasks: resources.scheduledTasks, messageQueue: resources.messageQueue, goalLoop: resources.goalLoop,
     projectActions: resources.projectActions, actionRunner: resources.actionRunner, devServers: resources.devServers,
+    attention: resources.attention,
     close: () => {
       closing ??= closeService({
         server, eventBus: resources.eventBus, host: resources.host,
@@ -130,6 +133,10 @@ async function createServiceResources(options, paths, manifestPath) {
     paths, sessions, projects, manifestPath, eventBus, providerFactory: options.providerFactory,
     semanticReviewer: options.semanticReviewer, engineClass: options.engineClass, maxHot: options.maxHot, secretBroker,
   });
+  const attention = new DesktopAttention({
+    sessions, eventBus, describe: (session) => host.describe(session), now: options.clock,
+  });
+  host.setAttention(attention);
   const messageQueue = await new DesktopMessageQueue({
     path: paths.desktopMessageQueue,
     host,
@@ -172,7 +179,7 @@ async function createServiceResources(options, paths, manifestPath) {
   goalLoop.start();
   const baseContext = {
     paths, manifestPath, projects, sessions, folders, snippets, preferences, providers, eventBus, host, terminals,
-    scheduledTasks, messageQueue, projectActions, actionRunner, devServers, auth,
+    scheduledTasks, messageQueue, projectActions, actionRunner, devServers, attention, auth,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
       name: 'NNA Desktop', product: 'NotNativeAgent', version: VERSION, protocol: 1, instanceId, startedAt,
@@ -181,7 +188,7 @@ async function createServiceResources(options, paths, manifestPath) {
   };
   return {
     projects, sessions, folders, snippets, preferences, providers, scheduledTasks, messageQueue, goalLoop, eventBus, host,
-    terminals, projectActions, actionRunner, devServers, auth, baseContext, instanceId, startedAt,
+    terminals, projectActions, actionRunner, devServers, attention, auth, baseContext, instanceId, startedAt,
   };
 }
 
@@ -231,6 +238,8 @@ async function handleRequest(request, response, baseContext, clientRoot, auth) {
   if (actionHandled !== false) return;
   const devServerHandled = await dispatchDevServerRequest(context, request, response, url);
   if (devServerHandled !== false) return;
+  const attentionHandled = await dispatchAttentionRequest(context, request, response, url);
+  if (attentionHandled !== false) return;
   const handled = await dispatchCoreRequest(context, request, response, url);
   if (handled !== false) return;
   const workspaceHandled = await dispatchWorkspaceRequest(context, request, response, url);

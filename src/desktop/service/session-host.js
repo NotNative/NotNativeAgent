@@ -44,6 +44,7 @@ export class DesktopSessionHost {
     this.pendingForks = [];
     this.messageQueue = null;
     this.goalLoopRunner = null;
+    this.attention = null;
   }
   setMessageQueue(messageQueue) {
     this.messageQueue = messageQueue;
@@ -51,6 +52,10 @@ export class DesktopSessionHost {
   }
   setGoalLoopRunner(goalLoopRunner) {
     this.goalLoopRunner = goalLoopRunner;
+    return this;
+  }
+  setAttention(attention) {
+    this.attention = attention;
     return this;
   }
   list() {
@@ -113,6 +118,7 @@ export class DesktopSessionHost {
     const started = ctx.ingress.start(command, 'local-operator');
     if (started.duplicate) return { accepted: false, duplicate: true, request_id: requestId };
     ctx.busyOperation = started.operation;
+    this.attention?.turnStarted(sessionId);
     started.operation.then(
       (result) => this.#afterTurn(ctx, result),
       (error) => this.#afterTurnError(ctx, error),
@@ -544,6 +550,7 @@ export class DesktopSessionHost {
             requestId: record.request_id,
           });
           this.eventBus.publish('transcript.invalidated', { sessionId });
+          this.attention?.turnSettled(sessionId, record.outcome);
         }
         this.#publishState(ctx, false);
       }
@@ -590,6 +597,7 @@ export class DesktopSessionHost {
       if (!activeTokens.has(token)) ctx.permissionMeta.delete(token);
     }
     this.eventBus.publish('waiting.changed', { sessionId: ctx.sessionId, waiting });
+    this.attention?.onWaitingChanged(ctx.sessionId, waiting.length > 0);
   }
 
   #statusOf(ctx) {
@@ -636,6 +644,7 @@ export class DesktopSessionHost {
         sessionId: ctx.sessionId,
         error: { code: result.reason ?? 'desktop_turn_rejected', message: 'turn was not accepted' },
       });
+      this.attention?.turnFailed(ctx.sessionId);
     }
     this.#syncWaiting(ctx);
     this.#publishState(ctx, true);
@@ -648,6 +657,7 @@ export class DesktopSessionHost {
       sessionId: ctx.sessionId,
       error: { code: error?.code ?? 'desktop_turn_failed', message: error?.message ?? 'turn failed' },
     });
+    this.attention?.turnFailed(ctx.sessionId);
     this.#syncWaiting(ctx);
     this.#publishState(ctx, true);
     await notifyGoalLoop(this, ctx, 'failed');

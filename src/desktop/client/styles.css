@@ -219,6 +219,9 @@ a:hover { text-decoration: underline; }
   color: var(--text-faint); flex: 0 0 auto;
 }
 .session-status.done { color: var(--success); }
+.session-status.unread { color: var(--warning); }
+.session-status .attention-dot { background: currentColor; }
+.session-item.unread .session-title { font-weight: 650; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); display: inline-block; }
 .session-status.running .status-dot, .connection-row.connected .connection-dot { background: var(--success); }
 .session-status .pulse { animation: pulse 1.4s ease-in-out infinite; }

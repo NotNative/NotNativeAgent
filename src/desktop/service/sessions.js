@@ -62,6 +62,8 @@ export class DesktopSessionStore {
         archivedAt: null,
         pinnedAt: null,
         folderId: null,
+        unread: false,
+        attention: null,
         contextPins: validateStoredContextPins(input.contextPins ?? []),
         goalLoop: defaultGoalLoop(now),
         draft: true,
@@ -109,6 +111,15 @@ export class DesktopSessionStore {
         throw new ContractError('desktop_session_invalid', 'folderId must be a folder identifier or null');
       }
       next.folderId = changes.folderId;
+    }
+    if (Object.hasOwn(changes, 'unread')) {
+      if (typeof changes.unread !== 'boolean') {
+        throw new ContractError('desktop_session_invalid', 'unread must be boolean');
+      }
+      next.unread = changes.unread;
+    }
+    if (Object.hasOwn(changes, 'attention')) {
+      next.attention = validateStoredAttention(changes.attention, true);
     }
     if (Object.hasOwn(changes, 'contextPins')) {
       next.contextPins = validateStoredContextPins(changes.contextPins);
@@ -265,6 +276,8 @@ function validateStoredSession(value) {
     archivedAt: Number.isSafeInteger(value.archivedAt) ? value.archivedAt : null,
     pinnedAt: Number.isSafeInteger(value.pinnedAt) ? value.pinnedAt : null,
     folderId: isFolderId(value.folderId) ? value.folderId : null,
+    unread: value.unread === true,
+    attention: validateStoredAttention(value.attention, false),
     contextPins: validateStoredContextPins(value.contextPins),
     goalLoop: validateStoredGoalLoop(value.goalLoop),
     draft: value.draft !== false,
@@ -323,4 +336,18 @@ function validatedWorkState(value) {
 
 function isFolderId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(value);
+}
+
+const ATTENTION_KINDS = new Set(['ready', 'waiting', 'error']);
+
+function validateStoredAttention(value, strict) {
+  if (value === null || value === undefined) return null;
+  const valid = typeof value === 'object' && !Array.isArray(value)
+    && ATTENTION_KINDS.has(value.kind) && Number.isSafeInteger(value.at) && value.at >= 0
+    && Object.keys(value).every((key) => ['kind', 'at'].includes(key));
+  if (!valid) {
+    if (strict) throw new ContractError('desktop_session_invalid', 'session attention state is invalid');
+    return null;
+  }
+  return { kind: value.kind, at: value.at };
 }
