@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { newSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView } from './state.js';
 import { attachmentDescriptors, attachmentDisplay } from './action-helpers.js';
+import { expandSnippets } from './snippets.js';
 
 export function installBootActions(app, actions) {
   const { state, api } = app;
@@ -19,14 +20,16 @@ export function installBootActions(app, actions) {
       app.renderWaitingDock();
     },
     async loadInitial() {
-      const [info, prefs, projects, sessions, folders, providers, settings, trash] = await Promise.all([
+      const [info, prefs, projects, sessions, folders, snippets, providers, settings, trash] = await Promise.all([
         api.get('/api/info'), api.get('/api/preferences'), api.get('/api/projects'), api.get('/api/sessions'),
-        api.get('/api/folders'), api.get('/api/providers'), api.get('/api/settings'), api.get('/api/trash'),
+        api.get('/api/folders'), api.get('/api/snippets'), api.get('/api/providers'), api.get('/api/settings'),
+        api.get('/api/trash'),
       ]);
       state.info = info;
       state.preferences = prefs.preferences;
       state.projects = projects.projects;
       state.folders = folders.folders ?? [];
+      state.snippets = snippets.snippets ?? [];
       state.sessions = sessions.sessions;
       state.providers = providers;
       state.configSettings = settings.settings;
@@ -154,7 +157,7 @@ export function installNewSessionSendAction(app, actions) {
     async sendNewSession() {
       const draft = state.newSession;
       if (!draft || draft.sending) return;
-      const content = (state.composer.drafts.get(draft.id) ?? '').trim();
+      const content = expandSnippets((state.composer.drafts.get(draft.id) ?? '').trim(), state.snippets);
       if (!content) {
         actions.toast('Write a prompt before sending.', 'error');
         return;

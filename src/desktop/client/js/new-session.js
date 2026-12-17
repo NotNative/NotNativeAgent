@@ -2,6 +2,7 @@
 import { h, icon, mount, attachmentChips } from './dom.js';
 import { profileFields } from './state.js';
 import { POSTURE_LABELS } from './composer.js';
+import { createComposerPicker } from './composer-picker.js';
 
 export function renderNewSession(container, app) {
   const { state } = app;
@@ -21,22 +22,7 @@ export function renderNewSession(container, app) {
   destinationSelect.value = destinationValue;
   const attachments = state.composer.attachments.get(draft.id) ?? [];
   const wasFocused = document.activeElement?.dataset?.role === 'landing-input';
-  const textarea = h('textarea', {
-    class: 'landing-input', rows: 3, placeholder: 'Describe the outcome you want…',
-    dataset: { role: 'landing-input' }, attrs: { 'aria-label': 'New session prompt' },
-    on: {
-      input: (event) => {
-        state.composer.drafts.set(draft.id, event.target.value);
-      },
-      keydown: (event) => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-          event.preventDefault();
-          void app.actions.sendNewSession();
-        }
-      },
-    },
-  });
-  textarea.value = state.composer.drafts.get(draft.id) ?? '';
+  const { menu, textarea } = createLandingComposerInput(app, state, draft);
   const fileInput = landingFileInput(draft, app, container);
   const modelSelect = newSessionModelSelect(app, session, draft);
   const postureSelect = renderPostureControl(session.reviewPosture, (value) => {
@@ -76,6 +62,7 @@ export function renderNewSession(container, app) {
     h('div', { class: 'landing-composer' },
       goalInput ? h('div', { class: 'landing-goal' }, icon('target', 15), goalInput) : null,
       chipNodes.length ? h('div', { class: 'attachment-row' }, chipNodes) : null,
+      menu,
       textarea,
       h('div', { class: 'landing-footer' },
         h('div', { class: 'composer-tools' },
@@ -91,7 +78,8 @@ export function renderNewSession(container, app) {
             } },
           }, icon('target', 15), h('span', null, 'Goal')),
           modelSelect,
-          postureSelect),
+          postureSelect,
+          h('span', { class: 'composer-hint' }, '/ skills · # snippets')),
         sendButton)),
     h('div', { class: 'landing-notes' },
       h('span', null, icon('shield', 13), 'Review posture applies to every tool call in this session.'),
@@ -101,6 +89,33 @@ export function renderNewSession(container, app) {
     textarea.focus();
     textarea.setSelectionRange(textarea.value.length, textarea.value.length);
   }
+}
+
+function createLandingComposerInput(app, state, draft) {
+  const menu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
+  let picker = null;
+  const textarea = h('textarea', {
+    class: 'landing-input', rows: 3, placeholder: 'Describe the outcome you want…',
+    dataset: { role: 'landing-input' }, attrs: { 'aria-label': 'New session prompt' },
+    on: {
+      input: (event) => {
+        state.composer.drafts.set(draft.id, event.target.value);
+        picker?.update();
+      },
+      keydown: (event) => {
+        if (picker?.keydown(event) === true) return;
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          void app.actions.sendNewSession();
+        }
+      },
+    },
+  });
+  textarea.value = state.composer.drafts.get(draft.id) ?? '';
+  picker = createComposerPicker(app, menu, textarea, (value) => {
+    state.composer.drafts.set(draft.id, value);
+  });
+  return { menu, textarea };
 }
 
 function landingSendButton(app, draft, state) {

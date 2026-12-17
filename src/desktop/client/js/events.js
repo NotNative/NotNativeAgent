@@ -6,7 +6,7 @@ const EVENT_TYPES = [
   'resync', 'session.created', 'session.updated', 'session.deleted', 'session.error',
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
-  'scheduled.changed', 'queue.changed', 'folders.changed',
+  'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -34,7 +34,7 @@ export function connectEventStream(app) {
     app.renderSidebar();
     if (reconnected) {
       void app.actions.refreshSessions()
-        .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders()]))
+        .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders(), app.actions.refreshSnippets()]))
         .catch(() => undefined);
     }
   };
@@ -160,13 +160,18 @@ function routeAuxiliaryEvent(app, type, event) {
     const data = state.sessionData.get(event.sessionId);
     if (data) data.queue = event.queue?.items ?? [];
     if (state.selectedId === event.sessionId && !state.newSession) app.renderComposer();
+    return;
+  }
+  if (type === 'snippets.changed') {
+    state.snippets = event.snippets ?? state.snippets;
+    if (state.dialogs?.type === 'settings') app.renderDialogs();
   }
 }
 
 function handleResync(app) {
   const { state } = app;
   void app.actions.refreshSessions()
-    .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders()]))
+    .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders(), app.actions.refreshSnippets()]))
     .catch(() => undefined);
   if (state.dialogs?.type === 'scheduled') void app.actions.refreshScheduledTasks();
   if (state.selectedId && !state.newSession) void app.actions.loadSession(state.selectedId, { silent: true });

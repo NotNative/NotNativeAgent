@@ -6,6 +6,7 @@ import { dispatchScheduledTaskRequest } from './routes-scheduled.js';
 import { dispatchMessageQueueRequest } from './routes-queue.js';
 import { dispatchSearchRequest } from './routes-search.js';
 import { dispatchFolderRequest } from './routes-folders.js';
+import { dispatchSnippetRequest } from './routes-snippets.js';
 
 const SESSION_ROUTE = /^\/api\/sessions\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 const PROJECT_ROUTE = /^\/api\/projects\/([^/]+)(?:\/([^/]+))?$/u;
@@ -46,6 +47,8 @@ export async function dispatchCoreRequest(context, request, response, url) {
   if (queue !== false) return;
   const folders = await dispatchFolderRequest(context, request, response, url);
   if (folders !== false) return;
+  const snippets = await dispatchSnippetRequest(context, request, response, url);
+  if (snippets !== false) return;
   if (/^\/api\/sessions\/[^/]+\/(?:files|file|changes|git|recorded|terminals)(?:\/|$)/u.test(url.pathname)) {
     return false;
   }

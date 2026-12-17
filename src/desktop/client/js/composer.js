@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, attachmentChips } from './dom.js';
 import { profileFields } from './state.js';
+import { createComposerPicker } from './composer-picker.js';
+import { expandSnippets } from './snippets.js';
 
 export const POSTURE_LABELS = new Map([
   ['prompt', 'Prompt'],
@@ -24,6 +26,8 @@ export function renderComposer(root, app) {
   const mode = state.composer.modes.get(sessionId) ?? 'steer';
   const action = composerAction(running, mode);
   const placeholder = composerPlaceholder(action);
+  const slashMenu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
+  let picker = null;
   const textarea = h('textarea', {
     class: 'composer-input', rows: 1, placeholder,
     dataset: { role: 'composer-input' }, attrs: { 'aria-label': 'Message composer' },
@@ -31,30 +35,22 @@ export function renderComposer(root, app) {
       input: (event) => {
         state.composer.drafts.set(sessionId, event.target.value);
         autoGrow(event.target);
-        updateSlashMenu(event.target, slashMenu, app, sessionId);
+        picker?.update();
         updateSendState(sendButton, textarea, running, mode);
       },
       keydown: (event) => {
+        if (picker?.keydown(event) === true) return;
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-          if (slashMenu.dataset.open === 'true') {
-            const first = slashMenu.querySelector('button');
-            if (first) {
-              event.preventDefault();
-              first.click();
-              return;
-            }
-          }
           event.preventDefault();
           void submitComposer(app, sessionId, textarea, sendButton);
-        } else if (event.key === 'Escape' && slashMenu.dataset.open === 'true') {
-          event.preventDefault();
-          slashMenu.dataset.open = 'false';
         }
       },
     },
   });
   textarea.value = draft;
-  const slashMenu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
+  picker = createComposerPicker(app, slashMenu, textarea, (value) => {
+    state.composer.drafts.set(sessionId, value);
+  });
   const fileInput = composerFileInput(app, sessionId, root);
   const sendButton = h('button', {
     class: 'button primary send-button', type: 'button', attrs: { 'aria-label': sendLabel(running, mode) },
@@ -87,7 +83,7 @@ export function renderComposer(root, app) {
       }, icon('paperclip', 16)),
       modelSelect,
       postureSelect,
-      h('span', { class: 'composer-hint' }, '/ for skills')),
+      h('span', { class: 'composer-hint' }, '/ skills · # snippets')),
     h('div', { class: 'composer-actions' },
       modeToggle,
       cancelButton,
@@ -126,7 +122,7 @@ function composerFileInput(app, sessionId, root) {
 }
 
 export async function submitComposer(app, sessionId, textarea, sendButton) {
-  const content = textarea.value.trim();
+  const content = expandSnippets(textarea.value.trim(), app.state.snippets);
   if (!content) return;
   sendButton.disabled = true;
   const data = app.state.sessionData.get(sessionId);
@@ -266,36 +262,4 @@ function updateSendState(button, textarea, running, mode = 'steer') {
 function autoGrow(textarea) {
   textarea.style.height = 'auto';
   textarea.style.height = `${Math.min(textarea.scrollHeight, 220)}px`;
-}
-
-function updateSlashMenu(textarea, menu, app, sessionId) {
-  const match = /^\/([A-Za-z0-9_-]*)$/u.exec(textarea.value);
-  if (!match) {
-    menu.dataset.open = 'false';
-    mount(menu);
-    return;
-  }
-  const skills = app.state.composer.skills ?? [];
-  const query = match[1].toLowerCase();
-  const matches = skills.filter((skill) => String(skill.id ?? '').toLowerCase().includes(query)).slice(0, 8);
-  if (matches.length === 0) {
-    menu.dataset.open = 'false';
-    mount(menu);
-    return;
-  }
-  menu.dataset.open = 'true';
-  mount(menu, h('div', { class: 'slash-menu-title' }, 'Skills'),
-    matches.map((skill) => h('button', {
-      class: 'slash-item', type: 'button',
-      on: {
-        click: () => {
-          app.state.composer.drafts.set(sessionId, `/${skill.id} `);
-          textarea.value = `/${skill.id} `;
-          menu.dataset.open = 'false';
-          mount(menu);
-          textarea.focus();
-        },
-      },
-    }, h('span', { class: 'slash-item-id' }, `/${skill.id}`),
-    h('span', { class: 'slash-item-desc' }, skill.description ?? ''))));
 }

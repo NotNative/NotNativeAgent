@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, formatRelative } from './dom.js';
 import { profileFields } from './state.js';
+import { renderSnippetsSettings } from './snippets-settings.js';
 
 const SETTINGS_TABS = [
   ['providers', 'Providers'],
+  ['snippets', 'Snippets'],
   ['appearance', 'Appearance'],
   ['workspace', 'Projects'],
   ['status', 'Status & MCP'],
@@ -39,6 +41,7 @@ export function renderSettingsDialog(app, dialog) {
 
 function renderSettingsBody(app, tab) {
   if (tab === 'providers') return renderProviders(app);
+  if (tab === 'snippets') return renderSnippetsSettings(app);
   if (tab === 'appearance') return renderAppearance(app);
   if (tab === 'workspace') return renderProjects(app);
   return renderStatus(app);

@@ -8,7 +8,9 @@ export function installSettingsNavigationActions(app, actions) {
       state.settingsUi.editing = null;
       state.dialogs = { type: 'settings', tab };
       app.renderDialogs();
-      void actions.refreshProviders().then(() => app.renderDialogs()).catch((error) => actions.toast(error.message || error.code, 'error'));
+      void Promise.all([actions.refreshProviders(), actions.refreshSnippets()])
+        .then(() => app.renderDialogs())
+        .catch((error) => actions.toast(error.message || error.code, 'error'));
     },
     async updatePreferences(changes) {
       try {

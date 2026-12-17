@@ -20,6 +20,7 @@ import { DesktopScheduledTasks } from './scheduled-tasks.js';
 import { createDesktopSession } from './session-create.js';
 import { DesktopSessionHost } from './session-host.js';
 import { DesktopSessionStore } from './sessions.js';
+import { DesktopSnippetStore } from './snippets.js';
 import { DesktopTerminalManager } from './terminal-manager.js';
 import { dispatchCoreRequest } from './routes.js';
 import { dispatchWorkspaceRequest } from './routes-workspace.js';
@@ -82,8 +83,8 @@ function serviceHandle(parts) {
     launchUrl: `${baseUrl}/?token=${encodeURIComponent(auth.launchToken)}`,
     instanceId: resources.instanceId, startedAt: resources.startedAt, auth,
     eventBus: resources.eventBus, host: resources.host, projects: resources.projects,
-    sessions: resources.sessions, folders: resources.folders, preferences: resources.preferences,
-    providers: resources.providers, terminals: resources.terminals,
+    sessions: resources.sessions, folders: resources.folders, snippets: resources.snippets,
+    preferences: resources.preferences, providers: resources.providers, terminals: resources.terminals,
     scheduledTasks: resources.scheduledTasks, messageQueue: resources.messageQueue,
     close: () => {
       closing ??= closeService({
@@ -100,6 +101,7 @@ async function createServiceResources(options, paths, manifestPath) {
   const projects = await new DesktopProjectStore({ path: paths.desktopProjects, trustedWorkspacesPath: paths.trustedWorkspaces }).initialize();
   const sessions = await new DesktopSessionStore({ sessionsPath: paths.desktopSessions, trashRoot: paths.desktopTrash }).initialize();
   const folders = await new DesktopFolderStore({ path: paths.desktopFolders }).initialize();
+  const snippets = await new DesktopSnippetStore({ path: paths.desktopSnippets }).initialize();
   const preferences = await new DesktopPreferences(paths.desktopPreferences).initialize();
   const secretBroker = options.secretBroker ?? new SecretBroker({
     vaultPath: paths.secretVault,
@@ -139,7 +141,7 @@ async function createServiceResources(options, paths, manifestPath) {
   messageQueue.start();
   const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const baseContext = {
-    paths, manifestPath, projects, sessions, folders, preferences, providers, eventBus, host, terminals,
+    paths, manifestPath, projects, sessions, folders, snippets, preferences, providers, eventBus, host, terminals,
     scheduledTasks, messageQueue, auth,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
@@ -148,8 +150,8 @@ async function createServiceResources(options, paths, manifestPath) {
     }),
   };
   return {
-    projects, sessions, folders, preferences, providers, scheduledTasks, messageQueue, eventBus, host, terminals,
-    auth, baseContext, instanceId, startedAt,
+    projects, sessions, folders, snippets, preferences, providers, scheduledTasks, messageQueue, eventBus, host,
+    terminals, auth, baseContext, instanceId, startedAt,
   };
 }
 

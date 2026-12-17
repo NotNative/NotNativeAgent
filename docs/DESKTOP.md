@@ -58,18 +58,23 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   permission/escalation, NNA question, attachment notice. Operator waits have no fixed
   timeout; they end on answer/decline or when the turn is cancelled or invalidated.
 - **Composer** — text, explicit **Steer** or **Queue** while a turn runs, cancel, `/`
-  skills completion, attachments, per-session model selector, review-posture selector,
-  and a queued-follow-up list with per-item remove and clear-all. A queued prompt stays
-  durable in the service, sends after the current turn settles, and keeps steering
-  distinct. If a queued dispatch fails, the item stays visible with a bounded error and
-  retries with backoff; after five failed attempts it is marked failed until removed.
+  skills completion, `#` snippet completion, attachments, per-session model selector,
+  review-posture selector, and a queued-follow-up list with per-item remove and
+  clear-all. Typing `#` opens bounded matching snippets; selecting one inserts `#name`
+  and sending expands known triggers in one pass (at most 16 per prompt) before the
+  prompt goes through normal ingress. Skills keep `/` completion unchanged. A queued
+  prompt stays durable in the service, sends after the current turn settles, and keeps
+  steering distinct. If a queued dispatch fails, the item stays visible with a bounded
+  error and retries with backoff; after five failed attempts it is marked failed until
+  removed.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
   **Changes** (read-only Git working tree vs `HEAD`, per-file unified diff, recent log, and
   NNA-recorded file changes), and **Terminal** (streaming `child_process` shell console;
   PTY is deferred).
 - **Settings** — provider profiles and primary route (shared with the Console), model
-  discovery/test, appearance (System / Light / Dark, density, reduced motion), trusted
-  projects, service status, and MCP readout.
+  discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
+  appearance (System / Light / Dark, density, reduced motion), trusted projects, service
+  status, and MCP readout.
 - **Scheduled tasks** — the sidebar footer opens a durable task dialog. A task stores a
   name, one prompt, a schedule (`once`, `interval` in minutes, or `daily` local time), a
   destination (Chats or a trusted project), an optional per-task model, and a review
@@ -92,6 +97,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   100 folders, printable names up to 80 characters, unique case-insensitive names). The
   file is written atomically with owner-only permissions.
 - `desktop/chats/<sessionId>/` — managed workspaces for projectless chats.
+- `desktop/snippets.json` — durable prompt snippets (up to 100; unique case-insensitive
+  names up to 64 characters, descriptions up to 160 characters, content up to 8000
+  characters). The file is written atomically with owner-only permissions.
 - `desktop/preferences.json` — theme and density.
 - `desktop/scheduled-tasks.json` — durable scheduled-task definitions and bounded
   runtime state (next/last run, status, error, last session id). A stale `running`
@@ -125,6 +133,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   JSON bodies. The stored folder order is authoritative. Mutations publish
   `folders.changed`; deleting a folder clears its session assignments and publishes the
   affected `session.updated` events.
+- Snippets: `GET/POST /api/snippets`, `PATCH/DELETE /api/snippets/:id` with bounded JSON
+  bodies. Mutations publish `snippets.changed` with the snippet list; names are unique
+  case-insensitively. Unknown names in composer text stay literal.
 - Conversation: `GET /api/sessions/:id/messages`, `POST .../prompt`, `POST .../steer`,
   `POST .../interrupt`, `POST .../attachments`; waiting decisions at
   `/api/sessions/:id/waiting/:waitingId/{decision,question,decline}`.
@@ -147,7 +158,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   cursor, and `resync` when the cursor falls outside the ring. Event families include
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
-  `preferences.changed`, `scheduled.changed`, `queue.changed`, and `folders.changed`.
+  `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`, and
+  `snippets.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace

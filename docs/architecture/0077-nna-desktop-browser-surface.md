@@ -18,9 +18,10 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   independent selected-session and view state.
 - Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
   (destination, directory, model, review posture, Active/done/archive/pinned/folder
-  assignment/draft state), custom sidebar folder definitions, projectless chat roots,
-  preferences, durable scheduled-task records, durable bounded per-session queued
-  follow-up messages, recoverable trash, and the service lock.
+  assignment/draft state), custom sidebar folder definitions, prompt snippet
+  definitions, projectless chat roots, preferences, durable scheduled-task records,
+  durable bounded per-session queued follow-up messages, recoverable trash, and the
+  service lock.
   Provider configuration stays in the shared `~/.nna/config/manifest.json` used by the
   Console.
 - Custom sidebar folders are durable service-owned definitions with unique bounded names;
@@ -48,6 +49,12 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
 - The UI is vanilla ES modules and CSS with theme values as CSS custom properties
   (System/Light/Dark), OpenChamber-like layout and interaction grammar, and no runtime
   dependency.
+- Prompt snippets are durable service-owned definitions with bounded names,
+  descriptions, content, and count. Authenticated snippet endpoints publish
+  `snippets.changed`; both composers offer `#` completion without changing `/` skill
+  completion, and sending expands known triggers once as bounded prompt text before
+  normal ingress. Expansion does not change reviewer, journal, authority, or waiting
+  behavior.
 - Global search is a bounded read-only service projection over the durable session index
   and session journals. It matches session titles and destinations, returns bounded message
   snippets with session and turn references, and does not load engines or change authority.
