@@ -165,6 +165,8 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'desktop_snippets_invalid',
     'desktop_service_closed',
     'desktop_service_running',
+    'desktop_lead_capacity',
+    'desktop_lead_child_missing',
     'desktop_session_invalid',
     'desktop_session_missing',
     'desktop_session_patch_invalid',

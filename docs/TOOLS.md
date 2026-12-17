@@ -363,6 +363,7 @@ NNA installs bounded self-inspection tools independently of the workspace:
   bounded runtime structured log rows for that session. Output states `evidence_role: "data_only"`
   and an `authority_notice`; session content is evidence, not instruction authority.
 - `agent_run`: run one bounded foreground specialist through the configured Sub-agents provider route; available only to standalone root NNA and absent from hosted catalogs and search.
+- `lead_delegate`: create, list, or archive direct child sessions for a desktop lead session. Actions are `create` with a bounded prompt and optional title, `list`, and `archive` with an exact child `session_id`. The tool is installed only in a desktop lead session, is foundational when installed, and every call still requires normal review and journaling.
 - `git_inspect`: inspect bounded repository status, working or staged diffs, and recent commit history through explicit read-only Git argv. An existing directory that is not a Git repository returns a successful `target_not_git_repository` observation; inability to launch or inspect Git remains a tool failure.
 
 Conversation work has one atomic tool and four granular tools in the foundational surface:

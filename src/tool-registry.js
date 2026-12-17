@@ -41,6 +41,7 @@ import { telegramNotificationDefinition } from './notifications/telegram.js';
 import { sessionHistoryDefinitions } from './session-history-tools.js';
 import { systemTimeDefinition } from './tools/system-time.js';
 import { integrationMemoryDefinition } from './integration-memory-tool.js';
+import { leadDelegateDefinition } from './lead-session-tool.js';
 import { installBrowserTool } from './browser-tool-selection.js';
 import { workspaceChangeDefinition } from './tools/workspace.js';
 import { turnFinishDefinition } from './tools/turn-completion.js';
@@ -105,6 +106,7 @@ export class ToolRegistry {
     this.questionBroker = options.questionBroker ?? null;
     this.integrationBrowserCallback = options.integrationBrowserCallback ?? null;
     this.integrationAgentToolCallback = options.integrationAgentToolCallback ?? null;
+    this.leadControl = options.leadControl ?? null;
     // Separate from the integration callback: a hosting surface shows the page through
     // its own router, so it needs a transport rather than a callback URL, and a
     // conversation may have both a local browser and a hosted pane.
@@ -154,6 +156,7 @@ export class ToolRegistry {
     for (const definition of sessionHistoryDefinitions(this.sessionHistory)) this.#install(definition);
     this.#install(systemTimeDefinition());
     if (this.browserSurface === 'desktop' && this.integrationAgentToolCallback && !this.hosted) this.#install(integrationMemoryDefinition(this.integrationAgentToolCallback, { contextDirectory: () => this.paths.root }));
+    if (this.leadControl && !this.hosted) this.#install(leadDelegateDefinition(this.leadControl));
     installBrowserTool({ install: (definition) => this.#install(definition), browserRoot: this.browserRoot, sessionId: this.sessionId ?? null,
       surface: this.browserSurface, hosted: this.hosted, hostedTransport: this.hostedBrowserTransport,
       hostedContext: this.hostedBrowserContext, integrationCallback: this.browserSurface === 'desktop' ? this.integrationBrowserCallback : null,

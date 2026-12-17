@@ -169,6 +169,7 @@ function installCapabilities(engine, options, storeRoot, hooks) {
     } : null,
     workspaceControl: workspaceControl(engine),
     conversationWork: engine.work, terminalControl: { declare: (value) => declareTerminalOutcome(engine, value) }, questionBroker: engine.questionBroker,
+    leadControl: options.leadControl ?? null,
     telegramNotifications: engine.telegramNotifications,
     activeTurnId: () => engine.active?.turnId ?? null, sessionHistory: historyToolOptions(engine),
   });

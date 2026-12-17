@@ -7,6 +7,7 @@ import { isReviewPosture } from '../../review-posture.js';
 import { validateStoredContextPins } from './context-pins.js';
 import { defaultGoalLoop, validateStoredGoalLoop } from './goal-loop-policy.js';
 import { validateWorktreeMetadata } from './workspace-worktree.js';
+import { normalizeSessionRole } from '../../session-roles.js';
 
 const MAX_SESSIONS = 2_000;
 const MAX_TRASH = 500;
@@ -48,6 +49,10 @@ export class DesktopSessionStore {
       }
       const id = input.id ?? newId('ses');
       if (this.has(id)) throw new ContractError('desktop_session_exists', 'session already exists');
+      const parentSessionId = input.parentSessionId ?? null;
+      if (parentSessionId !== null && (typeof parentSessionId !== 'string' || !this.has(parentSessionId))) {
+        throw new ContractError('desktop_session_invalid', 'parent session was not found');
+      }
       const now = Date.now();
       const session = Object.freeze({
         id,
@@ -57,6 +62,7 @@ export class DesktopSessionStore {
         worktree: validateWorktreeMetadata(input.worktree ?? null),
         model: validatedModel(input.model ?? null),
         reviewPosture: validatedPosture(input.reviewPosture ?? 'auto-review'),
+        role: normalizeSessionRole(input.role ?? 'session'),
         workState: 'open',
         activeAt: null,
         archivedAt: null,
@@ -67,7 +73,7 @@ export class DesktopSessionStore {
         contextPins: validateStoredContextPins(input.contextPins ?? []),
         goalLoop: defaultGoalLoop(now),
         draft: true,
-        parentSessionId: input.parentSessionId ?? null,
+        parentSessionId,
         createdAt: now,
         updatedAt: now,
         lastActivityAt: now,
@@ -93,6 +99,7 @@ export class DesktopSessionStore {
     if (Object.hasOwn(changes, 'worktree')) next.worktree = validateWorktreeMetadata(changes.worktree);
     if (Object.hasOwn(changes, 'model')) next.model = validatedModel(changes.model);
     if (Object.hasOwn(changes, 'reviewPosture')) next.reviewPosture = validatedPosture(changes.reviewPosture);
+    if (Object.hasOwn(changes, 'role')) next.role = normalizeSessionRole(changes.role);
     if (Object.hasOwn(changes, 'workState')) next.workState = validatedWorkState(changes.workState);
     if (Object.hasOwn(changes, 'archivedAt')) {
       if (changes.archivedAt !== null && !Number.isSafeInteger(changes.archivedAt)) {
@@ -271,6 +278,7 @@ function validateStoredSession(value) {
     worktree: validateWorktreeMetadata(value.worktree ?? null),
     model: validatedModel(value.model ?? null),
     reviewPosture: validatedPosture(value.reviewPosture ?? 'auto-review'),
+    role: normalizeSessionRole(value.role ?? 'session'),
     workState: validatedWorkState(value.workState ?? 'open'),
     activeAt: Number.isSafeInteger(value.activeAt) ? value.activeAt : null,
     archivedAt: Number.isSafeInteger(value.archivedAt) ? value.archivedAt : null,

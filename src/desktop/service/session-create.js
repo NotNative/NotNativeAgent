@@ -2,10 +2,14 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newId, ContractError } from '../../ids.js';
+import { normalizeSessionRole } from '../../session-roles.js';
 import { HttpError } from './http-util.js';
 import { createManagedWorktree, normalizeWorktreeRequest, removeManagedWorktree } from './workspace-worktree.js';
 
 export async function createDesktopSession(context, body) {
+  const role = normalizeSessionRole(body.role ?? 'session');
+  const parentSessionId = body.parentSessionId === undefined || body.parentSessionId === null
+    ? null : requireParentSession(context, body.parentSessionId);
   const destination = body.destination ?? { kind: 'chats' };
   if (!destination || typeof destination !== 'object' || Array.isArray(destination)) {
     throw new ContractError('desktop_destination_invalid', 'session destination is invalid');
@@ -57,6 +61,8 @@ export async function createDesktopSession(context, body) {
       worktree,
       model,
       reviewPosture: body.reviewPosture ?? 'auto-review',
+      role,
+      parentSessionId,
     });
   } catch (error) {
     if (worktree) await removeManagedWorktree(worktree, { force: true, deleteBranch: true }).catch(() => undefined);
@@ -89,5 +95,12 @@ export function normalizeModel(value) {
 
 function requireText(value, message) {
   if (typeof value !== 'string' || !value) throw new ContractError('desktop_destination_invalid', message);
+  return value;
+}
+
+function requireParentSession(context, value) {
+  if (typeof value !== 'string' || !context.sessions.has(value)) {
+    throw new ContractError('desktop_session_invalid', 'parent session was not found');
+  }
   return value;
 }

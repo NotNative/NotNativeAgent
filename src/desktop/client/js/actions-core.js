@@ -136,6 +136,18 @@ export function installNewSessionActions(app, actions) {
         actions.toast(error.message || error.code, 'error');
       }
     },
+    async setDraftRole(role) {
+      const draft = state.newSession;
+      if (!draft) return;
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(draft.id)}/role`, { role });
+        upsertSession(result.session);
+        draft.session = result.session;
+        app.renderAll();
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
     async patchDraft(changes) {
       const draft = state.newSession;
       if (!draft) return;

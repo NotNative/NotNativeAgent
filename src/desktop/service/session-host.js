@@ -19,6 +19,8 @@ import { applyTimelineRevert, applyTimelineUnrevert, defaultForkBoundary } from 
 import { createChatDirectory, moveArtifactsToTrash, restoreArtifactsFromTrash } from './session-host-files.js';
 import { contextInfo, mcpStatus, recordedChanges, recordedDiff, sessionSkills, trajectory } from './session-host-queries.js';
 import { createSessionWorktree, removeSessionWorktree, sessionWorktreeInfo } from './session-worktrees.js';
+import { leadControlFor } from './lead-delegation.js';
+import { applySessionRolePolicy } from '../../session-roles.js';
 
 const DEFAULT_HOT_ENGINES = 12;
 const HARD_HOT_LIMIT = 64;
@@ -45,6 +47,7 @@ export class DesktopSessionHost {
     this.messageQueue = null;
     this.goalLoopRunner = null;
     this.attention = null;
+    this.sessionCreator = options.sessionCreator ?? null;
   }
   setMessageQueue(messageQueue) {
     this.messageQueue = messageQueue;
@@ -464,6 +467,7 @@ export class DesktopSessionHost {
       surface: 'desktop',
       pinnedContext: session.contextPins ?? [],
       reviewPosture: session.reviewPosture,
+      ...(session.role === 'lead' ? { leadControl: leadControlFor(this, sessionId) } : {}),
       storeRoot: this.paths.sessions,
       reviewerRoot: this.paths.reviewerLedger,
       dataPaths: this.paths,
@@ -523,7 +527,7 @@ export class DesktopSessionHost {
         config = resolveManifest(baseDocument);
       }
     }
-    return config;
+    return applySessionRolePolicy(config, session.role);
   }
 
   async #observeOutput(ctx, record) {

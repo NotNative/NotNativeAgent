@@ -100,6 +100,15 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   attention favicon; the persisted `browserNotifications` preference opts into the
   browser Notification API with graceful unsupported/denied permission handling, and a
   notification click focuses the window and selects the session.
+- Desktop sessions have a durable role, `session` or `lead`. A lead session receives
+  deterministic lead guidance in its application policy and installs a governed
+  `lead_delegate` tool for creating, listing, and archiving direct child sessions. Child
+  sessions are created through normal desktop session creation and submit their task
+  through normal canonical ingress, inherit the lead destination, model, and review
+  posture, record `parentSessionId`, and keep reviewer, journal, authority, waiting, and
+  cancellation behavior. Authenticated bounded `POST /api/sessions/:id/role` and the create
+  body `role` field persist role changes; the client offers Lead creation and a session
+  menu toggle plus Lead markers.
 - The workspace overview is a bounded read-only projection over durable desktop indexes
   and recent session journals, exposed by authenticated `GET /api/overview`. It reports
   session active/waiting/review counts, live attention counts, provider and service

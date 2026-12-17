@@ -130,10 +130,13 @@ async function createServiceResources(options, paths, manifestPath) {
   const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const instanceId = newId('desktop');
   const startedAt = Date.now();
+  const sessionContext = { paths, projects, sessions, providers, host: null, eventBus };
   const host = new DesktopSessionHost({
     paths, sessions, projects, manifestPath, eventBus, providerFactory: options.providerFactory,
     semanticReviewer: options.semanticReviewer, engineClass: options.engineClass, maxHot: options.maxHot, secretBroker,
+    sessionCreator: (body) => createDesktopSession(sessionContext, body),
   });
+  sessionContext.host = host;
   const attention = new DesktopAttention({
     sessions, eventBus, describe: (session) => host.describe(session), now: options.clock,
   });
@@ -165,7 +168,6 @@ async function createServiceResources(options, paths, manifestPath) {
     getOwnPorts: () => [auth.port],
     getOwnPids: () => [process.pid],
   });
-  const sessionContext = { paths, projects, sessions, providers, host, eventBus };
   const scheduledTasks = await new DesktopScheduledTasks({
     path: paths.desktopScheduledTasks,
     clock: options.clock,

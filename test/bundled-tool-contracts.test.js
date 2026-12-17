@@ -16,7 +16,7 @@ const MAXIMAL_BUNDLED_TOOL_NAMES = Object.freeze([
   'nna_mcp_status', 'nna_mcp_test',
   'web_search', 'web_fetch', 'web_browse', 'image_inspect', 'tool_search',
   'process_run', 'shell_run', 'project_verify', 'git_inspect', 'code_diagnostics',
-  'skill_search', 'skill_load', 'agent_run',
+  'skill_search', 'skill_load', 'agent_run', 'lead_delegate',
   'work_plan', 'work_status', 'work_goal', 'work_task_add', 'work_task_update',
   'turn_finish',
   'notification_telegram', 'session_search_history', 'session_read_history', 'system_time',
@@ -32,6 +32,7 @@ function optionalControls() {
       load() { return { id: 'fixture', version: 1, source: 'test', requiresTools: [], body: '' }; },
     },
     subagentControl: { workspaceRoot: process.cwd(), async run() { return {}; } },
+    leadControl: { async create() { return { session_id: 'ses_child' }; }, async list() { return { children: [] }; }, async archive() { return { archived: true }; } },
     workspaceControl: { async change() { return { previousWorkspace: process.cwd(), workspaceRoot: process.cwd(), changed: false }; } },
     conversationWork: {
       snapshot() { return snapshot; }, async setGoal() { return snapshot; },

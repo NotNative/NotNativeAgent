@@ -38,7 +38,8 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   and service restart. Rename, fork, compact, revert/unrevert, archive, and delete live in
   the session menu. Project sessions can create or remove a Git worktree from the session
   menu; worktree sessions show a worktree mark and branch in their sidebar row and keep
-  their normal Active/Projects/Pinned/Folder filing. The sidebar filter narrows sessions by
+  their normal Active/Projects/Pinned/Folder filing. Lead sessions show a Lead mark and the
+  session menu toggles Lead/Session role. The sidebar filter narrows sessions by
   title and destination without changing session data.
 - **Workspace overview** — the landing view when no session is selected (also reachable from
   the sidebar footer and command palette). It summarizes sessions from the durable session
@@ -70,11 +71,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   matching turn. Session search uses the local client snapshot first and then the service
   search result; message search is debounced and bounded.
 - **New session** — creates a durable draft before the first message. Choose destination
-  (`Chats` or a trusted project), attachments, provider/model, review posture (Prompt,
-  Auto-review, or Unattended), and an optional durable goal. The draft stays in the sidebar
-  and its destination can change until the first prompt is sent. A trusted project draft
-  can create a Git worktree before sending; the draft then shows its worktree branch and
-  keeps that workspace fixed.
+  (`Chats` or a trusted project), role (`Session` or `Lead`), attachments, provider/model,
+  review posture (Prompt, Auto-review, or Unattended), and an optional durable goal. The
+  draft stays in the sidebar and its destination can change until the first prompt is sent.
+  A trusted project draft can create a Git worktree before sending; the draft then shows
+  its worktree branch and keeps that workspace fixed. A lead session receives lead
+  guidance and the governed `lead_delegate` tool for child-session delegation.
 - **Transcript** — user bubbles, a live working card while a turn runs, OpenChamber-style
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a turn fold above
   the final answer, markdown rendering, and expandable tool rows with arguments, result,
@@ -131,6 +133,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   focuses the window and selects that session. Unread markers and title/favicon cues stay
   active without notification permission.
 
+- **Lead sessions** — a session can have a durable role of `session` (default) or `lead`.
+  A lead receives deterministic lead guidance in its application policy and the foundational
+  `lead_delegate` tool. The tool creates a child session with an optional title and required
+  prompt, lists bounded direct child sessions with status, or archives one direct child
+  session; mutations require normal review. Child sessions use normal desktop session
+  creation and ingress, inherit the lead destination, model, and review posture, keep a
+  journal and reviewer evidence, and store `parentSessionId`. Delegation does not bypass
+  reviewer, authority, journal, waiting, or cancellation behavior.
+
 ## Data and configuration
 
 All state stays under `~/.nna` (or `NNA_HOME`):
@@ -138,7 +149,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - `desktop/projects.json` — trusted project registry.
 - `desktop/sessions.json` - durable session metadata: destination, directory, optional
   worktree metadata (repository, managed path, branch, creation time, created-branch flag),
-  model, review posture, Active/done/archive/pinned/folder assignment state, pinned context
+  model, review posture, role (`session` or `lead`), Active/done/archive/pinned/folder
+  assignment state, pinned context
   note and message snapshots, goal continuation loop policy and state, draft state, unread
   and attention state, and lineage.
 - `desktop/sidebar-folders.json` - durable custom sidebar folder definitions (bounded to
@@ -194,9 +206,11 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `GET /api/dev-servers` lists bounded loopback listeners with HTTP readiness, status code,
   and page title, or answers `503` when port discovery is unavailable.
 - Sessions: `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/:id`, actions
-  `active`, `read`, `rename`, `pin`, `unpin`, `folder`, `archive`, `unarchive`, `done`,
-  `reopen`, `compact`, `fork`, `revert`, `unrevert`; `GET /api/trash`,
-  `POST /api/trash/:id/restore`. `POST /api/sessions/:id/folder` takes
+  `active`, `read`, `rename`, `role`, `pin`, `unpin`, `folder`, `archive`, `unarchive`,
+  `done`, `reopen`, `compact`, `fork`, `revert`, `unrevert`; `GET /api/trash`,
+  `POST /api/trash/:id/restore`. `POST /api/sessions` accepts optional `role` (`session` or
+  `lead`); `POST /api/sessions/:id/role` takes `{ "role": "session" | "lead" }` and requires
+  an idle session when changing a live context. `POST /api/sessions/:id/folder` takes
   `{ "folderId": "<id>" | null }`. `POST /api/sessions/:id/read` clears unread/attention
   state and returns the updated session.
 - Attention presence: `POST /api/attention/presence` takes bounded
@@ -277,7 +291,7 @@ results for the shared service.
 
 Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktree
 branch switching and existing-branch checkout, session move, Git branch create/switch UI,
-rich editor, PTY, STT, Lead sessions, agent-type
+rich editor, PTY, STT, lead briefs/digests and sleep compaction, agent-type
 selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
 clients, custom theme packages, sidebar folder nesting, drag reordering and per-project
 folder scopes, scheduled-task existing-session targeting, cron expressions, markdown loop

@@ -8,6 +8,9 @@ export const FOUNDATIONAL_TOOL_NAMES = Object.freeze([
   'turn_finish',
   'question',
   'git_inspect',
+  // desktop lead sessions install this definition conditionally; when installed it is visible
+  // without a discovery lease.
+  'lead_delegate',
   // integration browser surface only installs this definition; foundational here means
   // the model sees it without a discovery lease when the integration surface owns it.
   'desktop_browser',

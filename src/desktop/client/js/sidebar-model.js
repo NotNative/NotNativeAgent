@@ -28,6 +28,18 @@ export function sessionWorktreeLabel(session) {
   return typeof branch === 'string' && branch ? `Worktree · ${branch}` : null;
 }
 
+export function isLeadSession(session) {
+  return session?.role === 'lead';
+}
+
+export function sessionRoleLabel(role) {
+  return role === 'lead' ? 'Lead' : 'Session';
+}
+
+export function sessionRoleToggleLabel(session) {
+  return isLeadSession(session) ? 'Use as session' : 'Make lead';
+}
+
 // Why: the sidebar shows each session in exactly one place. Pinned sessions move to Pinned
 // until unpinned; custom folders claim assigned sessions next; remaining project chats stay
 // Active until marked done, then file under their project; projectless chats stay under Chats.

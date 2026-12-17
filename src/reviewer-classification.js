@@ -35,6 +35,12 @@ export function classify(request, definition) {
   if (definition.name === 'desktop_browser') return hostedBrowserClassification(request);
   const localControl = localControlClassification(definition);
   if (localControl) return localControl;
+  if (definition.name === 'lead_delegate') {
+    return Object.freeze({
+      risk: 'review_required', reason: 'session_delegation', effect: definition.sideEffect,
+      scope: 'session_delegation', complexity: 'simple',
+    });
+  }
   if (definition.scope === 'ephemeral_reference' && definition.name.startsWith('ref_')) return ephemeralReferenceClassification(definition);
   // Why: sealed conversation_work scope—not provider-name punctuation—is this authority boundary.
   if (definition.scope === 'conversation_work') {

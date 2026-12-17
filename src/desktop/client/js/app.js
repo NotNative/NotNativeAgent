@@ -2,7 +2,7 @@
 import { h, icon, mount, clear } from './dom.js';
 import { DesktopApi } from './api.js';
 import { state, ensureSessionData, findSession, destinationLabel, modelLabel } from './state.js';
-import { isPinnedSession, pinToggleLabel, sessionWorktreeLabel } from './sidebar-model.js';
+import { isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleToggleLabel, sessionWorktreeLabel } from './sidebar-model.js';
 import { createActions } from './actions.js';
 import { renderSidebar } from './sidebar.js';
 import { renderTranscript } from './transcript.js';
@@ -76,8 +76,9 @@ app.renderTopbar = () => {
   const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
   const title = draft ? 'New session' : session?.title ?? 'Overview';
   const worktreeText = session ? sessionWorktreeLabel(session) : null;
-  const subtitle = draft ? `Draft · ${destinationLabel(draft.session ?? session)}${worktreeText ? ` · ${worktreeText}` : ''}`
-    : session ? `${destinationLabel(session)}${worktreeText ? ` · ${worktreeText}` : ''} · ${modelLabel(session.model)}` : 'Workspace overview';
+  const roleText = isLeadSession(session) ? 'Lead' : null;
+  const subtitle = draft ? `Draft · ${destinationLabel(draft.session ?? session)}${roleText ? ` · ${roleText}` : ''}${worktreeText ? ` · ${worktreeText}` : ''}`
+    : session ? `${destinationLabel(session)}${worktreeText ? ` · ${worktreeText}` : ''}${roleText ? ` · ${roleText}` : ''} · ${modelLabel(session.model)}` : 'Workspace overview';
   const status = draft ? 'draft' : data?.status ?? session?.status ?? 'idle';
   const left = h('div', { class: 'topbar-left' },
     h('button', {
@@ -262,6 +263,10 @@ app.openSessionMenu = (sessionId, anchor) => {
       void app.actions.setPinned(sessionId, !pinned);
     }),
     menuItem('edit', 'Rename…', () => app.actions.openRenameDialog(sessionId)),
+    menuItem('bot', sessionRoleToggleLabel(session), () => {
+      app.closeSessionMenu();
+      void app.actions.setRole(sessionId, isLeadSession(session) ? 'session' : 'lead');
+    }),
     ...(session.destination?.kind === 'project' ? [
       session.worktree
         ? menuItem('git', 'Remove worktree…', () => {

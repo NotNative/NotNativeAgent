@@ -231,6 +231,11 @@ a:hover { text-decoration: underline; }
 .session-sub { font-size: 11px; color: var(--text-faint); display: flex; align-items: center; gap: 4px; min-width: 0; }
 .session-sub-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .session-pin-mark { display: inline-flex; align-items: center; color: var(--primary); flex: 0 0 auto; }
+.session-lead-mark {
+  display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: var(--radius-pill);
+  background: var(--primary-soft); color: var(--primary); font-size: 9.5px; font-weight: 650;
+  line-height: 16px; vertical-align: 1px;
+}
 .pin-button.active { color: var(--primary); opacity: 1; }
 .pin-button:hover { color: var(--primary); background: var(--primary-soft); }
 .session-actions { display: flex; align-items: center; opacity: 0; transition: opacity 0.1s; }

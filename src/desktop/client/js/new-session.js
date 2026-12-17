@@ -27,6 +27,7 @@ export function renderNewSession(container, app) {
   const { menu, textarea } = createLandingComposerInput(app, state, draft);
   const fileInput = landingFileInput(draft, app, container);
   const modelSelect = newSessionModelSelect(app, session, draft);
+  const roleSelect = newSessionRoleSelect(app, session);
   const postureSelect = renderPostureControl(session.reviewPosture, (value) => {
     void app.actions.setDraftPosture(value);
   });
@@ -69,7 +70,9 @@ export function renderNewSession(container, app) {
             class: 'link-button', type: 'button',
             on: { click: () => app.actions.openCreateWorktreeDialog(session.id) },
           }, 'Create worktree…'))
-        : null),
+        : null,
+      h('span', { class: 'landing-label' }, icon('spark', 14), 'Role'),
+      roleSelect),
     h('div', { class: 'landing-composer' },
       goalInput ? h('div', { class: 'landing-goal' }, icon('target', 15), goalInput) : null,
       chipNodes.length ? h('div', { class: 'attachment-row' }, chipNodes) : null,
@@ -180,6 +183,19 @@ function newSessionModelSelect(app, session, draft) {
     },
   }, options);
   select.value = current ? `${current.providerId}::${current.model}` : '';
+  return select;
+}
+
+function newSessionRoleSelect(app, session) {
+  const select = h('select', {
+    class: 'landing-select role-select', attrs: { 'aria-label': 'Session role' },
+    on: { change: (event) => {
+      void app.actions.setDraftRole(event.target.value);
+    } },
+  },
+  h('option', { value: 'session' }, 'Session'),
+  h('option', { value: 'lead' }, 'Lead'));
+  select.value = session.role === 'lead' ? 'lead' : 'session';
   return select;
 }
 

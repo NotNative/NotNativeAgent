@@ -319,6 +319,23 @@ export function installSessionConfigActions(app, actions) {
   });
 }
 
+export function installSessionRoleActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async setRole(sessionId, role) {
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/role`, { role });
+        upsertSession(result.session);
+        app.closeSessionMenu();
+        app.renderAll();
+        actions.toast(role === 'lead' ? 'Session is now a lead.' : 'Session role is now session.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  });
+}
+
 export function installSessionLifecycleActions(app, actions) {
   const { state, api } = app;
   Object.assign(actions, {

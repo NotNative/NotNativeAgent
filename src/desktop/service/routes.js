@@ -9,6 +9,7 @@ import { dispatchFolderRequest } from './routes-folders.js';
 import { dispatchSnippetRequest } from './routes-snippets.js';
 import { dispatchContextPinRequest } from './routes-context-pins.js';
 import { dispatchGoalLoopRequest } from './routes-goal-loop.js';
+import { setSessionRole } from './lead-delegation.js';
 
 const SESSION_ROUTE = /^\/api\/sessions\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 const PROJECT_ROUTE = /^\/api\/projects\/([^/]+)(?:\/([^/]+))?$/u;
@@ -241,6 +242,7 @@ async function dispatchSessionAction(context, request, response, id, action, sub
   if (action === 'pin') return sendJson(response, 200, { session: await context.host.pin(id) });
   if (action === 'unpin') return sendJson(response, 200, { session: await context.host.unpin(id) });
   if (action === 'rename') return sendJson(response, 200, { session: await context.host.rename(id, body.title) });
+  if (action === 'role') return sendJson(response, 200, { session: await setSessionRole(context.host, id, body.role) });
   if (action === 'archive') return sendJson(response, 200, { session: await context.host.archive(id, body.archived !== false) });
   if (action === 'unarchive') return sendJson(response, 200, { session: await context.host.archive(id, false) });
   if (action === 'done') return sendJson(response, 200, { session: await context.host.setDone(id, true) });
