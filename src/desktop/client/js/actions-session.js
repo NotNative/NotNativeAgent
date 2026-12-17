@@ -25,6 +25,12 @@ export function installSessionNavigationActions(app, actions) {
       state.right.projectActionForm = null;
       state.right.projectActionLogs = null;
       state.right.projectActionError = null;
+      state.right.browser = {
+        sessionId: null, url: '', draft: '', error: null, loading: false, reloadToken: 0,
+      };
+      if (typeof actions.loadBrowserSession === 'function') {
+        actions.loadBrowserSession(sessionId, { render: false });
+      }
       state.terminal.activeId = null;
       state.terminal.output = '';
       state.terminal.lastSequence = 0;

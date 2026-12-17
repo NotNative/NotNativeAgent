@@ -2,12 +2,14 @@
 import { h, icon, mount, formatNumber } from './dom.js';
 import { renderDiffLines } from './transcript.js';
 import { actionStatusLabel } from './actions-project-actions.js';
+import { renderBrowserPanel } from './browser-panel.js';
 
 const TABS = [
   { id: 'files', label: 'Files', icon: 'file' },
   { id: 'changes', label: 'Changes', icon: 'git' },
   { id: 'actions', label: 'Actions', icon: 'play' },
   { id: 'terminal', label: 'Terminal', icon: 'terminal' },
+  { id: 'browser', label: 'Browser', icon: 'globe' },
 ];
 
 export function renderRightPanel(root, app) {
@@ -33,6 +35,7 @@ export function renderRightPanel(root, app) {
   if (tab === 'files') body = renderFiles(app);
   else if (tab === 'changes') body = renderChanges(app);
   else if (tab === 'actions') body = renderActions(app);
+  else if (tab === 'browser') body = renderBrowserPanel(app);
   else body = renderTerminal(app);
   mount(root, header, h('div', { class: 'panel-body', attrs: { role: 'tabpanel' } }, body));
 }

@@ -162,10 +162,17 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   commit message box with staged count and error feedback, per-file unified diff, recent
   log, and NNA-recorded file changes), **Actions** (project-scoped saved commands with
   create/edit/delete, Run/Stop, bounded streaming output with exit status, and a loopback
-  dev-server list with readiness), and **Terminal** (streaming `child_process` shell
+  dev-server list with readiness), **Terminal** (streaming `child_process` shell
   console with multiple tabs per session, detected shell-family selection persisted in
   browser storage, inline tab rename, clear, copy, stop, close, bounded sequenced output
-  frames, and recorded `cols`/`rows` resize metadata; PTY is deferred). The active tab per
+  frames, and recorded `cols`/`rows` resize metadata; PTY is deferred), and **Browser**
+  (a per-session local preview with address bar, Go, Reload, Clear, a sandboxed iframe,
+  and an always-present Open in new tab link fallback). Preview addresses allow `https`
+  anywhere or `http` only on loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`,
+  `[::1]`), reject embedded credentials and addresses over 2048 characters, and persist
+  per session in browser storage after validation; the preview iframe uses
+  `referrerpolicy="no-referrer"` and a sandbox, and the static Content Security Policy
+  `frame-src` allows same-origin, HTTPS, and loopback HTTP frames. The active tab per
   session and chosen shell survive reload; terminal metadata lives in the running service
   and is pruned when the service closes or the session is deleted. Git writes run with
   literal pathspecs and argument arrays (no
@@ -474,7 +481,7 @@ results for the shared service.
 Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktree
 branch switching and existing-branch checkout, session move, Git branch create/switch UI,
 rich editor, PTY, STT, lead briefs/digests and sleep compaction, agent-type
-selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
+selection, `@` mentions/message editing, hosted remote/RBAC
 clients, custom theme packages, per-project folder scopes, scheduled-task bounded
 delivery retries, loop-file edits beyond the
 `enabled` flag, and cross-instance scheduled occurrence leases. Extensibility seams

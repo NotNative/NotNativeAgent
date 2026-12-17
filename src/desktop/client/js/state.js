@@ -58,6 +58,9 @@ export const state = {
     projectActionLogs: null,
     projectActionError: null,
     devServers: null,
+    browser: {
+      sessionId: null, url: '', draft: '', error: null, loading: false, reloadToken: 0,
+    },
   },
   terminal: {
     activeId: null,

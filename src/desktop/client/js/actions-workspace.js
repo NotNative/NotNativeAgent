@@ -25,6 +25,9 @@ export function installPanelActions(app, actions) {
         if (!state.right.devServers) await actions.loadDevServers();
       }
       else if (state.right.tab === 'terminal' && !state.right.terminals) await actions.loadTerminals();
+      else if (state.right.tab === 'browser' && typeof actions.loadBrowserSession === 'function') {
+        actions.loadBrowserSession(state.selectedId);
+      }
     },
   });
 }

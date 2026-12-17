@@ -18,7 +18,7 @@ const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-frame-options': 'DENY',
-  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:* http://*.localhost:*; base-uri 'none'; frame-ancestors 'none'",
 });
 
 export async function serveStaticAsset(request, response, url, clientRoot) {

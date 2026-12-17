@@ -883,6 +883,22 @@ a:hover { text-decoration: underline; }
 .terminal-input-row { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .terminal-prompt { font-family: var(--font-mono); color: var(--primary); font-weight: 700; }
 .terminal-input { flex: 1; font-family: var(--font-mono); font-size: 12px; }
+.browser-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.browser-toolbar { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.browser-address-row { display: flex; align-items: center; gap: 5px; }
+.browser-address { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; }
+.browser-toolbar-actions { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.browser-toolbar a.button { text-decoration: none; }
+.browser-state { margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.browser-state.loading { color: var(--primary); }
+.browser-error { display: flex; align-items: flex-start; gap: 6px; padding: 7px 10px 0; font-size: 11.5px; color: var(--danger); line-height: 1.4; }
+.browser-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.browser-frame-wrap { flex: 1; min-height: 0; background: var(--surface-2); }
+.browser-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.browser-note { padding: 5px 10px; border-top: 1px solid var(--border); font-size: 10.5px; color: var(--text-faint); line-height: 1.4; flex: 0 0 auto; }
+.browser-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 18px; text-align: center; color: var(--text-muted); }
+.browser-empty strong { font-size: 13px; color: var(--text); }
+.browser-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.45; }
 .panel-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--text); }
 .panel-toolbar-actions { display: inline-flex; align-items: center; gap: 4px; }
 .action-form { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 8px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
