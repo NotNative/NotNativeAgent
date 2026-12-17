@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ContractError } from './ids.js';
-import { addProjectContext, activeSkillMessage, attachmentMessage, coldEvidenceMessage, conversationWorkMessage, hookMessage, latestAttachments, memoryMessage, projectGuidanceMessage, projectIntakeMessage, skillCatalogMessage, toolConstraintsMessage } from './context-messages.js';
+import { addProjectContext, activeSkillMessage, attachmentMessage, coldEvidenceMessage, conversationWorkMessage, hookMessage, latestAttachments, memoryMessage, pinnedContextMessage, projectGuidanceMessage, projectIntakeMessage, skillCatalogMessage, toolConstraintsMessage } from './context-messages.js';
 import { projectConversationWork } from './conversation-work-projection.js';
 import { hostEnvironmentInstruction } from './reliability/host-environment.js';
 import { boundedReasoningContinuations } from './reliability/reasoning-continuity.js';
@@ -25,6 +25,7 @@ export function buildContext(config, transcript, currentContent, enrichment = {}
   if (config.applicationPolicy) {
     messages.push({ role: 'system', content: config.applicationPolicy, provenance: 'application_policy', trust: 'host' });
   }
+  for (const pin of enrichment.pinnedContext ?? []) messages.push(pinnedContextMessage(pin));
   if (enrichment.skillCatalog?.length > 0) messages.push(skillCatalogMessage(enrichment.skillCatalog));
   if (enrichment.work?.goal || enrichment.work?.tasks?.length > 0) {
     messages.push(conversationWorkMessage(enrichment.work, enrichment.workCadence));

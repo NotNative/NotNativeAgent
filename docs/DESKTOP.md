@@ -40,7 +40,11 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   changing session data.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and
-  the workspace panel toggle.
+  the workspace panel toggle. Transcript messages have a pin action, and Context details
+  list pinned context notes and message snapshots with add/remove controls. Pinned context
+  is durable service metadata, injected into every provider turn and across compaction as
+  bounded context evidence rather than instruction authority (up to 16 entries, 4000
+  characters each, 16000 characters total).
 - **Command palette** — `Ctrl/Cmd+K` opens a single searchable list of common actions,
   sessions, and message hits. Arrow keys move the selection, Enter runs or opens the item,
   and Escape closes it. Message hits show a bounded snippet and open the session at the
@@ -91,8 +95,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 
 - `desktop/projects.json` — trusted project registry.
 - `desktop/sessions.json` - durable session metadata: destination, directory, model,
-  review posture, Active/done/archive/pinned/folder assignment state, draft state, and
-  lineage.
+  review posture, Active/done/archive/pinned/folder assignment state, pinned context note
+  and message snapshots, draft state, and lineage.
 - `desktop/sidebar-folders.json` - durable custom sidebar folder definitions (bounded to
   100 folders, printable names up to 80 characters, unique case-insensitive names). The
   file is written atomically with owner-only permissions.
@@ -147,6 +151,12 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   settles.
 - Session data: `/model`, `/posture`, `/work`, `/work/goal`, `/work/tasks`, `/skills`,
   `/context`, `/trajectory`, `/mcp`.
+- Pinned context: `GET/POST /api/sessions/:id/context-pins` and
+  `DELETE /api/sessions/:id/context-pins/:pinId` with bounded JSON bodies. POST takes
+  `{ "kind": "note", "content": "..." }` or `{ "kind": "message", "itemIndex": <n> }`
+  and snapshots the bounded transcript message; the GET and `/context` response list
+  pins. Mutations publish `context.pins.changed` and update the live engine context for
+  the session.
 - Workspace: `/files`, `/file`, `/git/diff`, `/git/log`, `/changes`, `/recorded/diff`,
   `/terminals` (create, input, stop, transcript).
 - Providers and settings: `/api/providers`, `/api/providers/primary`,
@@ -158,8 +168,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   cursor, and `resync` when the cursor falls outside the ring. Event families include
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
-  `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`, and
-  `snippets.changed`.
+  `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`,
+  `snippets.changed`, and `context.pins.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace

@@ -2,6 +2,7 @@
 import { h, icon, mount, formatNumber, formatRelative, prettyJson } from './dom.js';
 import { destinationLabel, modelLabel } from './state.js';
 import { POSTURE_LABELS } from './composer.js';
+import { contextPinLabel } from './context-pins.js';
 
 export function renderTrajectory(container, app) {
   const data = app.state.sessionData.get(app.state.selectedId);
@@ -90,6 +91,7 @@ export function renderContext(container, app) {
         keyValue('Review posture', POSTURE_LABELS.get(context.session?.reviewPosture) ?? 'Auto-review'),
         keyValue('Persistence', context.persistence ?? 'durable'),
         keyValue('Measurement', context.measurement ? prettyCompact(context.measurement) : 'no measurement yet'))),
+    renderPinnedContextCard(app, context),
     renderWorkCard(app, context),
     h('div', { class: 'view-card' },
       h('h3', null, 'Latest turn usage'),
@@ -102,6 +104,38 @@ export function renderContext(container, app) {
     (context.warnings ?? []).length > 0 ? h('div', { class: 'view-card warning' },
       h('h3', null, 'Configuration warnings'),
       h('ul', null, context.warnings.map((warning) => h('li', null, typeof warning === 'string' ? warning : prettyCompact(warning))))) : null));
+}
+
+function renderPinnedContextCard(app, context) {
+  const sessionId = app.state.selectedId;
+  const pins = context.pins ?? [];
+  const noteInput = h('textarea', {
+    class: 'input pin-note-input', placeholder: 'Pin a standing note for this session...',
+    attrs: { 'aria-label': 'Pinned context note', rows: '2' },
+  });
+  const pinNote = async () => {
+    const pinned = await app.actions.pinContextNote(sessionId, noteInput.value);
+    if (pinned) noteInput.value = '';
+  };
+  return h('div', { class: 'view-card pinned-context-card' },
+    h('div', { class: 'card-head' },
+      h('h3', null, 'Pinned context'),
+      h('span', { class: 'badge subtle' }, `${pins.length}`)),
+    h('p', { class: 'muted' }, 'Pinned notes and messages stay in mandatory session context across turns and compaction.'),
+    h('div', { class: 'pin-note-row' },
+      noteInput,
+      h('button', { class: 'button secondary small', type: 'button', on: { click: () => void pinNote() } }, 'Pin note')),
+    pins.length === 0 ? h('p', { class: 'muted' }, 'No pinned context yet.')
+      : h('div', { class: 'pin-list' }, pins.map((pin) => h('div', { class: 'pin-row' },
+        h('div', { class: 'pin-head' },
+          h('span', { class: 'badge subtle' }, contextPinLabel(pin)),
+          h('span', { class: 'muted small' }, `${formatRelative(pin.createdAt)}${pin.truncated ? ' · truncated snapshot' : ''}`),
+          h('button', {
+            class: 'icon-button pin-remove', type: 'button', title: 'Unpin from context',
+            attrs: { 'aria-label': `Unpin ${contextPinLabel(pin).toLowerCase()}` },
+            on: { click: () => void app.actions.unpinContext(sessionId, pin.id) },
+          }, icon('x', 13))),
+        h('div', { class: 'pin-content' }, pin.content)))));
 }
 
 function renderWorkCard(app, context) {
@@ -197,6 +231,7 @@ export function renderContextPopover(container, app) {
       keyValue('Model', modelLabel(session.model)),
       keyValue('Review posture', POSTURE_LABELS.get(session.reviewPosture) ?? 'Auto-review'),
       keyValue('Status', data.status ?? session.status ?? 'idle'),
+      keyValue('Pinned context', String((context?.pins ?? []).length)),
       keyValue('Activity', formatRelative(session.lastActivityAt ?? session.updatedAt))),
     usage ? h('div', { class: 'popover-context' },
       h('div', { class: 'popover-label' }, 'Context fill'),

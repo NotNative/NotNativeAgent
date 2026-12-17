@@ -60,6 +60,12 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   snippets with session and turn references, and does not load engines or change authority.
   The sidebar filters sessions locally; the `Ctrl/Cmd+K` command palette navigates commands,
   sessions, and message hits with keyboard controls.
+- Pinned context notes and transcript-message snapshots are durable per-session metadata
+  owned by the desktop service. Authenticated bounded `/api/sessions/:id/context-pins`
+  endpoints add/remove entries and publish `context.pins.changed`; the live engine receives
+  the same bounded list and context construction injects it on every turn and compaction as
+  non-authoritative context evidence. Pinned snapshots survive restart and compaction, and
+  Context details plus transcript pin actions expose the mandatory context to operators.
 
 ## Compatibility
 

@@ -5,6 +5,7 @@ import {
   aggregateChangedFiles, buildWorkItems, groupLabel, isFinalToolStatus, statusTone,
   summarizeCalls, toolTarget, toolTitle,
 } from './transcript-groups.js';
+import { messagePinFor } from './context-pins.js';
 
 export function renderTranscript(container, app) {
   const { state } = app;
@@ -34,7 +35,7 @@ export function renderTranscript(container, app) {
   }
   if (data.live) nodes.push(renderLiveTurn(data, app));
   for (const echo of data.steeringEcho) {
-    nodes.push(h('article', { class: 'message-row user steering-echo' }, renderUserBubble(echo, true)));
+    nodes.push(renderUserRow(app, data, echo, true, -1));
   }
   mount(container, h('div', { class: 'transcript-list' }, nodes));
   if (forceBottom) {
@@ -61,11 +62,11 @@ function renderTurn(turn, index, app, data) {
   const expanded = app.state.expandedTurns.has(key);
   const collapsed = hasWork && turn.finalAnswer && !expanded;
   const nodes = [];
-  if (turn.prompt) nodes.push(h('article', { class: 'message-row user' }, renderUserBubble(turn.prompt, false)));
+  if (turn.prompt) nodes.push(renderUserRow(app, data, turn.prompt, false, turn.prompt.itemIndex));
   else if (turn.blocks.some((block) => block.type === 'message' && block.role === 'user')) {
     for (const block of turn.blocks) {
       if (block.type === 'message' && block.role === 'user') {
-        nodes.push(h('article', { class: 'message-row user' }, renderUserBubble({ content: block.content, steering: block.steering }, true)));
+        nodes.push(renderUserRow(app, data, { content: block.content, steering: block.steering }, true, block.itemIndex));
       }
     }
   }
@@ -77,7 +78,9 @@ function renderTurn(turn, index, app, data) {
     nodes.push(renderFold(turn, key, app, filteredWork));
   }
   if (turn.finalAnswer) {
-    nodes.push(h('div', { class: 'final-answer markdown-body', html: renderMarkdown(turn.finalAnswer.content) }));
+    nodes.push(h('article', { class: 'message-row assistant' },
+      h('div', { class: 'final-answer markdown-body', html: renderMarkdown(turn.finalAnswer.content) }),
+      messagePinButton(app, data, turn.finalAnswer.itemIndex)));
   } else if (turn.outcome?.text && turn.state !== 'active') {
     nodes.push(h('div', { class: 'final-answer markdown-body', html: renderMarkdown(turn.outcome.text) }));
   }
@@ -122,6 +125,30 @@ function renderUserBubble(prompt, steering) {
     attachmentNodes.length ? h('div', { class: 'attachment-row' }, attachmentNodes) : null);
 }
 
+function renderUserRow(app, data, prompt, steering, itemIndex) {
+  return h('article', { class: 'message-row user' },
+    h('div', { class: 'user-message-wrap' },
+      renderUserBubble(prompt, steering),
+      messagePinButton(app, data, itemIndex)));
+}
+
+function messagePinButton(app, data, itemIndex) {
+  if (!Number.isSafeInteger(itemIndex) || itemIndex < 0) return null;
+  const sessionId = data?.session?.id ?? app.state.selectedId;
+  if (!sessionId) return null;
+  const pins = app.state.sessionData.get(sessionId)?.context?.pins ?? [];
+  const pinned = messagePinFor(pins, itemIndex) !== null;
+  return h('button', {
+    class: `message-pin ${pinned ? 'active' : ''}`, type: 'button',
+    title: pinned ? 'Unpin from context' : 'Pin to context',
+    attrs: {
+      'aria-label': pinned ? 'Unpin message from context' : 'Pin message to context',
+      'aria-pressed': pinned ? 'true' : 'false',
+    },
+    on: { click: () => void app.actions.toggleContextMessagePin(sessionId, itemIndex) },
+  }, icon('pin', 13));
+}
+
 function renderWorkSection(turn, key, items, app, options) {
   const { live, statusText, data } = options;
   const showAllKey = `earlier:${key}`;
@@ -152,7 +179,9 @@ function renderWorkSection(turn, key, items, app, options) {
       const isLast = index === lastGroupIndex;
       nodes.push(renderGroup(item, key, app, { live, isLast, data, sessionId: data?.session?.id ?? app.state.selectedId }));
     } else if (item.type === 'text') {
-      nodes.push(h('div', { class: 'work-text markdown-body', html: renderMarkdown(item.content) }));
+      nodes.push(h('div', { class: 'work-text-row' },
+        h('div', { class: 'work-text markdown-body', html: renderMarkdown(item.content) }),
+        messagePinButton(app, data, item.itemIndex)));
     } else if (item.type === 'note') {
       nodes.push(h('div', { class: 'work-note' }, icon('spark', 13), item.content));
     }

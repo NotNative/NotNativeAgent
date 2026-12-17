@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ContractError, newId } from '../../ids.js';
 import { isReviewPosture } from '../../review-posture.js';
+import { validateStoredContextPins } from './context-pins.js';
 
 const MAX_SESSIONS = 2_000;
 const MAX_TRASH = 500;
@@ -58,6 +59,7 @@ export class DesktopSessionStore {
         archivedAt: null,
         pinnedAt: null,
         folderId: null,
+        contextPins: validateStoredContextPins(input.contextPins ?? []),
         draft: true,
         parentSessionId: input.parentSessionId ?? null,
         createdAt: now,
@@ -102,6 +104,9 @@ export class DesktopSessionStore {
         throw new ContractError('desktop_session_invalid', 'folderId must be a folder identifier or null');
       }
       next.folderId = changes.folderId;
+    }
+    if (Object.hasOwn(changes, 'contextPins')) {
+      next.contextPins = validateStoredContextPins(changes.contextPins);
     }
     if (Object.hasOwn(changes, 'draft')) next.draft = changes.draft === true;
     if (Object.hasOwn(changes, 'activeAt')) next.activeAt = changes.activeAt;
@@ -233,6 +238,7 @@ function validateStoredSession(value) {
     archivedAt: Number.isSafeInteger(value.archivedAt) ? value.archivedAt : null,
     pinnedAt: Number.isSafeInteger(value.pinnedAt) ? value.pinnedAt : null,
     folderId: isFolderId(value.folderId) ? value.folderId : null,
+    contextPins: validateStoredContextPins(value.contextPins),
     draft: value.draft !== false,
     parentSessionId: typeof value.parentSessionId === 'string' ? value.parentSessionId : null,
     createdAt: Number.isSafeInteger(value.createdAt) ? value.createdAt : Date.now(),

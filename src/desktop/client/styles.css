@@ -313,10 +313,25 @@ a:hover { text-decoration: underline; }
 .transcript-list { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 30px; padding-bottom: 12px; }
 .turn { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .message-row.user { display: flex; justify-content: flex-end; }
+.message-row.assistant { display: flex; align-items: flex-start; gap: 8px; }
+.message-row.assistant .final-answer { flex: 1; min-width: 0; }
+.user-message-wrap { display: flex; align-items: flex-start; gap: 6px; max-width: min(78%, 680px); }
+.user-message-wrap .user-bubble { max-width: 100%; min-width: 0; }
 .user-bubble {
   max-width: min(78%, 680px); background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
   border-radius: 16px 16px 4px 16px; padding: 10px 14px; box-shadow: var(--shadow-sm);
 }
+.message-pin {
+  width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--text-faint); display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto; opacity: 0.55;
+}
+.message-pin:hover, .message-pin:focus-visible, .message-pin.active {
+  opacity: 1; color: var(--primary); background: var(--primary-soft);
+}
+.message-row.user .message-pin { margin-top: 4px; }
+.work-text-row { display: flex; align-items: flex-start; gap: 6px; }
+.work-text-row .work-text { flex: 1; min-width: 0; }
 .bubble-caption { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--primary); margin-bottom: 4px; }
 .bubble-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
 .attachment-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -595,6 +610,22 @@ a:hover { text-decoration: underline; }
 .view-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; min-width: 0; }
 .view-card h3 { margin: 0; font-size: 13px; }
 .view-card.warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pin-note-row { display: flex; align-items: flex-start; gap: 8px; }
+.pin-note-input { resize: vertical; min-height: 54px; font-family: inherit; }
+.pin-note-row .button { flex: 0 0 auto; }
+.pin-list { display: flex; flex-direction: column; gap: 8px; }
+.pin-row {
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  background: var(--surface-2); display: flex; flex-direction: column; gap: 6px;
+}
+.pin-head { display: flex; align-items: center; gap: 8px; }
+.pin-head .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-content {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5;
+  max-height: 220px; overflow-y: auto;
+}
+.pin-remove { width: 24px; height: 24px; flex: 0 0 auto; }
 .key-values { display: flex; flex-direction: column; gap: 6px; }
 .key-values.compact { gap: 4px; }
 .key-value { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 10px; font-size: 12.5px; align-items: baseline; }

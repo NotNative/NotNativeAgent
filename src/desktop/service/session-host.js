@@ -471,6 +471,7 @@ export class DesktopSessionHost {
       config,
       sessionId,
       surface: 'desktop',
+      pinnedContext: session.contextPins ?? [],
       reviewPosture: session.reviewPosture,
       storeRoot: this.paths.sessions,
       reviewerRoot: this.paths.reviewerLedger,

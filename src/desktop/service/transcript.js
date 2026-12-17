@@ -23,7 +23,7 @@ export function projectTranscript(transcript, latestOutcome, activeTurnId = null
     if (item.type === 'message' && item.role === 'user') {
       const continueTurn = current && item.steeringId && current.id === item.turnId;
       if (!continueTurn) {
-        current = newTurn(item.turnId ?? `turn_local_${turns.length}`, item, turns.length);
+        current = newTurn(item.turnId ?? `turn_local_${turns.length}`, item, turns.length, index);
         turns.push(current);
       } else {
         current.blocks.push({
@@ -48,7 +48,7 @@ export function projectTranscript(transcript, latestOutcome, activeTurnId = null
   return turns;
 }
 
-function newTurn(turnId, userMessage, index) {
+function newTurn(turnId, userMessage, index, itemIndex = -1) {
   return {
     id: turnId,
     index,
@@ -56,6 +56,7 @@ function newTurn(turnId, userMessage, index) {
       content: userMessage.content ?? '',
       attachments: Array.isArray(userMessage.attachmentDisplay) ? userMessage.attachmentDisplay : [],
       requestId: userMessage.requestId ?? null,
+      itemIndex,
     } : null,
     blocks: [],
     calls: [],

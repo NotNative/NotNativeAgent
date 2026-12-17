@@ -49,6 +49,7 @@ import { steerEngineTurn } from './engine/steering.js';
 import { abandonOrphanedSteering } from './engine/steering-restore.js';
 import { primaryProviderRequest } from './engine/route-request.js';
 import { preparePrimaryRoutes } from './engine/primary-routes.js';
+import { normalizePinnedContext } from './pinned-context.js';
 export class SessionEngine {
   #conversations = null;
   #conversation = null;
@@ -102,6 +103,7 @@ export class SessionEngine {
     this.#conversation = this.#conversations.attach(sessionId);
     this.hostedConversation = options.conversationRegistry != null;
     this.config = options.config;
+    this.pinnedContext = normalizePinnedContext(options.pinnedContext ?? []);
     this.reviewPosture = options.reviewPosture ?? 'auto-review';
     this.runtimeId = options.runtimeId ?? newId('runtime');
     this.sessionId = sessionId;
@@ -294,6 +296,10 @@ export class SessionEngine {
   }
   deleteMemory(id, expectedVersion) {
     return this.memory.delete(id, this.config.workspaceRoot, expectedVersion);
+  }
+  setPinnedContext(entries) {
+    this.pinnedContext = normalizePinnedContext(entries);
+    return this.pinnedContext;
   }
   async compactConversation() {
     return compactEngineConversation(this);

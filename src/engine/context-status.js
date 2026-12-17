@@ -26,7 +26,8 @@ export async function buildReportedContext(
   const work = engine.work?.snapshot();
   const workCadence = synchronizeWorkCadence(active, work);
   const baseEnrichment = {
-    ...enrichment, projectGuidance, skillCatalog: engine.skills?.catalog() ?? [], work, workCadence,
+    ...enrichment, projectGuidance, pinnedContext: engine.pinnedContext ?? [],
+    skillCatalog: engine.skills?.catalog() ?? [], work, workCadence,
     toolConstraints: active.toolConstraints ?? [],
   };
   active.contextMeasurementEnrichment = baseEnrichment;

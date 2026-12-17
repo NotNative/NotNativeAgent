@@ -24,6 +24,7 @@ export async function desktopContextInfo(host, sessionId) {
     work: engine.work.snapshot(),
     persistence: engine.config.persistence,
     transcriptItems: engine.transcript.length,
+    pins: session.contextPins ?? [],
     warnings: engine.config.warnings ?? [],
   };
 }

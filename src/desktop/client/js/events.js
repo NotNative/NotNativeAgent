@@ -7,6 +7,7 @@ const EVENT_TYPES = [
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
   'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
+  'context.pins.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -165,6 +166,16 @@ function routeAuxiliaryEvent(app, type, event) {
   if (type === 'snippets.changed') {
     state.snippets = event.snippets ?? state.snippets;
     if (state.dialogs?.type === 'settings') app.renderDialogs();
+    return;
+  }
+  if (type === 'context.pins.changed') {
+    const data = state.sessionData.get(event.sessionId);
+    if (data?.context) data.context = { ...data.context, pins: event.pins ?? [] };
+    if (state.selectedId === event.sessionId && !state.newSession) {
+      if (state.view === 'context') app.renderCenterView();
+      app.renderTranscript();
+      if (state.contextPopoverOpen) app.renderPopover();
+    }
   }
 }
 
