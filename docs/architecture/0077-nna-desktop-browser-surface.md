@@ -132,6 +132,11 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   limit. Authenticated bounded `GET/PUT /api/sessions/:id/goal-loop` endpoints mutate the
   policy, `goal.loop.changed` projects state to clients, and a bounded restart recovery
   re-evaluates a pending persisted turn without bypassing normal governance or journals.
+- Transcript message actions reuse the existing idle-only session `fork` and `revert`
+  endpoints with a positional message boundary (`sessionId:message:itemIndex`), so forks
+  and reverts keep the same journal, authority, and idle checks as the session menu. Copy,
+  edit-in-composer, and markdown code-block copy are client conveniences without service
+  state.
 
 ## Compatibility
 

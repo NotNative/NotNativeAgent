@@ -17,6 +17,7 @@ import { renderWorkPanel } from './work-panel.js';
 import { renderPalette } from './palette.js';
 import { connectEventStream } from './events.js';
 import { applyAttentionCue, installAttentionTracking } from './notifications.js';
+import { handleTranscriptClick } from './message-actions.js';
 
 const api = new DesktopApi();
 const app = {
@@ -443,6 +444,9 @@ function buildShell() {
     paletteRoot: document.getElementById('palette-root'),
     toastRoot: document.getElementById('toast-root'),
   };
+  app.refs.transcriptView.addEventListener('click', (event) => {
+    void handleTranscriptClick(event);
+  });
 }
 
 function installGlobalListeners() {

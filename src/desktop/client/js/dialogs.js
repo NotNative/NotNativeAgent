@@ -2,6 +2,7 @@
 import { h, icon, mount } from './dom.js';
 import { renderSettingsDialog } from './settings.js';
 import { renderScheduledDialog } from './scheduled.js';
+import { messagePreview } from './message-actions.js';
 
 export function renderDialogs(root, app) {
   const dialog = app.state.dialogs;
@@ -15,6 +16,7 @@ export function renderDialogs(root, app) {
   if (dialog.type === 'addProject') content = renderAddProject(app);
   else if (dialog.type === 'rename') content = renderRename(app, dialog);
   else if (dialog.type === 'deleteSession') content = renderDeleteSession(app, dialog);
+  else if (dialog.type === 'revertMessage') content = renderRevertMessageDialog(app, dialog);
   else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
   else if (dialog.type === 'folder') content = renderFolderDialog(app, dialog);
   else if (dialog.type === 'deleteFolder') content = renderDeleteFolder(app, dialog);
@@ -238,6 +240,23 @@ function renderRemoveWorktreeDialog(app, dialog) {
         });
       } },
     }, icon('trash', 14), 'Remove worktree'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderRevertMessageDialog(app, dialog) {
+  const data = app.state.sessionData?.get?.(dialog.sessionId);
+  const preview = messagePreview(data, dialog.itemIndex);
+  return dialogShell('Revert to this message?', h('div', { class: 'confirm-body' },
+    icon('undo', 22),
+    h('p', null, 'This turn and every later turn will be reverted in this session. The reverted turns stay in the session journal and can be restored afterward.'),
+    preview ? h('p', { class: 'muted revert-preview' }, `“${preview}”`) : null), [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button primary', type: 'button',
+      on: { click: () => {
+        void app.actions.confirmRevertFromMessage(dialog.sessionId, dialog.itemIndex);
+      } },
+    }, icon('undo', 14), 'Revert to here'),
   ], { onClose: () => app.actions.closeDialog() });
 }
 

@@ -80,8 +80,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   delegation.
 - **Transcript** — user bubbles, a live working card while a turn runs, OpenChamber-style
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a turn fold above
-  the final answer, markdown rendering, and expandable tool rows with arguments, result,
-  reviewer detail, inline diffs, and changed-file links.
+  the final answer, markdown rendering with a per-code-block Copy control, and expandable
+  tool rows with arguments, result, reviewer detail, inline diffs, and changed-file links.
+  User and assistant messages have a message action row: copy text, edit a user message
+  into the composer, fork from the message boundary, revert to the message boundary with
+  a confirmation dialog (both fork and revert wait for an idle session), and the context
+  pin action.
 - **Waiting dock** — one slot above the composer, in priority order: reviewer
   permission/escalation, NNA question, and any remaining attachment notice. Operator waits
   have no fixed timeout; they end on answer/decline or when the turn is cancelled or
@@ -223,7 +227,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - Sessions: `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/:id`, actions
   `active`, `read`, `rename`, `role`, `pin`, `unpin`, `folder`, `archive`, `unarchive`,
   `done`, `reopen`, `compact`, `fork`, `revert`, `unrevert`; `GET /api/trash`,
-  `POST /api/trash/:id/restore`. `POST /api/sessions` accepts optional `role` (`session` or
+  `POST /api/trash/:id/restore`. `fork` and `revert` accept an optional
+  `{ "messageID": "<sessionId>:message:<itemIndex>" }` boundary; the transcript message
+  action row uses it for fork-from-here and revert-to-here. `POST /api/sessions` accepts optional `role` (`session` or
   `lead`); `POST /api/sessions/:id/role` takes `{ "role": "session" | "lead" }` and requires
   an idle session when changing a live context. `POST /api/sessions/:id/folder` takes
   `{ "folderId": "<id>" | null }`. `POST /api/sessions/:id/read` clears unread/attention

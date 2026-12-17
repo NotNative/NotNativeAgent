@@ -6,6 +6,7 @@ import {
   summarizeCalls, toolTarget, toolTitle,
 } from './transcript-groups.js';
 import { messagePinFor } from './context-pins.js';
+import { isSessionBusy, messageBoundaryId } from './message-actions.js';
 
 export function renderTranscript(container, app) {
   const { state } = app;
@@ -78,11 +79,9 @@ function renderTurn(turn, index, app, data) {
     nodes.push(renderFold(turn, key, app, filteredWork));
   }
   if (turn.finalAnswer) {
-    nodes.push(h('article', { class: 'message-row assistant' },
-      h('div', { class: 'final-answer markdown-body', html: renderMarkdown(turn.finalAnswer.content) }),
-      messagePinButton(app, data, turn.finalAnswer.itemIndex)));
+    nodes.push(renderAssistantRow(app, data, turn.finalAnswer));
   } else if (turn.outcome?.text && turn.state !== 'active') {
-    nodes.push(h('div', { class: 'final-answer markdown-body', html: renderMarkdown(turn.outcome.text) }));
+    nodes.push(renderAssistantRow(app, data, { content: turn.outcome.text, itemIndex: -1 }));
   }
   if (turn.outcome?.outcome && turn.outcome.outcome !== 'completed' && turn.state !== 'active') {
     nodes.push(h('div', { class: `turn-outcome tone-${outcomeTone(turn.outcome.outcome)}` },
@@ -125,11 +124,53 @@ function renderUserBubble(prompt, steering) {
     attachmentNodes.length ? h('div', { class: 'attachment-row' }, attachmentNodes) : null);
 }
 
+function renderAssistantRow(app, data, answer) {
+  return h('article', { class: 'message-row assistant' },
+    h('div', { class: 'assistant-message-wrap' },
+      h('div', { class: 'final-answer markdown-body', html: renderMarkdown(answer.content) }),
+      renderMessageActions(app, data, answer.content, answer.itemIndex, { allowEdit: false })));
+}
+
 function renderUserRow(app, data, prompt, steering, itemIndex) {
+  const content = prompt?.content ?? '';
   return h('article', { class: 'message-row user' },
     h('div', { class: 'user-message-wrap' },
       renderUserBubble(prompt, steering),
-      messagePinButton(app, data, itemIndex)));
+      renderMessageActions(app, data, content, itemIndex, { allowEdit: true })));
+}
+
+function renderMessageActions(app, data, content, itemIndex, options) {
+  const sessionId = data?.session?.id ?? app.state.selectedId;
+  const busy = isSessionBusy(data, data?.session ?? null);
+  const boundary = messageBoundaryId(sessionId, itemIndex);
+  const actionButton = (kind, iconName, label, handler, disabled = false) => h('button', {
+    class: `message-action message-action-${kind}`, type: 'button',
+    title: disabled ? `${label} (wait for the running turn)` : label,
+    dataset: { messageAction: kind },
+    disabled,
+    attrs: { 'aria-label': label, ...(disabled ? { 'aria-disabled': 'true' } : {}) },
+    on: { click: handler },
+  }, icon(iconName, 13));
+  const buttons = [];
+  if (typeof content === 'string' && content.length > 0) {
+    buttons.push(actionButton('copy', 'copy', 'Copy message', () => {
+      void app.actions.copyMessage(content);
+    }));
+  }
+  if (options?.allowEdit && typeof content === 'string' && content.length > 0) {
+    buttons.push(actionButton('edit', 'edit', 'Edit in composer', () => {
+      app.actions.editMessage(sessionId, content);
+    }));
+  }
+  const boundaryDisabled = busy || !boundary;
+  buttons.push(actionButton('fork', 'git', 'Fork from here', () => {
+    void app.actions.forkFromMessage(sessionId, itemIndex);
+  }, boundaryDisabled));
+  buttons.push(actionButton('revert', 'undo', 'Revert to here', () => {
+    app.actions.revertFromMessage(sessionId, itemIndex);
+  }, boundaryDisabled));
+  return h('div', { class: 'message-actions', attrs: { role: 'group', 'aria-label': 'Message actions' } },
+    buttons, messagePinButton(app, data, itemIndex));
 }
 
 function messagePinButton(app, data, itemIndex) {
@@ -181,7 +222,7 @@ function renderWorkSection(turn, key, items, app, options) {
     } else if (item.type === 'text') {
       nodes.push(h('div', { class: 'work-text-row' },
         h('div', { class: 'work-text markdown-body', html: renderMarkdown(item.content) }),
-        messagePinButton(app, data, item.itemIndex)));
+        renderMessageActions(app, data, item.content, item.itemIndex, { allowEdit: false })));
     } else if (item.type === 'note') {
       nodes.push(h('div', { class: 'work-note' }, icon('spark', 13), item.content));
     }

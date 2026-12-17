@@ -26,7 +26,9 @@ function extractFences(text) {
       }
       if (index < lines.length) index += 1;
       const token = `${PLACEHOLDER}${blocks.length}\u0000`;
-      blocks.push(`<div class="md-code-block"><div class="md-code-lang">${escapeHtml(language || 'text')}</div><pre><code>${escapeHtml(body.join('\n'))}</code></pre></div>`);
+      const head = `<div class="md-code-head"><span class="md-code-lang">${escapeHtml(language || 'text')}</span>`
+        + '<button type="button" class="md-code-copy" data-copy-code="true" aria-label="Copy code" title="Copy code">Copy</button></div>';
+      blocks.push(`<div class="md-code-block">${head}<pre><code>${escapeHtml(body.join('\n'))}</code></pre></div>`);
       output.push(token);
       continue;
     }

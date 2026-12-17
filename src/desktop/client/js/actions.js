@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { installBootActions, installNewSessionActions, installNewSessionSendAction, installProjectDialogActions, installActionUtilities } from './actions-core.js';
 import { installSessionNavigationActions, installConversationActions, installSessionConfigActions, installSessionRoleActions, installSessionLifecycleActions, installWaitingActions, installTranscriptActions, installViewActions } from './actions-session.js';
+import { installMessageActions } from './actions-messages.js';
 import { installAttachmentActions } from './actions-attachments.js';
 import { installPanelActions, installFileActions, installDiffActions, installGitWriteActions } from './actions-workspace.js';
 import { installTerminalActions } from './actions-terminals.js';
@@ -31,6 +32,7 @@ export function createActions(app) {
   installSessionLifecycleActions(app, actions);
   installWaitingActions(app, actions);
   installTranscriptActions(app, actions);
+  installMessageActions(app, actions);
   installViewActions(app, actions);
   installPanelActions(app, actions);
   installFileActions(app, actions);
