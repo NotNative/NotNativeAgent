@@ -29,6 +29,7 @@ import { DesktopSnippetStore } from './snippets.js';
 import { DesktopTerminalManager } from './terminal-manager.js';
 import { dispatchAttentionRequest } from './routes-attention.js';
 import { dispatchCoreRequest } from './routes.js';
+import { dispatchOverviewRequest } from './routes-overview.js';
 import { dispatchDevServerRequest } from './routes-dev-servers.js';
 import { dispatchProjectActionRequest } from './routes-project-actions.js';
 import { dispatchWorkspaceRequest } from './routes-workspace.js';
@@ -240,6 +241,8 @@ async function handleRequest(request, response, baseContext, clientRoot, auth) {
   if (devServerHandled !== false) return;
   const attentionHandled = await dispatchAttentionRequest(context, request, response, url);
   if (attentionHandled !== false) return;
+  const overviewHandled = await dispatchOverviewRequest(context, request, response, url);
+  if (overviewHandled !== false) return;
   const handled = await dispatchCoreRequest(context, request, response, url);
   if (handled !== false) return;
   const workspaceHandled = await dispatchWorkspaceRequest(context, request, response, url);

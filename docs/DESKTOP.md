@@ -40,6 +40,15 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   menu; worktree sessions show a worktree mark and branch in their sidebar row and keep
   their normal Active/Projects/Pinned/Folder filing. The sidebar filter narrows sessions by
   title and destination without changing session data.
+- **Workspace overview** — the landing view when no session is selected (also reachable from
+  the sidebar footer and command palette). It summarizes sessions from the durable session
+  index and live status, waiting/review counts (including permission and question waits and
+  review postures), provider and service connection health, project and scheduled-task
+  totals, bounded recent-session token usage from the newest journals, quick actions, and a
+  clickable recent-session list. Refresh is available in the header, and the view follows
+  live session, attention, project, provider, and scheduled-task events. Provider rows show
+  only safe profile fields (identifier, display name, model, active flag), never endpoints
+  or credentials; large session indexes and usage journal scans are bounded.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and
   the workspace panel toggle. Transcript messages have a pin action, and Context details
@@ -169,6 +178,11 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 ## Protocol summary
 
 - Auth: `POST /api/auth/exchange`, `GET /api/auth/session`, `GET /api/info`.
+- Overview: `GET /api/overview` returns a bounded read-only workspace summary from the
+  durable session and project indexes, provider configuration (safe fields only),
+  scheduled-task store, and a bounded recent-session journal scan for latest-turn token
+  usage. Provider configuration failures return an unavailable section instead of failing
+  the summary. The response reports when index or scan bounds apply.
 - Search: `GET /api/search?q=<text>&limit=<1..50>` returns bounded session title or
   destination matches and bounded message snippets with session and turn references. It
   reads the durable session index and session journals without loading engines; the

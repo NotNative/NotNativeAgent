@@ -71,6 +71,7 @@ export function routeEvent(app, type, event) {
     app.renderSidebar();
     app.renderTopbar();
     if (state.newSession && state.newSession.id === session?.id) app.renderLanding();
+    scheduleOverviewRefresh(app);
     return;
   }
   if (type === 'session.deleted') {
@@ -84,6 +85,7 @@ export function routeEvent(app, type, event) {
       }
     }
     void app.actions.refreshTrash().then(() => app.renderSidebar()).catch(() => undefined);
+    scheduleOverviewRefresh(app);
     return;
   }
   if (type === 'session.error') return showSessionError(app, event);
@@ -131,11 +133,13 @@ export function routeEvent(app, type, event) {
     void app.actions.refreshProviders().then(() => {
       if (state.dialogs?.type === 'settings') app.renderDialogs();
     }).catch(() => undefined);
+    scheduleOverviewRefresh(app);
     return;
   }
   if (type === 'projects.changed') {
     state.projects = event.projects ?? state.projects;
     app.renderAll();
+    scheduleOverviewRefresh(app);
     return;
   }
   if (type === 'folders.changed') {
@@ -155,6 +159,7 @@ function routeAuxiliaryEvent(app, type, event) {
     app.renderSidebar();
     app.renderTopbar();
     handleAttentionEvent(app, event);
+    scheduleOverviewRefresh(app);
     return;
   }
   if (type === 'project.action.output') {
@@ -179,6 +184,7 @@ function routeAuxiliaryEvent(app, type, event) {
     if (state.dialogs?.type === 'scheduled' || state.scheduledTasks.loaded) {
       void app.actions.refreshScheduledTasks();
     }
+    scheduleOverviewRefresh(app);
     return;
   }
   if (type === 'queue.changed') {
@@ -232,6 +238,11 @@ function handleResync(app) {
   if (state.dialogs?.type === 'scheduled') void app.actions.refreshScheduledTasks();
   if (state.right.open && state.right.tab === 'actions') void app.actions.refreshProjectActions();
   if (state.selectedId && !state.newSession) void app.actions.loadSession(state.selectedId, { silent: true });
+  scheduleOverviewRefresh(app);
+}
+
+function scheduleOverviewRefresh(app) {
+  app.actions.scheduleOverviewRefresh?.();
 }
 
 function showSessionError(app, event) {

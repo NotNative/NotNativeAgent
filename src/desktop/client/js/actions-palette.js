@@ -12,6 +12,8 @@ export function paletteCommands(app) {
       run: () => app.actions.openNewSession(null) },
     { id: 'new-chat', label: 'New projectless chat', icon: 'chat', keywords: 'create start projectless',
       run: () => app.actions.openNewSession('chats') },
+    { id: 'open-overview', label: 'Open overview', icon: 'grid', keywords: 'dashboard workspace health usage recent',
+      run: () => app.actions.openOverview() },
     { id: 'open-settings', label: 'Open settings', icon: 'settings', keywords: 'providers appearance projects config',
       run: () => app.actions.openSettings() },
     { id: 'open-scheduled', label: 'Scheduled tasks', icon: 'clock', keywords: 'schedule automation timer',

@@ -100,6 +100,14 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   attention favicon; the persisted `browserNotifications` preference opts into the
   browser Notification API with graceful unsupported/denied permission handling, and a
   notification click focuses the window and selects the session.
+- The workspace overview is a bounded read-only projection over durable desktop indexes
+  and recent session journals, exposed by authenticated `GET /api/overview`. It reports
+  session active/waiting/review counts, live attention counts, provider and service
+  connection health with safe profile fields only, project and scheduled-task totals, and
+  latest-turn token usage from a bounded recent-session scan without loading engines or
+  changing authority. Provider configuration failures degrade to an unavailable section.
+  The client renders the overview when no session is selected, exposes it from the sidebar
+  footer and command palette, and refreshes it on relevant live events.
 - Each session has an opt-in durable goal continuation loop owned by the desktop service.
   When enabled, a settled turn with an active durable `ConversationWork` goal sends one
   bounded continuation prompt through normal ingress while the turn budget allows. The

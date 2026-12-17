@@ -62,6 +62,7 @@ export const state = {
   },
   toasts: [],
   connection: 'connecting',
+  overview: { data: null, loaded: false, loading: false, error: null, sequence: 0 },
   composer: { drafts: new Map(), attachments: new Map(), modes: new Map(), attachmentNotice: null, skills: null },
   workPanel: { collapsed: new Set(), editingGoal: new Set(), focusSelector: null },
   palette: {

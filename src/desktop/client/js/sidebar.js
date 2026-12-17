@@ -60,6 +60,10 @@ export function renderSidebar(root, app) {
         h('span', { class: 'connection-dot' }), h('span', null, connectionLabel)),
       h('div', { class: 'footer-buttons' },
         h('button', {
+          class: 'footer-button', type: 'button', title: 'Workspace overview',
+          on: { click: () => void app.actions.openOverview() },
+        }, icon('grid', 15), h('span', null, 'Overview')),
+        h('button', {
           class: 'footer-button', type: 'button', on: { click: () => app.actions.openSettings() },
         }, icon('settings', 15), h('span', null, 'Settings')),
         h('button', {

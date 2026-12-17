@@ -12,6 +12,7 @@ import { renderNewSession } from './new-session.js';
 import { renderRightPanel } from './panels.js';
 import { renderDialogs } from './dialogs.js';
 import { renderTrajectory, renderContext, renderContextPopover } from './views.js';
+import { renderOverview } from './overview.js';
 import { renderWorkPanel } from './work-panel.js';
 import { renderPalette } from './palette.js';
 import { connectEventStream } from './events.js';
@@ -73,10 +74,10 @@ app.renderTopbar = () => {
   const session = findSession(state.selectedId);
   const draft = state.newSession;
   const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
-  const title = draft ? 'New session' : session?.title ?? 'NNA Desktop';
+  const title = draft ? 'New session' : session?.title ?? 'Overview';
   const worktreeText = session ? sessionWorktreeLabel(session) : null;
   const subtitle = draft ? `Draft · ${destinationLabel(draft.session ?? session)}${worktreeText ? ` · ${worktreeText}` : ''}`
-    : session ? `${destinationLabel(session)}${worktreeText ? ` · ${worktreeText}` : ''} · ${modelLabel(session.model)}` : 'Local-first agent workspace';
+    : session ? `${destinationLabel(session)}${worktreeText ? ` · ${worktreeText}` : ''} · ${modelLabel(session.model)}` : 'Workspace overview';
   const status = draft ? 'draft' : data?.status ?? session?.status ?? 'idle';
   const left = h('div', { class: 'topbar-left' },
     h('button', {
@@ -142,7 +143,10 @@ app.renderCenterView = () => {
     return;
   }
   if (!showSession) {
-    renderWelcome(refs.welcomeRoot, app);
+    if (!state.overview.loaded && !state.overview.loading && !state.overview.error) {
+      void app.actions.loadOverview();
+    }
+    renderOverview(refs.welcomeRoot, app);
     return;
   }
   if (state.view === 'chat') {
@@ -373,34 +377,6 @@ function menuItem(iconName, label, handler, tone = '', disabled = false) {
 app.closeSessionMenu = () => {
   if (app.refs.menuRoot) mount(app.refs.menuRoot);
 };
-
-function renderWelcome(container, app) {
-  const providerless = app.state.providers.providerless || app.state.providers.profiles.length === 0;
-  mount(container, h('div', { class: 'welcome' },
-    h('div', { class: 'welcome-mark' }, icon('spark', 30)),
-    h('h1', null, 'Your local-first agent workspace'),
-    h('p', { class: 'welcome-lead' }, 'Pick up a chat from the sidebar, or start a new session in a trusted project. Conversations, transcripts, and settings stay under ~/.nna.'),
-    h('div', { class: 'welcome-actions' },
-      h('button', { class: 'button primary large', type: 'button', on: { click: () => {
-        void app.actions.openNewSession(null);
-      } } },
-        icon('plus', 17), 'New session'),
-      h('button', { class: 'button secondary large', type: 'button', on: { click: () => app.actions.openSettings('providers') } },
-        icon('settings', 16), 'Configure providers')),
-    providerless ? h('div', { class: 'callout warning welcome-callout' },
-      icon('alert', 16),
-      h('div', null, h('strong', null, 'No provider is configured yet.'),
-        h('p', null, 'Open Settings → Providers to add an endpoint and model. You can create sessions now and send after configuring the provider.'))) : null,
-    h('div', { class: 'welcome-hints' },
-      hint('1', 'New session', 'Ctrl+N opens a composer-first draft with destination, model, posture, and durable goal.'),
-      hint('2', 'Review while running', 'Tool calls group into phases and fold away above the final answer.'),
-      hint('3', 'Work beside the chat', 'Files, Changes, and a streaming Terminal live in the right panel.'))));
-}
-
-function hint(index, title, body) {
-  return h('div', { class: 'welcome-hint' },
-    h('span', { class: 'hint-index' }, index), h('div', null, h('strong', null, title), h('p', null, body)));
-}
 
 function contextUsage(context) {
   const measurement = context.measurement ?? {};

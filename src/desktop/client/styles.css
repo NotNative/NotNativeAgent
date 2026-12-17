@@ -1143,3 +1143,31 @@ button.palette-kbd:hover { color: var(--text); border-color: var(--border-strong
 @media (max-width: 900px) {
   .work-panel { padding: 4px 12px 0; }
 }
+
+/* Workspace overview */
+.overview { padding-bottom: 24px; }
+.overview-error { align-items: flex-start; }
+.overview-error p { margin: 2px 0 0; }
+.overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.overview-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.overview-quick-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.overview-provider-list { display: flex; flex-direction: column; gap: 4px; }
+.overview-provider-row { display: flex; align-items: center; gap: 7px; font-size: 12px; min-width: 0; }
+.overview-provider-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-provider-model { color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.overview-recent-card { grid-column: 1 / -1; }
+.overview-session-list { display: flex; flex-direction: column; gap: 2px; }
+.overview-session-row { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 8px; border-radius: 8px; color: var(--text); }
+.overview-session-row:hover { background: var(--surface-2); }
+.overview-session-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--text-faint); flex: 0 0 auto; }
+.overview-session-dot.info { background: var(--info); }
+.overview-session-dot.warning { background: var(--warning); }
+.overview-session-dot.error { background: var(--danger); }
+.overview-session-dot.success { background: var(--success); }
+.overview-session-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.overview-session-title { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-session-sub { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-session-time { font-size: 11px; color: var(--text-faint); flex: 0 0 auto; }
+@media (max-width: 900px) {
+  .overview-grid { grid-template-columns: 1fr; }
+}
