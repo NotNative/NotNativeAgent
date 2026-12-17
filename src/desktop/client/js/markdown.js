@@ -1,15 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
 const PLACEHOLDER = '\u0000CODE';
+const WRAP_STORAGE_KEY = 'nna.desktop.markdown.codeWrap';
+const BARE_DOMAIN_RE = /(?<![A-Za-z0-9@/=.\\-])((?:www\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:com|org|net|io|dev|ai|ua)(?::\d{1,5})?(?:[/?#](?:[^\s<>&]|&amp;)*)?)/gu;
+const BARE_LOOPBACK_RE = /(?<![A-Za-z0-9@/=.\\-])((?:localhost|127\.0\.0\.1):\d{1,5}(?:[/?#](?:[^\s<>&]|&amp;)*)?)/gu;
+const BARE_HTTP_RE = /https?:\/\/(?:[^\s<>&]|&amp;)+/gu;
+
+function defaultStorage() {
+  try {
+    if (typeof window !== 'undefined' && window?.localStorage) return window.localStorage;
+  } catch {
+    // Why: privacy modes can deny storage access; wrap preference is a view convenience only.
+    return null;
+  }
+  return null;
+}
+
+export function readCodeWrapState(storage = defaultStorage()) {
+  if (!storage) return false;
+  try {
+    return storage.getItem(WRAP_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveCodeWrapState(wrapped, storage = defaultStorage()) {
+  if (!storage) return;
+  try {
+    storage.setItem(WRAP_STORAGE_KEY, wrapped === true ? 'true' : 'false');
+  } catch {
+    // Why: quota or privacy denial must not block the wrap toggle.
+  }
+}
 
 export function renderMarkdown(source) {
   const text = typeof source === 'string' ? source.replace(/\r\n/gu, '\n') : '';
   if (!text) return '';
-  const { lines, blocks } = extractFences(text);
+  const wrapped = readCodeWrapState();
+  const { lines, blocks } = extractFences(text, wrapped);
   const html = renderBlocks(lines, blocks);
   return restorePlaceholders(html, blocks);
 }
 
-function extractFences(text) {
+function extractFences(text, wrapped) {
   const lines = text.split('\n');
   const blocks = [];
   const output = [];
@@ -26,9 +59,11 @@ function extractFences(text) {
       }
       if (index < lines.length) index += 1;
       const token = `${PLACEHOLDER}${blocks.length}\u0000`;
+      const label = wrapped ? 'Unwrap long lines' : 'Wrap long lines';
       const head = `<div class="md-code-head"><span class="md-code-lang">${escapeHtml(language || 'text')}</span>`
-        + '<button type="button" class="md-code-copy" data-copy-code="true" aria-label="Copy code" title="Copy code">Copy</button></div>';
-      blocks.push(`<div class="md-code-block">${head}<pre><code>${escapeHtml(body.join('\n'))}</code></pre></div>`);
+        + `<div class="md-code-actions"><button type="button" class="md-code-wrap" data-wrap-code="true" aria-label="${label}" title="${label}" aria-pressed="${wrapped ? 'true' : 'false'}">Wrap</button>`
+        + '<button type="button" class="md-code-copy" data-copy-code="true" aria-label="Copy code" title="Copy code">Copy</button></div></div>';
+      blocks.push(`<div class="md-code-block${wrapped ? ' wrapped' : ''}">${head}<pre><code>${escapeHtml(body.join('\n'))}</code></pre></div>`);
       output.push(token);
       continue;
     }
@@ -121,11 +156,80 @@ function inline(value) {
   text = escapeHtml(text);
   text = text.replace(/\*\*([^*]+)\*\*/gu, '<strong>$1</strong>');
   text = text.replace(/(^|[^*])\*([^*\n]+)\*/gu, '$1<em>$2</em>');
-  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gu, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  text = linkifyInline(text);
   for (let index = 0; index < codes.length; index += 1) {
     text = text.replace(`${PLACEHOLDER}I${index}\u0000`, codes[index]);
   }
   return text;
+}
+
+function linkifyInline(text) {
+  const links = [];
+  const emit = (href, label) => {
+    const token = `${PLACEHOLDER}L${links.length}\u0000`;
+    links.push(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    return token;
+  };
+  let output = text.replace(/&lt;(https?:\/\/[^\s]+?)&gt;/gu, (_, url) => emit(url, url));
+  output = output.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gu, (_, label, url) => emit(url, label));
+  output = output.replace(BARE_HTTP_RE, (match) => {
+    const { url, trailing } = splitUrlTrailing(match);
+    return `${emit(url, url)}${trailing}`;
+  });
+  output = output.replace(BARE_LOOPBACK_RE, (match) => {
+    const { url, trailing } = splitUrlTrailing(match);
+    return `${emit(`http://${url}`, url)}${trailing}`;
+  });
+  output = output.replace(BARE_DOMAIN_RE, (match) => {
+    const { url, trailing } = splitUrlTrailing(match);
+    return `${emit(`https://${url}`, url)}${trailing}`;
+  });
+  for (let index = 0; index < links.length; index += 1) {
+    output = output.replace(`${PLACEHOLDER}L${index}\u0000`, links[index]);
+  }
+  return output;
+}
+
+function splitUrlTrailing(value) {
+  let url = value;
+  let trailing = '';
+  let changed = true;
+  while (changed && url.length > 0) {
+    changed = false;
+    const last = url.at(-1);
+    if (url.endsWith('&amp;') && last === ';') break;
+    if ('.,;:!?'.includes(last)) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      changed = true;
+      continue;
+    }
+    if (last === ')' && countChar(url, ')') > countChar(url, '(')) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      changed = true;
+      continue;
+    }
+    if (last === ']' && countChar(url, ']') > countChar(url, '[')) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      changed = true;
+      continue;
+    }
+    if (last === '}' && countChar(url, '}') > countChar(url, '{')) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+    }
+  }
+  return { url, trailing };
+}
+
+function countChar(value, character) {
+  let count = 0;
+  for (const entry of value) {
+    if (entry === character) count += 1;
+  }
+  return count;
 }
 
 function restorePlaceholders(html, blocks) {

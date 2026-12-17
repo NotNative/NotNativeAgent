@@ -304,8 +304,15 @@ test('markdown code blocks include copy controls and transcript clicks copy code
   assert.equal(button.classList.removed, 'copied');
   assert.equal(await handleTranscriptClick({ target: { closest: () => null } }), false);
   assert.equal(await handleTranscriptClick(event, { copy: async () => false }), false);
-  const emptyButton = { ...button, closest: (selector) => (selector === '.md-code-block' ? { querySelector: () => ({ textContent: '' }) } : button) };
-  assert.equal(await handleTranscriptClick({ target: { closest: () => emptyButton } }), false);
+  const emptyButton = {
+    ...button,
+    closest: (selector) => {
+      if (selector === '.md-code-block') return { querySelector: () => ({ textContent: '' }) };
+      if (selector === '.md-code-copy') return emptyButton;
+      return null;
+    },
+  };
+  assert.equal(await handleTranscriptClick({ target: { closest: (selector) => (selector === '.md-code-copy' ? emptyButton : null) } }), false);
 });
 
 test('message actions map to fork/revert endpoints, edit drafts, and report busy/error paths', async (t) => {

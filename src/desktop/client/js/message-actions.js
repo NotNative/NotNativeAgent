@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { saveCodeWrapState } from './markdown.js';
+
 const COPY_RESET_MS = 1800;
 const PREVIEW_LIMIT = 180;
 
@@ -61,6 +63,8 @@ function clipPreview(value) {
 
 export async function handleTranscriptClick(event, options = {}) {
   const target = event?.target;
+  const wrapButton = target?.closest?.('.md-code-wrap');
+  if (wrapButton) return toggleCodeWrap(wrapButton, options);
   const button = target?.closest?.('.md-code-copy');
   if (!button) return false;
   const block = button.closest?.('.md-code-block');
@@ -82,5 +86,21 @@ export async function handleTranscriptClick(event, options = {}) {
     button.setAttribute?.('aria-label', 'Copy code');
     button._copyTimer = undefined;
   }, COPY_RESET_MS);
+  return true;
+}
+
+export function toggleCodeWrap(button, options = {}) {
+  const block = button?.closest?.('.md-code-block');
+  if (!block) return false;
+  const next = block.classList?.contains?.('wrapped') !== true;
+  if (next) block.classList?.add?.('wrapped');
+  else block.classList?.remove?.('wrapped');
+  if (next) button.classList?.add?.('active');
+  else button.classList?.remove?.('active');
+  const label = next ? 'Unwrap long lines' : 'Wrap long lines';
+  button.setAttribute?.('aria-label', label);
+  button.setAttribute?.('title', label);
+  button.setAttribute?.('aria-pressed', next ? 'true' : 'false');
+  saveCodeWrapState(next, options.storage);
   return true;
 }

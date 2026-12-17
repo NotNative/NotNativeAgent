@@ -137,8 +137,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   delegation.
 - **Transcript** — user bubbles, a live working card while a turn runs, OpenChamber-style
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a `Worked · …` turn
-  fold above the final answer that stays as the collapse toggle while expanded, markdown
-  rendering with a per-code-block Copy control, and expandable tool rows with arguments,
+  fold above the final answer that stays as the collapse toggle while expanded, safe
+  markdown links and prose autolinks (including bare domains and loopback addresses),
+  code blocks with copy and persisted wrap-line toggles and bounded internal scrolling,
+  and expandable tool rows with arguments,
   result, reviewer detail, inline diffs, and changed-file links. Expansion state uses turn
   and sealed tool-request identities, so open groups and tool details survive live updates
   and turn settlement; duplicate tool updates keep one row.
