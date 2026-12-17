@@ -10,6 +10,7 @@ import { installFolderActions } from './actions-folders.js';
 import { installSnippetActions } from './actions-snippets.js';
 import { installContextPinActions } from './actions-context-pins.js';
 import { installWorktreeActions } from './actions-worktree.js';
+import { installProjectActionActions } from './actions-project-actions.js';
 
 export function createActions(app) {
   const actions = {};
@@ -40,5 +41,6 @@ export function createActions(app) {
   installSnippetActions(app, actions);
   installContextPinActions(app, actions);
   installWorktreeActions(app, actions);
+  installProjectActionActions(app, actions);
   return actions;
 }

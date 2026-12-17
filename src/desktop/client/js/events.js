@@ -9,6 +9,7 @@ const EVENT_TYPES = [
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
   'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
   'context.pins.changed', 'goal.loop.changed', 'work.changed', 'workspace.changed',
+  'project.actions.changed', 'project.action.output', 'project.action.exit',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -146,6 +147,18 @@ export function routeEvent(app, type, event) {
 
 function routeAuxiliaryEvent(app, type, event) {
   const { state } = app;
+  if (type === 'project.action.output') {
+    app.actions.appendProjectActionOutput(event);
+    return;
+  }
+  if (type === 'project.action.exit') {
+    app.actions.applyProjectActionExit(event);
+    return;
+  }
+  if (type === 'project.actions.changed') {
+    app.actions.applyProjectActionsChanged(event);
+    return;
+  }
   if (type === 'preferences.changed') {
     state.preferences = event.preferences ?? state.preferences;
     app.applyPreferences();
@@ -207,6 +220,7 @@ function handleResync(app) {
     .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders(), app.actions.refreshSnippets()]))
     .catch(() => undefined);
   if (state.dialogs?.type === 'scheduled') void app.actions.refreshScheduledTasks();
+  if (state.right.open && state.right.tab === 'actions') void app.actions.refreshProjectActions();
   if (state.selectedId && !state.newSession) void app.actions.loadSession(state.selectedId, { silent: true });
 }
 

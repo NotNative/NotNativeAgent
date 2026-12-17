@@ -22,6 +22,10 @@ export function installPanelActions(app, actions) {
       if (!state.selectedId || state.newSession) return;
       if (state.right.tab === 'files' && !state.right.files) await actions.browseFiles('');
       else if (state.right.tab === 'changes' && !state.right.changes) await actions.refreshChanges();
+      else if (state.right.tab === 'actions') {
+        await actions.loadProjectActions();
+        if (!state.right.devServers) await actions.loadDevServers();
+      }
       else if (state.right.tab === 'terminal' && !state.right.terminals) await actions.loadTerminals();
     },
   });

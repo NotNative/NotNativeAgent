@@ -115,6 +115,8 @@ async function dispatchProject(context, request, response, match) {
   }
   if (request.method === 'DELETE') {
     const project = await context.projects.remove(id);
+    context.actionRunner?.clearProject?.(id);
+    await context.projectActions?.removeProject?.(id);
     context.eventBus.publish('projects.changed', { projects: context.projects.list() });
     return sendJson(response, 200, { removed: project });
   }

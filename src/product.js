@@ -13,6 +13,7 @@ const USER_DATA_FILE_KEYS = new Set([
   'gatewayConfig', 'opencodeConfig', 'providerCredentials', 'mcpCredentials', 'secretVault', 'secretKey', 'secretAudit',
   'trustedWorkspaces', 'updateState', 'desktopProjects', 'desktopSessions', 'desktopPreferences',
   'desktopScheduledTasks', 'desktopMessageQueue', 'desktopFolders', 'desktopSnippets',
+  'desktopProjectActions',
 ]);
 
 export function userDataPaths(options = {}) {
@@ -68,6 +69,7 @@ export function userDataPaths(options = {}) {
     desktopMessageQueue: join(root, 'desktop', 'message-queue.json'),
     desktopFolders: join(root, 'desktop', 'sidebar-folders.json'),
     desktopSnippets: join(root, 'desktop', 'snippets.json'),
+    desktopProjectActions: join(root, 'desktop', 'project-actions.json'),
     desktopChats: join(root, 'desktop', 'chats'),
     desktopWorktrees: join(root, 'desktop', 'worktrees'),
     desktopTrash: join(root, 'desktop', 'trash'),

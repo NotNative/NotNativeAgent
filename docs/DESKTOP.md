@@ -86,13 +86,19 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent
-  log, and NNA-recorded file changes), and **Terminal** (streaming `child_process` shell
+  log, and NNA-recorded file changes), **Actions** (project-scoped saved commands with
+  create/edit/delete, Run/Stop, bounded streaming output with exit status, and a loopback
+  dev-server list with readiness), and **Terminal** (streaming `child_process` shell
   console; PTY is deferred). Git writes run with literal pathspecs and argument arrays (no
   shell text) against the session workspace; project writes require a trusted project.
   Non-repository, clean, conflict, missing identity, unavailable, and timeout failures
   produce bounded error messages. Worktree sessions show a worktree banner with branch and
   path plus a Remove action in Changes. Commit completion and diffs refresh in the panel
-  and notify other windows with `workspace.changed`.
+  and notify other windows with `workspace.changed`. Project actions run in the project
+  directory through the platform shell, keep one run per action, clip output to a bounded
+  buffer, and stop their processes when the service shuts down; saved actions require a
+  project session and trusted project. Dev-server readiness probes only loopback HTTP
+  ports and never authorizes workspace changes.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
   appearance (System / Light / Dark, density, reduced motion), trusted projects, service
@@ -132,6 +138,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - `desktop/snippets.json` — durable prompt snippets (up to 100; unique case-insensitive
   names up to 64 characters, descriptions up to 160 characters, content up to 8000
   characters). The file is written atomically with owner-only permissions.
+- `desktop/project-actions.json` — durable project-scoped saved commands (up to 32 per
+  project and 200 total; unique case-insensitive names up to 80 characters, commands up to
+  2000 characters). The file is written atomically with owner-only permissions.
 - `desktop/preferences.json` — theme and density.
 - `desktop/scheduled-tasks.json` — durable scheduled-task definitions and bounded
   runtime state (next/last run, status, error, last session id). A stale `running`
@@ -155,7 +164,11 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   reads the durable session index and session journals without loading engines; the
   response reports `truncated` when scan or result bounds apply.
 - Projects: `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/:id`,
-  `POST /api/projects/:id/trust`.
+  `POST /api/projects/:id/trust`. Project actions: `GET/POST /api/projects/:id/actions`,
+  `PATCH/DELETE /api/projects/:id/actions/:actionId`, `POST .../run`, `POST .../stop`, and
+  `GET .../logs`; mutations require a trusted project and bounded bodies. Dev servers:
+  `GET /api/dev-servers` lists bounded loopback listeners with HTTP readiness, status code,
+  and page title, or answers `503` when port discovery is unavailable.
 - Sessions: `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/:id`, actions
   `active`, `rename`, `pin`, `unpin`, `folder`, `archive`, `unarchive`, `done`, `reopen`,
   `compact`, `fork`, `revert`, `unrevert`; `GET /api/trash`, `POST /api/trash/:id/restore`.
@@ -222,8 +235,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
   `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`,
-  `snippets.changed`, `context.pins.changed`, `goal.loop.changed`, `work.changed`, and
-  `workspace.changed`.
+  `snippets.changed`, `context.pins.changed`, `goal.loop.changed`, `work.changed`,
+  `workspace.changed`, `project.actions.changed`, `project.action.output`, and
+  `project.action.exit`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace

@@ -8,13 +8,16 @@ import { resolveManifest } from '../../config.js';
 import { ContractError, newId } from '../../ids.js';
 import { VERSION } from '../../product.js';
 import { SecretBroker } from '../../secret-broker.js';
+import { DesktopActionRunner } from './action-runner.js';
 import { DesktopAuth, CSRF_HEADER } from './auth.js';
+import { DesktopDevServerDiscovery } from './dev-servers.js';
 import { DesktopEventBus } from './event-bus.js';
 import { DesktopFolderStore } from './folders.js';
 import { DesktopGoalLoop } from './goal-loop.js';
 import { DesktopServiceLock } from './lock.js';
 import { DesktopMessageQueue } from './message-queue.js';
 import { DesktopPreferences } from './preferences.js';
+import { DesktopProjectActionStore } from './project-actions.js';
 import { DesktopProjectStore } from './projects.js';
 import { DesktopProviderService } from './providers.js';
 import { DesktopScheduledTasks } from './scheduled-tasks.js';
@@ -24,6 +27,8 @@ import { DesktopSessionStore } from './sessions.js';
 import { DesktopSnippetStore } from './snippets.js';
 import { DesktopTerminalManager } from './terminal-manager.js';
 import { dispatchCoreRequest } from './routes.js';
+import { dispatchDevServerRequest } from './routes-dev-servers.js';
+import { dispatchProjectActionRequest } from './routes-project-actions.js';
 import { dispatchWorkspaceRequest } from './routes-workspace.js';
 import { readJsonBody, sendFailure, sendJson, HttpError, methodNotAllowed } from './http-util.js';
 import { serveStaticAsset } from './static-files.js';
@@ -61,6 +66,7 @@ export async function startDesktopService(options = {}) {
     await resources?.scheduledTasks?.stop?.().catch(() => undefined);
     resources?.goalLoop?.stop?.();
     resources?.messageQueue?.stop?.();
+    await resources?.actionRunner?.closeAll?.().catch(() => undefined);
     resources?.eventBus?.closeAll?.();
     await resources?.host.shutdown?.().catch(() => undefined);
     await lock.release().catch(() => undefined);
@@ -88,11 +94,13 @@ function serviceHandle(parts) {
     sessions: resources.sessions, folders: resources.folders, snippets: resources.snippets,
     preferences: resources.preferences, providers: resources.providers, terminals: resources.terminals,
     scheduledTasks: resources.scheduledTasks, messageQueue: resources.messageQueue, goalLoop: resources.goalLoop,
+    projectActions: resources.projectActions, actionRunner: resources.actionRunner, devServers: resources.devServers,
     close: () => {
       closing ??= closeService({
         server, eventBus: resources.eventBus, host: resources.host,
         terminals: resources.terminals, scheduledTasks: resources.scheduledTasks,
-        goalLoop: resources.goalLoop, messageQueue: resources.messageQueue, lock,
+        goalLoop: resources.goalLoop, messageQueue: resources.messageQueue,
+        actionRunner: resources.actionRunner, lock,
       });
       return closing;
     },
@@ -113,7 +121,9 @@ async function createServiceResources(options, paths, manifestPath) {
   const providers = new DesktopProviderService({
     manifestPath, configRoot: paths.config, environment: options.environment, fetch: options.providerFetch, secretBroker,
   });
+  const projectActions = await new DesktopProjectActionStore({ path: paths.desktopProjectActions }).initialize();
   const eventBus = new DesktopEventBus({ ringLimit: options.eventRingLimit, heartbeatMs: options.heartbeatMs });
+  const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const instanceId = newId('desktop');
   const startedAt = Date.now();
   const host = new DesktopSessionHost({
@@ -131,6 +141,22 @@ async function createServiceResources(options, paths, manifestPath) {
   const goalLoop = new DesktopGoalLoop({ host, sessions, eventBus, messageQueue, now: options.clock });
   host.setGoalLoopRunner(goalLoop);
   const terminals = new DesktopTerminalManager({ eventBus, spawnProcess: options.spawnProcess, platform: options.platform });
+  const actionRunner = new DesktopActionRunner({
+    eventBus,
+    spawnProcess: options.actionSpawnProcess,
+    platform: options.platform,
+    shutdownTimeoutMs: options.actionShutdownTimeoutMs,
+    clock: options.clock,
+  });
+  const devServers = new DesktopDevServerDiscovery({
+    spawnProcess: options.devServerSpawnProcess,
+    fetchImpl: options.devServerFetch,
+    platform: options.platform,
+    timeoutMs: options.devServerTimeoutMs,
+    probeTimeoutMs: options.devServerProbeTimeoutMs,
+    getOwnPorts: () => [auth.port],
+    getOwnPids: () => [process.pid],
+  });
   const sessionContext = { paths, projects, sessions, providers, host, eventBus };
   const scheduledTasks = await new DesktopScheduledTasks({
     path: paths.desktopScheduledTasks,
@@ -144,10 +170,9 @@ async function createServiceResources(options, paths, manifestPath) {
   scheduledTasks.start();
   messageQueue.start();
   goalLoop.start();
-  const auth = new DesktopAuth({ launchToken: options.launchToken, port: 0 });
   const baseContext = {
     paths, manifestPath, projects, sessions, folders, snippets, preferences, providers, eventBus, host, terminals,
-    scheduledTasks, messageQueue, auth,
+    scheduledTasks, messageQueue, projectActions, actionRunner, devServers, auth,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
       name: 'NNA Desktop', product: 'NotNativeAgent', version: VERSION, protocol: 1, instanceId, startedAt,
@@ -156,7 +181,7 @@ async function createServiceResources(options, paths, manifestPath) {
   };
   return {
     projects, sessions, folders, snippets, preferences, providers, scheduledTasks, messageQueue, goalLoop, eventBus, host,
-    terminals, auth, baseContext, instanceId, startedAt,
+    terminals, projectActions, actionRunner, devServers, auth, baseContext, instanceId, startedAt,
   };
 }
 
@@ -202,6 +227,10 @@ async function handleRequest(request, response, baseContext, clientRoot, auth) {
   const session = auth.authenticate(request);
   if (!['GET', 'HEAD'].includes(request.method)) auth.assertMutation(request, session);
   const context = { ...baseContext, authSession: session };
+  const actionHandled = await dispatchProjectActionRequest(context, request, response, url);
+  if (actionHandled !== false) return;
+  const devServerHandled = await dispatchDevServerRequest(context, request, response, url);
+  if (devServerHandled !== false) return;
   const handled = await dispatchCoreRequest(context, request, response, url);
   if (handled !== false) return;
   const workspaceHandled = await dispatchWorkspaceRequest(context, request, response, url);
@@ -221,6 +250,7 @@ async function closeService(parts) {
   parts.goalLoop?.stop?.();
   parts.messageQueue?.stop?.();
   parts.terminals.closeAll();
+  await parts.actionRunner?.closeAll?.().catch(() => undefined);
   await parts.host.shutdown().catch(() => undefined);
   parts.eventBus.closeAll();
   if (parts.server.listening) {

@@ -21,6 +21,10 @@ export function installSessionNavigationActions(app, actions) {
       state.right.diff = null;
       state.right.searchResults = null;
       state.right.terminals = null;
+      state.right.projectActions = null;
+      state.right.projectActionForm = null;
+      state.right.projectActionLogs = null;
+      state.right.projectActionError = null;
       state.terminal.activeId = null;
       state.terminal.output = '';
       if (options.silentMark !== true) {

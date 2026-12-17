@@ -661,6 +661,8 @@ a:hover { text-decoration: underline; }
 .panel-close { margin-left: auto; margin-bottom: 4px; }
 .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .files-panel, .changes-panel, .terminal-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.actions-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.actions-panel > .panel-toolbar { position: sticky; top: 0; z-index: 2; background: var(--surface); }
 .panel-toolbar { padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 7px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
 .panel-toolbar.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .panel-search-row { display: flex; align-items: center; gap: 5px; }
@@ -746,6 +748,40 @@ a:hover { text-decoration: underline; }
 .terminal-input-row { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .terminal-prompt { font-family: var(--font-mono); color: var(--primary); font-weight: 700; }
 .terminal-input { flex: 1; font-family: var(--font-mono); font-size: 12px; }
+.panel-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--text); }
+.panel-toolbar-actions { display: inline-flex; align-items: center; gap: 4px; }
+.action-form { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 8px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.action-form .panel-subhead { padding: 6px 0 2px; }
+.action-command-input { font-family: var(--font-mono); font-size: 12px; }
+.action-form-buttons { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.action-form-error, .action-row-error { font-size: 11.5px; color: var(--danger); line-height: 1.4; }
+.action-list, .dev-server-list { display: flex; flex-direction: column; gap: 4px; padding: 2px 8px 6px; }
+.action-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.action-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.action-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.action-name { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-command { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-buttons { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 150px; }
+.action-status.status-running { color: var(--primary); background: var(--primary-soft); }
+.action-status.status-exited { color: var(--success); background: var(--success-soft); }
+.action-status.status-stopped { color: var(--text-muted); }
+.action-status.status-failed { color: var(--danger); background: var(--danger-soft); }
+.action-log { display: flex; flex-direction: column; gap: 5px; margin: 2px 8px 8px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: 0 0 auto; }
+.action-log-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--surface-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.action-log-title { flex: 1; min-width: 80px; font-size: 11.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-log-output {
+  margin: 0; padding: 9px 10px; max-height: 190px; overflow: auto; background: var(--code-bg); color: var(--code-text);
+  font-family: var(--font-mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.action-log .action-row-error { padding: 0 9px; }
+.dev-servers { display: flex; flex-direction: column; padding-bottom: 8px; }
+.dev-server-row { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.dev-server-state.ready { color: var(--success); background: var(--success-soft); }
+.dev-server-state.not-ready { color: var(--text-muted); }
+.dev-server-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dev-server-url { font-family: var(--font-mono); font-size: 11.5px; color: var(--primary); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-server-url:hover { text-decoration: underline; }
+.dev-server-detail { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Cards, badges, callouts */
 .badge {

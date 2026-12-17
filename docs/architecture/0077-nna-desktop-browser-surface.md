@@ -84,6 +84,13 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   the same bounded list and context construction injects it on every turn and compaction as
   non-authoritative context evidence. Pinned snapshots survive restart and compaction, and
   Context details plus transcript pin actions expose the mandatory context to operators.
+- Project actions are durable project-scoped saved shell commands stored under
+  `~/.nna/desktop/project-actions.json`. Authenticated bounded project action endpoints
+  create, update, delete, run, stop, and read bounded logs for saved actions; runs execute
+  in the project directory through the platform shell, keep one active run per action,
+  stream bounded output events, and stop child processes on service shutdown. Service
+  reads for loopback dev servers list bounded listening ports and probe HTTP readiness
+  and page titles; discovery does not authorize workspace mutations.
 - Each session has an opt-in durable goal continuation loop owned by the desktop service.
   When enabled, a settled turn with an active durable `ConversationWork` goal sends one
   bounded continuation prompt through normal ingress while the turn budget allows. The
