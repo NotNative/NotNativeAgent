@@ -70,8 +70,15 @@ export function toolTarget(call) {
   return '';
 }
 
+export function toolCallKey(call) {
+  if (!call || typeof call !== 'object') return '';
+  const identity = call.requestId || call.toolRequestId || call.providerCallId || call.id;
+  return typeof identity === 'string' ? identity : '';
+}
+
 export function buildWorkItems(blocks) {
   const groups = [];
+  const seenCalls = new Set();
   let current = null;
   for (const block of blocks) {
     if (block.type === 'message' && block.role === 'assistant') {
@@ -85,9 +92,16 @@ export function buildWorkItems(blocks) {
       continue;
     }
     if (block.type === 'tool' && block.call) {
+      const identity = toolCallKey(block.call);
+      // Invariant: one tool call identity owns one transcript row across live updates and replay.
+      if (identity && seenCalls.has(identity)) continue;
+      if (identity) seenCalls.add(identity);
       const phase = block.call.phase || phaseForTool(block.call.tool);
       if (!current || current.phase !== phase) {
-        current = { type: 'tools', phase, items: [block.call], key: `group_${groups.length}` };
+        current = {
+          type: 'tools', phase, items: [block.call],
+          key: `group_${identity || `index_${groups.length}`}`,
+        };
         groups.push(current);
       } else {
         current.items.push(block.call);

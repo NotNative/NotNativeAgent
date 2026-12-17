@@ -3,7 +3,7 @@ import { h, icon, mount, prettyJson, formatDuration, clear } from './dom.js';
 import { renderMarkdown } from './markdown.js';
 import {
   aggregateChangedFiles, buildWorkItems, groupLabel, isFinalToolStatus, statusTone,
-  summarizeCalls, toolTarget, toolTitle,
+  summarizeCalls, toolCallKey, toolTarget, toolTitle,
 } from './transcript-groups.js';
 import { messagePinFor } from './context-pins.js';
 import { isSessionBusy, messageBoundaryId } from './message-actions.js';
@@ -61,7 +61,8 @@ function renderTurn(turn, index, app, data) {
   const workItems = buildWorkItems(workBlocks);
   const hasWork = workItems.length > 0;
   const expanded = app.state.expandedTurns.has(key);
-  const collapsed = hasWork && turn.finalAnswer && !expanded;
+  const foldable = hasWork && Boolean(turn.finalAnswer);
+  const collapsed = foldable && !expanded;
   const nodes = [];
   if (turn.prompt) nodes.push(renderUserRow(app, data, turn.prompt, false, turn.prompt.itemIndex));
   else if (turn.blocks.some((block) => block.type === 'message' && block.role === 'user')) {
@@ -73,10 +74,9 @@ function renderTurn(turn, index, app, data) {
   }
   const assistantWorkBlocks = turn.blocks.filter((block) => !(block.type === 'message' && block.role === 'user' && !block.steering));
   const filteredWork = buildWorkItems(assistantWorkBlocks.filter((block) => !(block.type === 'message' && block.role === 'assistant' && block.itemIndex === finalIndex)));
+  if (foldable) nodes.push(renderFold(turn, key, app, filteredWork, expanded));
   if (hasWork && !collapsed) {
     nodes.push(renderWorkSection(turn, key, filteredWork, app, { live: false, statusText: turn.state === 'active' ? 'Working' : null, data }));
-  } else if (hasWork && collapsed) {
-    nodes.push(renderFold(turn, key, app, filteredWork));
   }
   if (turn.finalAnswer) {
     nodes.push(renderAssistantRow(app, data, turn.finalAnswer));
@@ -102,7 +102,8 @@ function renderOptimistic(prompt) {
 
 function renderLiveTurn(data, app) {
   const live = data.live;
-  const key = `live:${live.turnId}`;
+  // Why: live and settled turns share the same expansion keys so opened groups and tool details survive settlement.
+  const key = `turn:${live.turnId}`;
   const items = buildWorkItems(live.blocks);
   const nodes = [];
   if (data.optimisticPrompt) {
@@ -233,13 +234,15 @@ function renderWorkSection(turn, key, items, app, options) {
   return h('div', { class: 'working-card' }, nodes);
 }
 
-function renderFold(turn, key, app, items) {
+function renderFold(turn, key, app, items, open) {
   const calls = items.filter((item) => item.type === 'tools').flatMap((item) => item.items);
   const summary = summarizeCalls(calls);
+  const label = summary === 'Thinking' ? summary : `Worked · ${summary}`;
   return h('button', {
-    class: 'turn-fold', type: 'button', attrs: { 'aria-expanded': 'false' },
+    class: 'turn-fold', type: 'button',
+    attrs: { 'aria-expanded': open ? 'true' : 'false', title: label },
     on: { click: () => app.actions.toggleTurnKey(key) },
-  }, icon('chevron', 14), h('span', { class: 'fold-title' }, summary));
+  }, icon(open ? 'chevronDown' : 'chevron', 14), h('span', { class: 'fold-title' }, label));
 }
 
 function renderGroup(group, turnKeyValue, app, options) {
@@ -268,7 +271,7 @@ function groupOpen(app, key, live, isLast) {
 }
 
 function renderToolRow(call, turnKeyValue, app, data, sessionId) {
-  const callKey = `${turnKeyValue}:${call.id}`;
+  const callKey = `${turnKeyValue}:${toolCallKey(call) || call.id}`;
   const expanded = app.state.expandedCalls.has(callKey);
   const tone = statusTone(call.status);
   const files = call.changedFiles ?? [];

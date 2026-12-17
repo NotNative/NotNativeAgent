@@ -400,8 +400,10 @@ function ensureLive(data, turnId) {
 }
 
 function updateLiveTool(live, record) {
-  const id = record.provider_call_id ?? record.tool_request_id ?? `${record.tool}:${Date.now()}`;
+  // Why: live call identity prefers the sealed tool request id so it matches the replayed transcript call.
+  const id = record.tool_request_id ?? record.provider_call_id ?? `${record.tool}:${Date.now()}`;
   let call = findLiveCall(live, record.tool_request_id) ?? findLiveCall(live, record.provider_call_id) ?? findLiveCall(live, id);
+  if (!call && !record.tool_request_id && !record.provider_call_id) call = findUnidentifiedLiveCall(live, record.tool);
   if (!call) {
     call = {
       id, tool: record.tool ?? 'tool', phase: phaseForTool(record.tool),
@@ -434,6 +436,15 @@ function findLiveCall(live, id) {
   if (!id) return null;
   for (const block of live.blocks) {
     if (block.type === 'tool' && (block.call.id === id || block.call.toolRequestId === id || block.call.providerCallId === id)) return block.call;
+  }
+  return null;
+}
+
+function findUnidentifiedLiveCall(live, tool) {
+  for (const block of live.blocks) {
+    if (block.type !== 'tool') continue;
+    const call = block.call;
+    if (call.tool === tool && !call.toolRequestId && !call.providerCallId) return call;
   }
   return null;
 }

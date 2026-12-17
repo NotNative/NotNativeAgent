@@ -136,9 +136,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   session receives lead guidance and the governed `lead_delegate` tool for child-session
   delegation.
 - **Transcript** — user bubbles, a live working card while a turn runs, OpenChamber-style
-  activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a turn fold above
-  the final answer, markdown rendering with a per-code-block Copy control, and expandable
-  tool rows with arguments, result, reviewer detail, inline diffs, and changed-file links.
+  activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a `Worked · …` turn
+  fold above the final answer that stays as the collapse toggle while expanded, markdown
+  rendering with a per-code-block Copy control, and expandable tool rows with arguments,
+  result, reviewer detail, inline diffs, and changed-file links. Expansion state uses turn
+  and sealed tool-request identities, so open groups and tool details survive live updates
+  and turn settlement; duplicate tool updates keep one row.
   Per-turn changed files open a turn review surface in the Changes panel with the turn's
   file list, previous/next file and next-unreviewed navigation, unified-diff hunk
   previous/next controls with active-hunk highlight, and a local reviewed mark per file
