@@ -17,7 +17,7 @@ import { addWorkTask, notifyGoalLoop, readWork, runGoalAction, updateWorkTask, w
 import { autoTitle, hasConnection } from './session-inspect.js';
 import { applyTimelineRevert, applyTimelineUnrevert, defaultForkBoundary } from './session-timeline.js';
 import { createChatDirectory, moveArtifactsToTrash, restoreArtifactsFromTrash } from './session-host-files.js';
-import { contextInfo, discardAttachment, mcpStatus, recordedChanges, recordedDiff, sessionSkills, trajectory } from './session-host-queries.js';
+import { contextInfo, contextSources, discardAttachment, mcpStatus, recordedChanges, recordedDiff, sessionSkills, trajectory } from './session-host-queries.js';
 import { createSessionWorktree, removeSessionWorktree, sessionWorktreeInfo } from './session-worktrees.js';
 import { leadControlFor } from './lead-delegation.js';
 import { applySessionRolePolicy } from '../../session-roles.js';
@@ -374,6 +374,7 @@ export class DesktopSessionHost {
   recordedChanges = (sessionId) => recordedChanges(this, sessionId);
   recordedDiff = (sessionId, path = null) => recordedDiff(this, sessionId, path);
   contextInfo = (sessionId) => contextInfo(this, sessionId);
+  contextSources = (sessionId) => contextSources(this, sessionId);
   trajectory = (sessionId) => trajectory(this, sessionId);
   mcpStatus = (sessionId) => mcpStatus(this, sessionId);
   discardAttachment = (sessionId, uploadId) => discardAttachment(this, sessionId, uploadId);

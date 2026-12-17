@@ -148,6 +148,10 @@ async function dispatchSession(context, request, response, match, url) {
     }
     throw methodNotAllowed(['GET', 'PATCH', 'DELETE']);
   }
+  if (action === 'context-sources' && subaction === null) {
+    if (request.method !== 'GET') throw methodNotAllowed(['GET']);
+    return sendJson(response, 200, await context.host.contextSources(id));
+  }
   if (['messages', 'context', 'trajectory', 'mcp', 'skills', 'work'].includes(action)
     && request.method === 'GET' && subaction === null) {
     return sendJson(response, 200, await sessionRead(context, id, action));

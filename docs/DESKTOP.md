@@ -56,11 +56,20 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   list pinned context notes and message snapshots with add/remove controls. Pinned context
   is durable service metadata, injected into every provider turn and across compaction as
   bounded context evidence rather than instruction authority (up to 16 entries, 4000
-  characters each, 16000 characters total). Context details also show the durable goal
-  continuation loop with its state, continuation count, limit control, and Start/Stop
-  action; when enabled, the service sends a bounded continuation prompt through normal
-  ingress after a turn settles while the goal stays active, stopping on completion,
-  cancellation, operator wait, needs-input outcome, failure, archive, or the turn limit.
+  characters each, 16000 characters total). Context details also show the latest-turn
+  token breakdown (input, output, reasoning, cache read/write, cache hit rate, total) and
+  a lazily loaded **Context sources** card. The card projects bounded, redacted per-turn
+  evidence from the session engine and journal: files read, aggregated tool calls (with
+  failed counts and MCP server attribution), attachments, loaded skills, and subagent or
+  lead child summaries, plus current MCP server runtime status, skill catalog/loaded
+  counts, and attachment facts. It renders explicit loading, error, empty, and truncated
+  states. The session context popover adds workspace identity, latest-turn token summary,
+  and a compact context-sources summary alongside the fill meter. Context details also
+  show the durable goal continuation loop with its state, continuation count, limit
+  control, and Start/Stop action; when enabled, the service sends a bounded continuation
+  prompt through normal ingress after a turn settles while the goal stays active, stopping
+  on completion, cancellation, operator wait, needs-input outcome, failure, archive, or
+  the turn limit.
   The chat view also shows a compact collapsible **Work** panel near the composer with
   the durable goal and ordered tasks, live status badges, goal editing and completion
   controls, task status controls, add-goal/task inputs, and a clear-work action. It stays
@@ -257,7 +266,13 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   preserved; each item dispatches once through canonical ingress after the previous turn
   settles.
 - Session data: `/model`, `/posture`, `/work`, `/work/goal`, `/work/tasks`, `/skills`,
-  `/context`, `/trajectory`, `/mcp`. Conversation-work mutations from the API or model
+  `/context`, `/context-sources`, `/trajectory`, `/mcp`. `GET
+  /api/sessions/:id/context-sources` is a read-only, GET-only bounded projection (newest
+  16 of at most 64 scanned turns, at most 8 items per category, 12 MCP servers, 12
+  catalog skills, 16 loaded skills, 128 tool calls per turn, bounded/redacted text) and
+  exposes only safe MCP fields (id, transport, enabled, trusted, state, capability flags),
+  never endpoints, commands, credential references, or raw errors. Conversation-work
+  mutations from the API or model
   tools publish `work.changed` with the bounded goal and task snapshot; task completion
   and blocking require bounded evidence or reason text. The Desktop work controls supply
   default detail text when the operator changes a task status.

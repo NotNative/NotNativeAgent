@@ -191,6 +191,7 @@ function routeAuxiliaryEvent(app, type, event) {
   if (type === 'context.pins.changed') {
     const data = state.sessionData.get(event.sessionId);
     if (data?.context) data.context = { ...data.context, pins: event.pins ?? [] };
+    if (data?.sources) data.sources = { ...data.sources, pins: { count: (event.pins ?? []).length } };
     if (state.selectedId === event.sessionId && !state.newSession) {
       if (state.view === 'context') app.renderCenterView();
       app.renderTranscript();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { desktopContextInfo, desktopMcpStatus, desktopTrajectory } from './session-inspect.js';
+import { desktopContextSources } from './context-sources.js';
 
 export async function sessionSkills(host, sessionId) {
   const ctx = await host.ensureContext(sessionId);
@@ -18,6 +19,10 @@ export async function recordedDiff(host, sessionId, path = null) {
 
 export function contextInfo(host, sessionId) {
   return desktopContextInfo(host, sessionId);
+}
+
+export function contextSources(host, sessionId) {
+  return desktopContextSources(host, sessionId);
 }
 
 export function trajectory(host, sessionId) {

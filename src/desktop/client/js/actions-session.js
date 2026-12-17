@@ -66,6 +66,9 @@ export function installSessionNavigationActions(app, actions) {
         data.steeringEcho = [];
         upsertSession(result.session);
         void actions.loadContext(true, true);
+        if (state.selectedId === sessionId && !state.newSession && (state.view === 'context' || state.contextPopoverOpen)) {
+          void actions.loadContextSources(Boolean(data.sourcesLoaded), true);
+        }
       } catch (error) {
         data.error = error.message || error.code;
       } finally {
@@ -178,6 +181,12 @@ export function installConversationActions(app, actions) {
       }
     },
   });
+}
+
+function renderContextSourceViews(app, sessionId) {
+  if (app.state.selectedId !== sessionId || app.state.newSession) return;
+  if (app.state.view === 'context') app.renderCenterView();
+  if (app.state.contextPopoverOpen) app.renderPopover();
 }
 
 function clearComposerLists(state, sessionId) {
@@ -486,6 +495,7 @@ export function installViewActions(app, actions) {
       if (!data) return;
       if (view === 'trajectory' && !data.trajectoryLoaded) void actions.loadTrajectory();
       if (view === 'context' && !data.contextLoaded) void actions.loadContext();
+      if (view === 'context') void actions.loadContextSources(Boolean(data.sourcesLoaded));
     },
     async loadContext(force = false, silent = false) {
       const sessionId = state.selectedId;
@@ -510,6 +520,29 @@ export function installViewActions(app, actions) {
         data.context = null;
         data.error = error.message || error.code;
         if (!silent) actions.toast(data.error, 'error');
+      }
+    },
+    async loadContextSources(force = false, silent = false) {
+      const sessionId = state.selectedId;
+      if (!sessionId) return;
+      const data = ensureSessionData(sessionId);
+      if ((data.sourcesLoaded && !force) || data.sourcesLoading) return;
+      data.sourcesLoading = true;
+      data.sourcesError = null;
+      renderContextSourceViews(app, sessionId);
+      try {
+        const sources = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/context-sources`);
+        if (state.sessionData.get(sessionId) !== data) return;
+        data.sources = sources;
+        data.sourcesLoaded = true;
+        data.sourcesError = null;
+      } catch (error) {
+        if (state.sessionData.get(sessionId) !== data) return;
+        data.sourcesError = error.message || error.code;
+        if (!silent) actions.toast(data.sourcesError, 'error');
+      } finally {
+        data.sourcesLoading = false;
+        renderContextSourceViews(app, sessionId);
       }
     },
     async loadTrajectory(force = false) {

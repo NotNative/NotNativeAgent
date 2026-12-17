@@ -242,6 +242,7 @@ app.openContextPopover = () => {
   state.contextPopoverOpen = !state.contextPopoverOpen;
   const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
   if (state.contextPopoverOpen && data && !data.contextLoaded) void app.actions.loadContext();
+  if (state.contextPopoverOpen && data) void app.actions.loadContextSources(Boolean(data.sourcesLoaded), true);
   app.renderPopover();
   app.renderTopbar();
 };

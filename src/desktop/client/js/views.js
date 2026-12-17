@@ -4,6 +4,10 @@ import { destinationLabel, modelLabel } from './state.js';
 import { POSTURE_LABELS } from './composer.js';
 import { contextPinLabel } from './context-pins.js';
 import { goalLoopStateLabel, goalLoopTone } from './goal-loop.js';
+import {
+  contextSourcesSummaryText, mcpStateLabel, mcpStateTone, outcomeTokenBreakdown,
+  tokenSummaryText, turnHasSources, turnSourceSummaryText, workspaceLabel,
+} from './context-details.js';
 
 export function renderTrajectory(container, app) {
   const data = app.state.sessionData.get(app.state.selectedId);
@@ -76,6 +80,7 @@ export function renderContext(container, app) {
       h('div', null, h('h2', null, 'Context'), h('p', null, 'What this session knows, uses, and is trying to finish.')),
       h('button', { class: 'button secondary small', type: 'button', on: { click: () => {
         void app.actions.loadContext(true);
+        void app.actions.loadContextSources(true);
       } } },
         icon('refresh', 13), 'Refresh')),
     h('div', { class: 'stat-grid' },
@@ -102,9 +107,161 @@ export function renderContext(container, app) {
         keyValue('Step context usage', context.latestOutcome.context_usage ? prettyCompact(context.latestOutcome.context_usage) : 'not reported'),
         keyValue('Token accounting', context.latestOutcome.token_accounting ? prettyCompact(context.latestOutcome.token_accounting) : 'not reported'))
         : h('p', { class: 'muted' }, 'No completed turn yet.')),
+    renderTokenBreakdownCard(context),
+    renderContextSourcesCard(app, data),
     (context.warnings ?? []).length > 0 ? h('div', { class: 'view-card warning' },
       h('h3', null, 'Configuration warnings'),
       h('ul', null, context.warnings.map((warning) => h('li', null, typeof warning === 'string' ? warning : prettyCompact(warning))))) : null));
+}
+
+function renderTokenBreakdownCard(context) {
+  const tokens = outcomeTokenBreakdown(context.latestOutcome);
+  return h('div', { class: 'view-card token-breakdown-card' },
+    h('h3', null, 'Latest turn token breakdown'),
+    tokens ? h('div', { class: 'key-values' },
+      keyValue('Input tokens', formatNumber(tokens.input)),
+      keyValue('Output tokens', formatNumber(tokens.output)),
+      keyValue('Reasoning tokens', formatNumber(tokens.reasoning)),
+      keyValue('Cache read / write', `${formatNumber(tokens.cacheRead)} / ${formatNumber(tokens.cacheWrite)}`),
+      keyValue('Cache hit rate', tokens.cacheHitPercent === null ? 'unavailable' : `${tokens.cacheHitPercent.toFixed(1)}%`),
+      keyValue('Total tokens', formatNumber(tokens.total)))
+      : h('p', { class: 'muted' }, 'No token usage has been reported for a completed turn yet.'));
+}
+
+function renderContextSourcesCard(app, data) {
+  const sources = data.sources;
+  if (!sources && data.sourcesLoading) {
+    return h('div', { class: 'view-card context-sources-card' },
+      h('h3', null, 'Context sources'),
+      h('div', { class: 'view-state inline' }, h('span', { class: 'spinner' }), 'Loading context sources…'));
+  }
+  if (!sources && data.sourcesError) {
+    return h('div', { class: 'view-card context-sources-card warning' },
+      h('h3', null, 'Context sources'),
+      h('div', { class: 'view-state inline error' }, icon('alert'), data.sourcesError),
+      h('div', { class: 'source-actions' }, h('button', {
+        class: 'button secondary small', type: 'button',
+        on: { click: () => void app.actions.loadContextSources(true) },
+      }, 'Retry sources')));
+  }
+  if (!sources) {
+    return h('div', { class: 'view-card context-sources-card' },
+      h('h3', null, 'Context sources'),
+      h('p', { class: 'muted' }, 'Context sources load on demand.'),
+      h('div', { class: 'source-actions' }, h('button', {
+        class: 'button secondary small', type: 'button',
+        on: { click: () => void app.actions.loadContextSources() },
+      }, 'Load sources')));
+  }
+  const summary = sources.summary ?? {};
+  return h('div', { class: 'view-card context-sources-card' },
+    h('div', { class: 'card-head' },
+      h('h3', null, 'Context sources'),
+      h('span', { class: 'badge subtle' }, `${summary.turnsLoaded ?? 0} turns`)),
+    h('p', { class: 'muted' }, contextSourcesSummaryText(sources)),
+    data.sourcesError ? h('p', { class: 'muted small source-error' }, `Refresh failed: ${data.sourcesError}`) : null,
+    renderCurrentSources(sources),
+    renderTurnSources(sources));
+}
+
+function renderCurrentSources(sources) {
+  const workspace = sources.workspace ?? {};
+  const skills = sources.skills ?? {};
+  const mcp = sources.mcp ?? {};
+  const attachments = sources.attachments ?? {};
+  return h('div', { class: 'source-current' },
+    h('div', { class: 'source-group' },
+      h('h4', null, 'Workspace'),
+      h('div', { class: 'key-values compact' },
+        keyValue('Directory', workspace.directory || '—'),
+        keyValue('Worktree branch', workspace.worktreeBranch || '—'),
+        keyValue('Pinned context', String(sources.pins?.count ?? 0)))),
+    h('div', { class: 'source-group' },
+      h('h4', null, 'Skills'),
+      h('p', { class: 'muted small' }, `${skills.catalogTotal ?? 0} available · ${skills.loadedTotal ?? 0} loaded${skills.loadedTruncated ? ' (list truncated)' : ''}`),
+      renderSourceList((skills.loaded ?? []).map((skill) => `${skill.id}${skill.version ? ` v${skill.version}` : ''}${skill.source ? ` · ${skill.source}` : ''}`))),
+    renderMcpSourceGroup(mcp),
+    h('div', { class: 'source-group' },
+      h('h4', null, 'Attachments'),
+      (attachments.items ?? []).length === 0 ? h('p', { class: 'muted small' }, 'No attachment records in this session.')
+        : renderSourceList((attachments.items ?? []).map((item) => `${item.name || item.id} · ${item.mime || 'unknown type'} · ${item.state}`)),
+      attachments.truncated ? h('span', { class: 'muted small' }, 'Attachment list truncated by bound.') : null));
+}
+
+function renderMcpSourceGroup(mcp) {
+  const servers = mcp.servers ?? [];
+  return h('div', { class: 'source-group' },
+    h('h4', null, 'MCP servers'),
+    servers.length === 0 ? h('p', { class: 'muted small' }, 'No MCP servers configured.')
+      : h('div', { class: 'source-mcp-list' }, servers.map((server) => h('div', { class: 'source-mcp-row' },
+        h('span', { class: 'source-mcp-id' }, server.id || 'server'),
+        h('span', { class: 'muted small' }, `${server.transport}${server.enabled ? '' : ' · disabled'}${server.trusted ? ' · trusted' : ''}`),
+        h('span', { class: `badge ${mcpStateTone(server.state)}` }, mcpStateLabel(server.state))))),
+    mcp.total === 0 ? null : h('span', { class: 'muted small' }, `${mcp.ready ?? 0} of ${mcp.total} ready${mcp.truncated ? ' (list truncated)' : ''}`));
+}
+
+function renderTurnSources(sources) {
+  const turns = sources.turns ?? [];
+  const note = sources.bounds?.turnsTruncated
+    ? `Showing the newest ${turns.length} of ${sources.summary?.turnsTotal ?? turns.length} turns.`
+    : null;
+  return h('div', { class: 'source-turns' },
+    h('h4', null, 'Per-turn context'),
+    note ? h('p', { class: 'muted small' }, note) : null,
+    turns.length === 0 ? h('p', { class: 'muted' }, 'No turns yet. Send a prompt to see per-turn context sources.')
+      : h('div', { class: 'source-turn-list' }, turns.map((turn) => renderTurnSourceRow(turn))));
+}
+
+function renderTurnSourceRow(turn) {
+  const title = `Turn ${(turn.index ?? 0) + 1}${turn.promptPreview ? ` · ${turn.promptPreview}` : ''}`;
+  return h('details', { class: 'source-turn' },
+    h('summary', null,
+      h('span', { class: 'source-turn-title' }, title),
+      h('span', { class: 'badge subtle' }, turnSourceSummaryText(turn))),
+    turnHasSources(turn) ? h('div', { class: 'source-turn-body' },
+      renderSourceGroup('Files read', (turn.filesRead ?? []).map((file) => `${file.path}${(file.reads ?? 1) > 1 ? ` (${file.reads}×)` : ''}`), turn.truncated?.filesRead),
+      renderSourceGroup('Tools', (turn.tools ?? []).map((tool) => toolLine(tool)), turn.truncated?.tools),
+      renderSourceGroup('Attachments', (turn.attachments ?? []).map((item) => `${item.name}${item.mime ? ` · ${item.mime}` : ''}`), turn.truncated?.attachments),
+      renderSourceGroup('Skills loaded', (turn.skills ?? []).map((skill) => `${skill.id}${skill.version ? ` v${skill.version}` : ''}${skill.source ? ` · ${skill.source}` : ''}`), turn.truncated?.skills),
+      renderSourceGroup('Subagents', (turn.subagents ?? []).map((subagent) => subagentLine(subagent)), turn.truncated?.subagents),
+      renderTurnOutcome(turn.outcome),
+      turn.truncated?.calls ? h('p', { class: 'muted small' }, 'Tool list truncated by per-turn bound.') : null)
+      : h('p', { class: 'muted small' }, 'No context sources recorded for this turn.'));
+}
+
+function toolLine(tool) {
+  const calls = (tool.calls ?? 1) > 1 ? ` (${tool.calls}×)` : '';
+  const failed = (tool.failed ?? 0) > 0 ? ` · ${tool.failed} failed` : '';
+  const mcp = tool.mcpServerId ? ` · MCP ${tool.mcpServerId}` : '';
+  return `${tool.name}${calls}${failed}${mcp}`;
+}
+
+function subagentLine(subagent) {
+  const kind = subagent.kind === 'child' ? 'Child session' : 'Subagent';
+  const type = subagent.type ?? 'agent';
+  const task = subagent.task ? ` · ${subagent.task}` : '';
+  const outcome = subagent.outcome ?? subagent.status ?? '';
+  const tokens = subagent.tokens?.total === undefined ? '' : ` · ${formatNumber(subagent.tokens.total)} tokens`;
+  return `${kind} · ${type}${task}${outcome ? ` · ${outcome}` : ''}${tokens}`;
+}
+
+function renderTurnOutcome(outcome) {
+  if (!outcome) return null;
+  const tokens = outcome.tokens ? ` · ${tokenSummaryText(outcome.tokens)}` : '';
+  return h('p', { class: 'muted small' }, `Outcome: ${outcome.outcome ?? 'unknown'}${tokens}`);
+}
+
+function renderSourceGroup(title, lines, truncated) {
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  return h('div', { class: 'source-group' },
+    h('h5', null, title),
+    renderSourceList(lines),
+    truncated ? h('span', { class: 'muted small' }, 'List truncated by bound.') : null);
+}
+
+function renderSourceList(lines) {
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  return h('ul', { class: 'source-list' }, lines.map((line) => h('li', null, line)));
 }
 
 function renderPinnedContextCard(app, context) {
@@ -258,16 +415,21 @@ export function renderContextPopover(container, app) {
       }, icon('x', 14))),
     h('div', { class: 'key-values compact' },
       keyValue('Destination', destinationLabel(session)),
+      keyValue('Workspace', workspaceLabel(session)),
       keyValue('Model', modelLabel(session.model)),
       keyValue('Review posture', POSTURE_LABELS.get(session.reviewPosture) ?? 'Auto-review'),
       keyValue('Status', data.status ?? session.status ?? 'idle'),
       keyValue('Pinned context', String((context?.pins ?? []).length)),
       keyValue('Goal loop', session.goalLoop?.enabled ? goalLoopStateLabel(session.goalLoop) : 'Off'),
+      keyValue('Latest tokens', tokenSummaryText(outcomeTokenBreakdown(context?.latestOutcome))),
+      keyValue('Context sources', contextSourcesSummaryText(data.sources, {
+        loading: data.sourcesLoading, error: data.sourcesError,
+      })),
       keyValue('Activity', formatRelative(session.lastActivityAt ?? session.updatedAt))),
     usage ? h('div', { class: 'popover-context' },
       h('div', { class: 'popover-label' }, 'Context fill'),
       usage.percent !== null ? h('div', { class: 'meter small' }, h('div', { class: 'meter-fill', style: { width: `${Math.min(100, usage.percent)}%` } })) : null,
-      h('div', { class: 'muted small' }, `${formatNumber(usage.used)} / ${usage.limit ? formatNumber(usage.limit) : 'unknown'} tokens`)) : null,
+      h('div', { class: 'muted small' }, `${formatNumber(usage.used)} / ${usage.limit ? formatNumber(usage.limit) : 'unknown'} tokens${usage.percent !== null ? ` · ${usage.percent}% used` : ''}`)) : null,
     context?.work?.goal ? h('div', { class: 'popover-goal' },
       icon('target', 14), h('span', null, context.work.goal.objective)) : null,
     h('div', { class: 'popover-actions' },

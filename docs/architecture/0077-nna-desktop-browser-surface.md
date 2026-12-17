@@ -132,6 +132,16 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   limit. Authenticated bounded `GET/PUT /api/sessions/:id/goal-loop` endpoints mutate the
   policy, `goal.loop.changed` projects state to clients, and a bounded restart recovery
   re-evaluates a pending persisted turn without bypassing normal governance or journals.
+- Context details include a lazily loaded, bounded, redacted read projection from the
+  authenticated GET-only `/api/sessions/:id/context-sources` endpoint. It derives per-turn
+  files read, aggregated tool calls with failed counts and MCP server attribution,
+  attachments, loaded skills, and subagent or lead-child summaries from engine/journal
+  transcript evidence, plus current safe MCP server state, skill catalog/loaded counts,
+  and attachment facts. No endpoint, command, credential reference, or raw error leaves the
+  service; per-turn context, sources, and lists carry explicit truncation flags. Context
+  details also render a latest-turn token breakdown, and the context popover adds
+  workspace identity, latest token summary, and a compact sources summary while loading
+  only on demand. Sources remain non-authoritative evidence.
 - Transcript message actions reuse the existing idle-only session `fork` and `revert`
   endpoints with a positional message boundary (`sessionId:message:itemIndex`), so forks
   and reverts keep the same journal, authority, and idle checks as the session menu. Copy,
