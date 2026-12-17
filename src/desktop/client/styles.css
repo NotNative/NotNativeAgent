@@ -176,7 +176,47 @@ a:hover { text-decoration: underline; }
 .sidebar-search-input:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent; }
 .sidebar-search-clear { width: 22px; height: 22px; }
 .sidebar-palette-button { padding: 0 6px; height: 24px; font-size: 10px; }
+.sidebar-select-toggle { width: 24px; height: 24px; }
+.sidebar-select-toggle.active { color: var(--primary); background: var(--primary-soft); border-color: var(--primary); }
 .sidebar-search-empty { padding-top: 12px; }
+.bulk-action-bar {
+  display: flex; align-items: center; gap: 3px; padding: 6px 10px 7px;
+  border-bottom: 1px solid var(--border); background: var(--surface-2);
+}
+.bulk-selected-count {
+  flex: 1; min-width: 0; font-size: 11.5px; font-weight: 600; color: var(--text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bulk-text-button {
+  border: 0; background: transparent; padding: 0 5px; height: 24px; border-radius: 6px;
+  font-size: 10.5px; font-weight: 650; color: var(--text-muted);
+}
+.bulk-text-button:hover { color: var(--text); background: var(--surface-3); }
+.bulk-action-bar .icon-button { width: 25px; height: 25px; }
+.bulk-action-button.danger:hover { color: var(--danger); background: var(--danger-soft); }
+.session-item.dragging, .folder-head-row.dragging { opacity: 0.45; }
+.folder-head-row { position: relative; border-radius: 7px; }
+.folder-head-row[data-drop="inside"] {
+  background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary);
+}
+.folder-head-row[data-drop="before"]::before,
+.folder-head-row[data-drop="after"]::after {
+  content: ''; position: absolute; left: 6px; right: 6px; height: 2px;
+  border-radius: 2px; background: var(--primary); pointer-events: none;
+}
+.folder-head-row[data-drop="before"]::before { top: -1px; }
+.folder-head-row[data-drop="after"]::after { bottom: -1px; }
+.section-folders[data-drop="root"] > .section-header {
+  background: var(--primary-soft); color: var(--primary); border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.bulk-check {
+  width: 15px; height: 15px; flex: 0 0 auto; display: inline-flex; align-items: center;
+  justify-content: center; border: 1px solid var(--border-strong); border-radius: 4px;
+  color: transparent; background: var(--surface);
+}
+.bulk-check.checked { background: var(--primary); border-color: var(--primary); color: var(--primary-contrast); }
+.session-item.bulk-selected { background: var(--primary-soft); }
 .sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 14px; }
 .sidebar-section { margin-bottom: 6px; }
 .section-header {

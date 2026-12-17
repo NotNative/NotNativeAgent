@@ -3,6 +3,9 @@ import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
 import { filterSidebarSessions, isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleLabel, sessionWorktreeLabel, sidebarModel } from './sidebar-model.js';
 import { attentionLabel } from './notifications.js';
+import {
+  folderDropPlacement, readDragData, resolveFolderDrop, resolveFolderRootDrop, writeDragData,
+} from './sidebar-dnd.js';
 
 export function renderSidebar(root, app) {
   const { state } = app;
@@ -37,6 +40,13 @@ export function renderSidebar(root, app) {
       on: { click: () => clearSidebarFilter(root, app) },
     }, icon('x', 12)),
     h('button', {
+      class: `icon-button sidebar-select-toggle ${state.sidebar.selectionMode ? 'active' : ''}`, type: 'button',
+      title: 'Select sessions', attrs: {
+        'aria-label': 'Select sessions', 'aria-pressed': state.sidebar.selectionMode ? 'true' : 'false',
+      },
+      on: { click: () => app.actions.toggleSessionSelectionMode() },
+    }, icon('check', 13)),
+    h('button', {
       class: 'palette-kbd sidebar-palette-button', type: 'button', title: 'Command palette (Ctrl+K)',
       attrs: { 'aria-label': 'Open command palette' },
       on: { click: () => app.actions.openCommandPalette() },
@@ -54,6 +64,7 @@ export function renderSidebar(root, app) {
         } },
       }, icon('plus', 16), h('span', null, 'New session'))),
     searchRow,
+    renderBulkBar(state, app),
     scroll,
     h('div', { class: 'sidebar-footer' },
       h('div', { class: `connection-row ${state.connection}` },
@@ -141,6 +152,47 @@ function sectionHeader(app, state, key, title, count, options = {}) {
     options.action ?? null);
 }
 
+function renderBulkBar(state, app) {
+  if (state.sidebar.selectionMode !== true) return null;
+  const selected = state.sidebar.selectedSessionIds instanceof Set ? state.sidebar.selectedSessionIds : new Set();
+  const count = selected.size;
+  const disabled = count === 0;
+  return h('div', {
+    class: 'bulk-action-bar', attrs: { role: 'region', 'aria-label': 'Session selection actions' },
+  },
+  h('span', { class: 'bulk-selected-count' }, count === 0 ? 'Select sessions' : `${count} selected`),
+  h('button', {
+    class: 'bulk-text-button', type: 'button', title: 'Select all visible sessions',
+    attrs: { 'aria-label': 'Select all visible sessions' },
+    on: { click: () => app.actions.selectAllVisibleSessions() },
+  }, 'All'),
+  h('button', {
+    class: 'icon-button bulk-folder-button', type: 'button', title: 'Move selected sessions to folder',
+    attrs: { 'aria-label': 'Move selected sessions to folder' }, disabled,
+    on: { click: (event) => app.openBulkFolderMenu(event.currentTarget) },
+  }, icon('folder', 14)),
+  h('button', {
+    class: 'icon-button bulk-action-button', type: 'button', title: 'Mark selected sessions done',
+    attrs: { 'aria-label': 'Mark selected sessions done' }, disabled,
+    on: { click: () => void app.actions.bulkSetDone() },
+  }, icon('check', 14)),
+  h('button', {
+    class: 'icon-button bulk-action-button', type: 'button', title: 'Archive selected sessions',
+    attrs: { 'aria-label': 'Archive selected sessions' }, disabled,
+    on: { click: () => void app.actions.bulkArchive() },
+  }, icon('archive', 14)),
+  h('button', {
+    class: 'icon-button bulk-action-button danger', type: 'button', title: 'Delete selected sessions',
+    attrs: { 'aria-label': 'Delete selected sessions' }, disabled,
+    on: { click: () => app.actions.openBulkDeleteDialog() },
+  }, icon('trash', 14)),
+  h('button', {
+    class: 'icon-button bulk-action-button', type: 'button', title: 'Exit session selection',
+    attrs: { 'aria-label': 'Exit session selection' },
+    on: { click: () => app.actions.exitSessionSelectionMode() },
+  }, icon('x', 14)));
+}
+
 function renderPinnedSection(sessions, state, app) {
   if (sessions.length === 0) return null;
   const open = sectionOpen(state, 'pinned');
@@ -160,14 +212,48 @@ function renderFoldersSection(folderGroups, state, app, searchActive) {
       on: { click: () => app.actions.openCreateFolderDialog() },
     }, icon('plus', 15)),
   });
-  if (!open) return h('section', { class: 'sidebar-section section-folders', attrs: { 'aria-label': 'Folders' } }, header);
+  const rootDrop = folderRootDropHandlers(state, app);
+  if (!open) {
+    return h('section', {
+      class: 'sidebar-section section-folders', attrs: { 'aria-label': 'Folders' }, on: rootDrop,
+    }, header);
+  }
   let body;
   if (folderGroups.length === 0) {
     body = h('div', { class: 'section-empty' }, 'Create a folder to group sessions.');
   } else {
     body = visibleGroups.map((group) => renderFolderGroup(group, state, app));
   }
-  return h('section', { class: 'sidebar-section section-folders', attrs: { 'aria-label': 'Folders' } }, header, body);
+  return h('section', {
+    class: 'sidebar-section section-folders', attrs: { 'aria-label': 'Folders' }, on: rootDrop,
+  }, header, body);
+}
+
+function folderRootDropHandlers(state, app) {
+  return {
+    dragover(event) {
+      const payload = readDragData(event.dataTransfer);
+      if (!payload || payload.kind !== 'folder') return;
+      if (!resolveFolderRootDrop(state.folders, payload.id)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      event.currentTarget.dataset.drop = 'root';
+    },
+    dragleave(event) {
+      if (event.relatedTarget && event.currentTarget.contains?.(event.relatedTarget)) return;
+      delete event.currentTarget.dataset.drop;
+    },
+    drop(event) {
+      const payload = readDragData(event.dataTransfer);
+      delete event.currentTarget.dataset.drop;
+      if (!payload || payload.kind !== 'folder') return;
+      const placement = resolveFolderRootDrop(state.folders, payload.id);
+      if (!placement) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (placement.changed) void app.actions.placeFolder(payload.id, placement);
+    },
+  };
 }
 
 function filterFolderGroups(groups) {
@@ -186,7 +272,11 @@ function renderFolderGroup(group, state, app) {
   const children = group.children ?? [];
   const key = `folder:${folder.id}`;
   const collapsed = !sectionOpen(state, key);
-  const head = h('div', { class: 'folder-head-row' },
+  const head = h('div', {
+    class: 'folder-head-row', draggable: true, dataset: { folderId: folder.id },
+    attrs: { title: 'Drag to reorder or nest; drop sessions here to file them' },
+    on: folderDragHandlers(folder, state, app),
+  },
     h('button', {
       class: 'project-head folder-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
       on: { click: () => app.actions.toggleSection(key) },
@@ -203,6 +293,58 @@ function renderFolderGroup(group, state, app) {
     }, icon('more', 15)));
   const body = collapsed ? null : renderFolderBody(sessions, children, state, app);
   return h('div', { class: 'folder-group' }, head, body);
+}
+
+function folderDragHandlers(folder, state, app) {
+  return {
+    dragstart(event) {
+      writeDragData(event.dataTransfer, 'folder', folder.id);
+      event.currentTarget.classList.add('dragging');
+      event.stopPropagation();
+    },
+    dragend(event) {
+      event.currentTarget.classList.remove('dragging');
+      delete event.currentTarget.dataset.drop;
+    },
+    dragover(event) {
+      const payload = readDragData(event.dataTransfer);
+      if (!payload) return;
+      let placement = 'inside';
+      if (payload.kind === 'folder') {
+        const rect = event.currentTarget.getBoundingClientRect?.();
+        placement = folderDropPlacement(event.clientY, rect);
+        if (!resolveFolderDrop(state.folders, payload.id, folder.id, placement)) return;
+      }
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      const section = event.currentTarget.closest?.('.section-folders');
+      if (section) delete section.dataset.drop;
+      event.currentTarget.dataset.drop = placement;
+      event.stopPropagation();
+    },
+    dragleave(event) {
+      if (event.relatedTarget && event.currentTarget.contains?.(event.relatedTarget)) return;
+      delete event.currentTarget.dataset.drop;
+    },
+    drop(event) {
+      const payload = readDragData(event.dataTransfer);
+      delete event.currentTarget.dataset.drop;
+      if (!payload) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (payload.kind === 'folder') {
+        const rect = event.currentTarget.getBoundingClientRect?.();
+        const placement = folderDropPlacement(event.clientY, rect);
+        const resolved = resolveFolderDrop(state.folders, payload.id, folder.id, placement);
+        if (resolved?.changed) void app.actions.placeFolder(payload.id, resolved);
+      } else if (payload.kind === 'session') {
+        const session = app.state.sessions.find((item) => item.id === payload.id);
+        if (session && session.folderId !== folder.id) {
+          void app.actions.setSessionFolder(payload.id, folder.id);
+        }
+      }
+    },
+  };
 }
 
 function renderFolderBody(sessions, children, state, app) {
@@ -316,7 +458,11 @@ function renderArchiveSection(archived, trash, state, app) {
 }
 
 function renderSessionItem(session, app, options) {
-  const selected = app.state.selectedId === session.id;
+  const state = app.state;
+  const selectionMode = state.sidebar.selectionMode === true;
+  const bulkSelected = selectionMode && state.sidebar.selectedSessionIds instanceof Set
+    && state.sidebar.selectedSessionIds.has(session.id);
+  const selected = state.selectedId === session.id;
   const running = ['running', 'waiting'].includes(session.status);
   const done = session.workState === 'done';
   const pinned = isPinnedSession(session);
@@ -324,13 +470,27 @@ function renderSessionItem(session, app, options) {
   const attentionKind = session.attention?.kind ?? null;
   const statusText = unread ? attentionLabel(attentionKind) : session.status ?? 'idle';
   const projectSession = session.destination?.kind === 'project';
+  const mainAttrs = {};
+  if (selectionMode) {
+    mainAttrs['aria-pressed'] = bulkSelected ? 'true' : 'false';
+    mainAttrs['aria-label'] = `${bulkSelected ? 'Deselect' : 'Select'} ${session.title}`;
+  } else if (unread) {
+    mainAttrs['aria-label'] = `${session.title} · ${attentionLabel(attentionKind)}`;
+  }
   const main = h('button', {
     class: 'session-main', type: 'button',
-    attrs: unread ? { 'aria-label': `${session.title} · ${attentionLabel(attentionKind)}` } : undefined,
+    attrs: Object.keys(mainAttrs).length > 0 ? mainAttrs : undefined,
     on: { click: () => {
+      if (app.state.sidebar.selectionMode === true) {
+        app.actions.toggleSessionSelected(session.id);
+        return;
+      }
       void app.actions.selectSession(session.id);
     } },
   },
+  selectionMode ? h('span', {
+    class: `bulk-check ${bulkSelected ? 'checked' : ''}`, attrs: { 'aria-hidden': 'true' },
+  }, bulkSelected ? icon('check', 11) : null) : null,
   h('span', { class: `session-status ${running ? 'running' : unread ? 'unread' : done ? 'done' : 'idle'}`, title: statusText },
     running ? h('span', { class: 'status-dot pulse' })
       : unread ? h('span', { class: 'status-dot attention-dot' })
@@ -346,7 +506,13 @@ function renderSessionItem(session, app, options) {
     h('span', { class: 'session-sub-text' },
       [session.draft ? 'Draft' : null, sessionWorktreeLabel(session),
         options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ')))));
-  return h('div', { class: `session-item ${selected ? 'selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''} ${unread ? 'unread' : ''}` },
+  return h('div', {
+    class: `session-item ${selected ? 'selected' : ''} ${bulkSelected ? 'bulk-selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''} ${unread ? 'unread' : ''}`,
+    draggable: selectionMode ? undefined : true,
+    dataset: { sessionId: session.id },
+    attrs: selectionMode ? undefined : { title: 'Drag to a folder to file this session' },
+    on: sessionDragHandlers(session, app),
+  },
     main,
     h('div', { class: 'session-actions' },
       h('button', {
@@ -381,6 +547,23 @@ function renderSessionItem(session, app, options) {
           app.actions.openSessionMenu(session.id, event.currentTarget);
         } },
       }, icon('more', 15))));
+}
+
+function sessionDragHandlers(session, app) {
+  return {
+    dragstart(event) {
+      if (app.state.sidebar.selectionMode === true) {
+        event.preventDefault();
+        return;
+      }
+      writeDragData(event.dataTransfer, 'session', session.id);
+      event.currentTarget.classList.add('dragging');
+      event.stopPropagation();
+    },
+    dragend(event) {
+      event.currentTarget.classList.remove('dragging');
+    },
+  };
 }
 
 function themeLabel(theme) {

@@ -10,6 +10,7 @@ import { dispatchFolderRequest } from './routes-folders.js';
 import { dispatchSnippetRequest } from './routes-snippets.js';
 import { dispatchContextPinRequest } from './routes-context-pins.js';
 import { dispatchGoalLoopRequest } from './routes-goal-loop.js';
+import { dispatchSessionBulkRequest } from './routes-session-bulk.js';
 import { setSessionRole } from './lead-delegation.js';
 
 const SESSION_ROUTE = /^\/api\/sessions\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
@@ -35,6 +36,8 @@ export async function dispatchCoreRequest(context, request, response, url) {
   const projectMatch = PROJECT_ROUTE.exec(url.pathname);
   if (projectMatch) return dispatchProject(context, request, response, projectMatch);
   if (url.pathname === '/api/sessions') return dispatchSessions(context, request, response);
+  const bulk = await dispatchSessionBulkRequest(context, request, response, url);
+  if (bulk !== false) return;
   if (url.pathname === '/api/trash' && request.method === 'GET') {
     return sendJson(response, 200, { trash: await context.host.listTrash() });
   }

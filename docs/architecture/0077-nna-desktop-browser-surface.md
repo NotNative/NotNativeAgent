@@ -30,9 +30,14 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   sibling order follows stored folder order. Sessions keep one optional folder assignment
   in the session index, folders render as collapsible nested sidebar sections after Pinned,
   and deleting a folder cascades to its nested subfolders and clears every removed
-  folder's assignments without deleting sessions or history. Service endpoints enforce
-  loopback auth, CSRF, Host/Origin, bounded bodies, and publish `folders.changed` and
-  `session.updated` events.
+  folder's assignments without deleting sessions or history. Sidebar drag and drop places
+  folders before, inside, or after another folder (or at top level) through the durable
+  placement endpoint, and drops session rows onto folder headers to file them. Multi-select
+  bulk actions post bounded session identifier lists to one authenticated endpoint that
+  applies folder, done, archive, or delete per session and reports ordered per-session
+  failures without aborting the batch. Service endpoints enforce loopback auth, CSRF,
+  Host/Origin, bounded bodies, and publish `folders.changed`, `session.updated`, and
+  `session.deleted` events.
 - An in-process scheduler fires due scheduled tasks through the same session creation and
   canonical ingress paths as operator prompts. A scheduled run creates a normal session or
   targets an existing idle session; reviewer, journal, waiting, and cancellation stay

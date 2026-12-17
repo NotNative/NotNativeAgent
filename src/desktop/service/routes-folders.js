@@ -52,7 +52,27 @@ async function dispatchFolder(context, request, response, id) {
 async function dispatchFolderAction(context, request, response, id, action) {
   if (action === 'move') return dispatchFolderMove(context, request, response, id);
   if (action === 'parent') return dispatchFolderParent(context, request, response, id);
+  if (action === 'place') return dispatchFolderPlace(context, request, response, id);
   throw new HttpError(404, 'desktop_endpoint_missing', 'folder endpoint was not found');
+}
+
+async function dispatchFolderPlace(context, request, response, id) {
+  if (request.method !== 'POST') throw methodNotAllowed(['POST']);
+  const body = await readJsonBody(request, BODY_LIMIT);
+  const keys = Object.keys(body);
+  const allowed = keys.length === 2
+    && keys.includes('parentId')
+    && keys.includes('beforeId');
+  if (!allowed) {
+    throw new ContractError('desktop_folder_invalid', 'folder place requires only parentId and beforeId');
+  }
+  const placement = {
+    parentId: validatedFolderId(body.parentId),
+    beforeId: validatedFolderReferenceId(body.beforeId),
+  };
+  const result = await context.folders.place(id, placement);
+  if (result.moved) context.eventBus.publish('folders.changed', { folders: result.folders });
+  return sendJson(response, 200, result);
 }
 
 async function dispatchFolderMove(context, request, response, id) {
@@ -119,6 +139,14 @@ function validatedFolderId(value) {
   if (value === null) return null;
   if (typeof value !== 'string' || !FOLDER_ID.test(value)) {
     throw new ContractError('desktop_folder_invalid', 'folderId must be a folder identifier or null');
+  }
+  return value;
+}
+
+function validatedFolderReferenceId(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !FOLDER_ID.test(value)) {
+    throw new ContractError('desktop_folder_invalid', 'beforeId must be a folder identifier or null');
   }
   return value;
 }

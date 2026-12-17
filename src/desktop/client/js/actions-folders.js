@@ -5,7 +5,71 @@ import { folderSubtreeIds } from './folders-model.js';
 export function installFolderActions(app, actions) {
   const { state, api } = app;
   Object.assign(actions, folderDialogActions(app, actions, state, api));
+  Object.assign(actions, folderPlacementActions(app, actions, state, api));
+  Object.assign(actions, folderSessionActions(app, actions, state, api));
   Object.assign(actions, folderMutationActions(app, actions, state, api));
+}
+
+function folderSessionActions(app, actions, state, api) {
+  return {
+    async moveFolderToTop(folderId) {
+      const folder = state.folders.find((item) => item.id === folderId);
+      if (!folder) return;
+      await actions.saveFolderParent(folderId, null);
+    },
+    async saveFolderParent(folderId, parentId) {
+      try {
+        const result = await api.post(`/api/folders/${encodeURIComponent(folderId)}/parent`, { parentId });
+        state.folders = result.folders ?? state.folders;
+        app.closeSessionMenu();
+        app.renderAll();
+        if (result.moved === false) {
+          actions.toast('Folder is already there.');
+        } else {
+          actions.toast(parentId ? 'Folder moved.' : 'Folder moved to top level.');
+        }
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async setSessionFolder(sessionId, folderId) {
+      if (!findSession(sessionId)) return;
+      try {
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/folder`, { folderId });
+        upsertSession(result.session);
+        app.closeSessionMenu();
+        app.renderAll();
+        const folder = state.folders.find((item) => item.id === folderId);
+        actions.toast(folderId ? `Moved to ${folder?.name ?? 'folder'}.` : 'Removed from folder.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  };
+}
+
+function folderPlacementActions(app, actions, state, api) {
+  return {
+    async placeFolder(folderId, placement) {
+      const folders = Array.isArray(state.folders) ? state.folders : [];
+      if (!folders.some((folder) => folder.id === folderId)) return;
+      if (!placement || placement.changed === false) return;
+      try {
+        const parentId = placement.parentId ?? null;
+        const beforeId = placement.beforeId ?? null;
+        const result = await api.post(`/api/folders/${encodeURIComponent(folderId)}/place`, { parentId, beforeId });
+        state.folders = result.folders ?? state.folders;
+        app.renderAll();
+        if (result.moved === false) {
+          actions.toast('Folder is already there.');
+          return;
+        }
+        actions.toast('Folder moved.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
+  };
 }
 
 function folderDialogActions(app, actions, state) {
@@ -91,26 +155,6 @@ function folderMutationActions(app, actions, state, api) {
         actions.toast(error.message || error.code, 'error');
       }
     },
-    async moveFolderToTop(folderId) {
-      const folder = state.folders.find((item) => item.id === folderId);
-      if (!folder) return;
-      await actions.saveFolderParent(folderId, null);
-    },
-    async saveFolderParent(folderId, parentId) {
-      try {
-        const result = await api.post(`/api/folders/${encodeURIComponent(folderId)}/parent`, { parentId });
-        state.folders = result.folders ?? state.folders;
-        app.closeSessionMenu();
-        app.renderAll();
-        if (result.moved === false) {
-          actions.toast('Folder is already there.');
-        } else {
-          actions.toast(parentId ? 'Folder moved.' : 'Folder moved to top level.');
-        }
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
-    },
     async deleteFolder(folderId) {
       try {
         const result = await api.delete(`/api/folders/${encodeURIComponent(folderId)}`);
@@ -144,19 +188,6 @@ function folderMutationActions(app, actions, state, api) {
           return;
         }
         actions.toast(direction === 'up' ? 'Folder moved up.' : 'Folder moved down.');
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
-    },
-    async setSessionFolder(sessionId, folderId) {
-      if (!findSession(sessionId)) return;
-      try {
-        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/folder`, { folderId });
-        upsertSession(result.session);
-        app.closeSessionMenu();
-        app.renderAll();
-        const folder = state.folders.find((item) => item.id === folderId);
-        actions.toast(folderId ? `Moved to ${folder?.name ?? 'folder'}.` : 'Removed from folder.');
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
       }

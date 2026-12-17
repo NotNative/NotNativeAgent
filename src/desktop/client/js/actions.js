@@ -10,6 +10,7 @@ import { installScheduledActions } from './actions-scheduled.js';
 import { installWorkActions } from './actions-work.js';
 import { installPaletteActions } from './actions-palette.js';
 import { installFolderActions } from './actions-folders.js';
+import { installBulkSessionActions } from './actions-bulk.js';
 import { installSnippetActions } from './actions-snippets.js';
 import { installContextPinActions } from './actions-context-pins.js';
 import { installWorktreeActions } from './actions-worktree.js';
@@ -48,6 +49,7 @@ export function createActions(app) {
   installWorkActions(app, actions);
   installPaletteActions(app, actions);
   installFolderActions(app, actions);
+  installBulkSessionActions(app, actions);
   installSnippetActions(app, actions);
   installContextPinActions(app, actions);
   installWorktreeActions(app, actions);

@@ -16,6 +16,35 @@ export function filterSidebarSessions(sessions, projects, query) {
   });
 }
 
+export function visibleSidebarSessions(sessions, projects, folders = [], query = '') {
+  const filtered = filterSidebarSessions(sessions, projects, query);
+  const model = sidebarModel(filtered, projects, folders);
+  const ordered = [];
+  const seen = new Set();
+  const push = (session) => {
+    if (session && !seen.has(session.id)) {
+      seen.add(session.id);
+      ordered.push(session);
+    }
+  };
+  for (const session of model.pinned) push(session);
+  const stack = [...model.folderGroups].reverse();
+  while (stack.length > 0) {
+    const group = stack.pop();
+    for (const session of group.sessions ?? []) push(session);
+    const children = group.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]);
+    }
+  }
+  for (const session of model.active) push(session);
+  for (const session of model.chats) push(session);
+  for (const group of model.projectGroups) {
+    for (const session of group.sessions) push(session);
+  }
+  return ordered;
+}
+
 export function isPinnedSession(session) {
   return Number.isSafeInteger(session?.pinnedAt) && session.pinnedAt > 0;
 }

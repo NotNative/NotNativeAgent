@@ -56,6 +56,9 @@ export function routeEvent(app, type, event) {
   if (type === 'session.created' || type === 'session.updated') {
     const session = event.session;
     if (session) upsertSession(session);
+    if (session && state.sidebar.selectedSessionIds instanceof Set && session.archivedAt) {
+      state.sidebar.selectedSessionIds.delete(session.id);
+    }
     if (state.newSession && session?.id === state.newSession.id) state.newSession.session = session;
     const selected = state.selectedId === (session?.id ?? event.sessionId);
     const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
@@ -76,6 +79,9 @@ export function routeEvent(app, type, event) {
     return;
   }
   if (type === 'session.deleted') {
+    if (state.sidebar.selectedSessionIds instanceof Set) {
+      state.sidebar.selectedSessionIds.delete(event.sessionId);
+    }
     if (!state.newSession || state.newSession.id !== event.sessionId) {
       removeSession(event.sessionId);
       if (state.selectedId === event.sessionId) {

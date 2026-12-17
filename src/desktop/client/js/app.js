@@ -340,6 +340,35 @@ function sessionFolderMenuItems(session) {
   return items;
 }
 
+app.openBulkFolderMenu = (anchor) => {
+  app.closeContextPopover();
+  const folders = Array.isArray(state.folders) ? state.folders : [];
+  const selected = state.sidebar.selectedSessionIds instanceof Set ? state.sidebar.selectedSessionIds : new Set();
+  const hasFiled = state.sessions.some((session) => selected.has(session.id) && session.folderId);
+  const items = flattenFolders(folders).map(({ folder }) => {
+    const label = folderPath(folders, folder.id) || folder.name;
+    return menuItem('folder', `Move to ${label}`, () => {
+      app.closeSessionMenu();
+      void app.actions.bulkSetFolder(folder.id);
+    });
+  });
+  if (items.length === 0) {
+    items.push(menuItem('folder', 'No folders yet', () => {}, '', true));
+  }
+  if (hasFiled) {
+    items.push(h('div', { class: 'menu-separator' }));
+    items.push(menuItem('x', 'Remove from folder', () => {
+      app.closeSessionMenu();
+      void app.actions.bulkSetFolder(null);
+    }));
+  }
+  const menu = h('div', {
+    class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Move selected sessions to folder' },
+  }, ...items);
+  mount(app.refs.menuRoot, menu);
+  positionMenu(menu, anchor, 260);
+};
+
 app.openFolderMenu = (folderId, anchor) => {
   app.closeContextPopover();
   const folders = Array.isArray(state.folders) ? state.folders : [];
@@ -495,7 +524,7 @@ function installGlobalListeners() {
   });
   document.addEventListener('mousedown', (event) => {
     if (state.contextPopoverOpen && !event.target.closest?.('.popover-root, .context-chip')) app.closeContextPopover();
-    if (app.refs.menuRoot?.childElementCount > 0 && !event.target.closest?.('.session-menu, .more-button, .folder-menu-button')) app.closeSessionMenu();
+    if (app.refs.menuRoot?.childElementCount > 0 && !event.target.closest?.('.session-menu, .more-button, .folder-menu-button, .bulk-folder-button')) app.closeSessionMenu();
   });
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
   media?.addEventListener?.('change', () => app.applyPreferences());

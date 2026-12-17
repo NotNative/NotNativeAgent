@@ -30,7 +30,10 @@ export const state = {
   collapsedGroups: new Set(),
   expandedCalls: new Set(),
   diffCache: new Map(),
-  sidebar: { mobileOpen: false, showArchive: false, collapsedProjects: new Set(), collapsedSections: new Set(), searchQuery: '' },
+  sidebar: {
+    mobileOpen: false, showArchive: false, collapsedProjects: new Set(), collapsedSections: new Set(),
+    searchQuery: '', selectionMode: false, selectedSessionIds: new Set(),
+  },
   right: {
     open: readStorage(STORAGE.rightOpen, typeof window !== 'undefined' && window.innerWidth > 1180 ? 'true' : 'false') !== 'false',
     tab: readStorage(STORAGE.rightTab, 'files'),

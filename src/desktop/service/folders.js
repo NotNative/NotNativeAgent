@@ -137,6 +137,51 @@ export class DesktopFolderStore {
     });
   }
 
+  place(id, placement) {
+    return this.#mutate(async () => {
+      const index = this.#findIndex(id);
+      const folder = this.folders[index];
+      const parentId = validatedFolderId(placement.parentId);
+      const beforeId = validatedBeforeId(placement.beforeId);
+      if (parentId !== null && !this.has(parentId)) {
+        throw new ContractError('desktop_folder_missing', 'parent folder was not found');
+      }
+      if (parentId === id) {
+        throw new ContractError('desktop_folder_cycle', 'folder nesting contains a cycle');
+      }
+      if (beforeId !== null) {
+        const before = this.folders[this.#findIndex(beforeId)];
+        if (beforeId === id) {
+          throw new ContractError('desktop_folder_invalid', 'beforeId must identify a different folder');
+        }
+        if ((before.parentId ?? null) !== parentId) {
+          throw new ContractError('desktop_folder_invalid', 'beforeId must share the target parent');
+        }
+      }
+      const priorParent = folder.parentId ?? null;
+      const nextFolder = priorParent === parentId
+        ? folder : Object.freeze({ ...folder, parentId, updatedAt: Date.now() });
+      const next = this.folders.filter((item) => item.id !== id);
+      if (beforeId === null) {
+        next.push(nextFolder);
+      } else {
+        const beforeIndex = next.findIndex((item) => item.id === beforeId);
+        next.splice(beforeIndex, 0, nextFolder);
+      }
+      if (sameFolderOrder(this.folders, next)) {
+        return { moved: false, folder: copyFolder(folder), folders: this.list() };
+      }
+      computeFolderLevels(next, {
+        missing: 'desktop_folder_missing',
+        cycle: 'desktop_folder_cycle',
+        depth: 'desktop_folder_depth',
+      });
+      this.folders = next;
+      await this.#save();
+      return { moved: true, folder: copyFolder(nextFolder), folders: this.list() };
+    });
+  }
+
   #findIndex(id) {
     const index = this.folders.findIndex((folder) => folder.id === id);
     if (index < 0) throw new ContractError('desktop_folder_missing', 'folder was not found');
@@ -315,6 +360,23 @@ function validatedFolderId(value) {
     throw new ContractError('desktop_folder_invalid', 'parentId must be a folder identifier or null');
   }
   return value;
+}
+
+function validatedBeforeId(value) {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || !FOLDER_ID.test(value)) {
+    throw new ContractError('desktop_folder_invalid', 'beforeId must be a folder identifier or null');
+  }
+  return value;
+}
+
+function sameFolderOrder(left, right) {
+  if (left.length !== right.length) {
+    return false;
+  }
+  return left.every((folder, index) => folder.id === right[index].id && folder.parentId === (right[index].parentId ?? null));
 }
 
 function assertUniqueName(folders, name, excludeId) {

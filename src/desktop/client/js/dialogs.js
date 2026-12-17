@@ -18,6 +18,7 @@ export function renderDialogs(root, app) {
   if (dialog.type === 'addProject') content = renderAddProject(app);
   else if (dialog.type === 'rename') content = renderRename(app, dialog);
   else if (dialog.type === 'deleteSession') content = renderDeleteSession(app, dialog);
+  else if (dialog.type === 'bulkDeleteSessions') content = renderBulkDeleteSessions(app, dialog);
   else if (dialog.type === 'revertMessage') content = renderRevertMessageDialog(app, dialog);
   else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
   else if (dialog.type === 'folder') content = renderFolderDialog(app, dialog);
@@ -312,6 +313,24 @@ function renderRevertMessageDialog(app, dialog) {
         void app.actions.confirmRevertFromMessage(dialog.sessionId, dialog.itemIndex);
       } },
     }, icon('undo', 14), 'Revert to here'),
+  ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderBulkDeleteSessions(app, dialog) {
+  const count = Number.isSafeInteger(dialog.count) ? dialog.count : 0;
+  const noun = count === 1 ? 'session' : 'sessions';
+  const pronoun = count === 1 ? 'it' : 'them';
+  return dialogShell('Delete sessions?', h('div', { class: 'confirm-body' },
+    icon('trash', 22),
+    h('p', null, `${count} ${noun} will be moved to Recently deleted. You can restore ${pronoun} later.`),
+    h('p', { class: 'muted' }, 'Project folders and files are not changed.')), [
+    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button danger', type: 'button',
+      on: { click: () => {
+        void app.actions.bulkDelete();
+      } },
+    }, icon('trash', 14), `Delete ${noun}`),
   ], { onClose: () => app.actions.closeDialog() });
 }
 
