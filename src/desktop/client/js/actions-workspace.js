@@ -19,7 +19,10 @@ export function installPanelActions(app, actions) {
     async loadRightTab() {
       if (!state.selectedId || state.newSession) return;
       if (state.right.tab === 'files' && !state.right.files) await actions.browseFiles('');
-      else if (state.right.tab === 'changes' && !state.right.changes) await actions.refreshChanges();
+      else if (state.right.tab === 'changes') {
+        if (!state.right.changes) await actions.refreshChanges();
+        if (!state.right.sourceControl && !state.right.sourceControlLoading) await actions.loadSourceControlStatus();
+      }
       else if (state.right.tab === 'actions') {
         await actions.loadProjectActions();
         if (!state.right.devServers) await actions.loadDevServers();
@@ -138,6 +141,26 @@ export function installDiffActions(app, actions) {
         app.renderRightPanel();
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
+      }
+    },
+    async loadSourceControlStatus() {
+      if (!state.selectedId) return;
+      const sessionId = state.selectedId;
+      state.right.sourceControlLoading = true;
+      state.right.sourceControlError = null;
+      app.renderRightPanel();
+      try {
+        const result = await api.get(gitSessionPath(sessionId, '/source-control'));
+        if (state.selectedId !== sessionId) return;
+        state.right.sourceControl = result;
+      } catch (error) {
+        if (state.selectedId !== sessionId) return;
+        state.right.sourceControlError = error?.message || error?.code || 'Source control status failed.';
+      } finally {
+        if (state.selectedId === sessionId) {
+          state.right.sourceControlLoading = false;
+          app.renderRightPanel();
+        }
       }
     },
     async openDiff(path) {

@@ -3,7 +3,7 @@ import { readJsonBody, sendJson, HttpError, methodNotAllowed } from './http-util
 import { WorkspaceFiles } from './workspace-files.js';
 import { gitCommit, gitDiff, gitLog, gitStage, gitStatus, gitUnstage } from './workspace-git.js';
 
-const WORKSPACE_ROUTE = /^\/api\/sessions\/([^/]+)\/(files|file|references|changes|git|recorded|terminals|worktree)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
+const WORKSPACE_ROUTE = /^\/api\/sessions\/([^/]+)\/(files|file|references|changes|source-control|git|recorded|terminals|worktree)(?:\/([^/]+))?(?:\/([^/]+))?$/u;
 
 export async function dispatchWorkspaceRequest(context, request, response, url) {
   const match = WORKSPACE_ROUTE.exec(url.pathname);
@@ -28,6 +28,10 @@ export async function dispatchWorkspaceRequest(context, request, response, url) 
   if (resource === 'file' && first === null) return dispatchFile(files, request, response, url, session);
   if (resource === 'changes' && first === null && request.method === 'GET') {
     return sendJson(response, 200, await changesSnapshot(context, session, sessionId));
+  }
+  if (resource === 'source-control' && first === null) {
+    if (request.method !== 'GET') throw methodNotAllowed(['GET']);
+    return sendJson(response, 200, await context.sourceControl.statusForSession(session));
   }
   if (resource === 'git' && ['stage', 'unstage', 'commit'].includes(first)) {
     return dispatchGitWrite(context, request, response, session, sessionId, first);

@@ -201,6 +201,12 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   and reverts keep the same journal, authority, and idle checks as the session menu. Copy,
   edit-in-composer, and markdown code-block copy are client conveniences without service
   state.
+- The Changes panel includes a read-only source-control status card backed by
+  authenticated GET-only `/api/sessions/:id/source-control`. Local Git refs report the
+  branch, upstream ahead/behind/diverged sync, and bounded credential-free remotes. A
+  GitHub remote optionally reads a bounded pull request summary through the local `gh`
+  CLI with a timeout, sanitized URL, bounded check counts, and explicit unavailable,
+  disconnected, and empty states. The projection never mutates Git or persists state.
 - The Browser workspace panel previews loopback or HTTPS pages in a sandboxed iframe with
   a per-session address persisted in browser storage. The client validates addresses
   (HTTPS anywhere, HTTP only on `localhost`, `*.localhost`, `127.0.0.1`, or `[::1]`, no

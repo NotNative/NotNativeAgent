@@ -19,6 +19,9 @@ export function installSessionNavigationActions(app, actions) {
       state.right.openFile = null;
       state.right.changes = null;
       state.right.diff = null;
+      state.right.sourceControl = null;
+      state.right.sourceControlLoading = false;
+      state.right.sourceControlError = null;
       state.right.searchResults = null;
       state.right.terminals = null;
       state.right.projectActions = null;

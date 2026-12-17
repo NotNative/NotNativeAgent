@@ -26,6 +26,7 @@ import { createDesktopSession } from './session-create.js';
 import { DesktopSessionHost } from './session-host.js';
 import { DesktopSessionStore } from './sessions.js';
 import { DesktopSnippetStore } from './snippets.js';
+import { DesktopSourceControl } from './source-control-status.js';
 import { DesktopTerminalManager } from './terminal-manager.js';
 import { DesktopThemeStore } from './themes.js';
 import { dispatchAttentionRequest } from './routes-attention.js';
@@ -177,6 +178,9 @@ async function createServiceResources(options, paths, manifestPath) {
     getOwnPorts: () => [auth.port],
     getOwnPids: () => [process.pid],
   });
+  const sourceControl = new DesktopSourceControl({
+    ghCommand: options.sourceControlGhCommand, ghRunner: options.sourceControlGhRunner, ghTimeoutMs: options.sourceControlGhTimeoutMs,
+  });
   const scheduledTasks = await new DesktopScheduledTasks({
     path: paths.desktopScheduledTasks,
     clock: options.clock,
@@ -197,7 +201,7 @@ async function createServiceResources(options, paths, manifestPath) {
   goalLoop.start();
   const baseContext = {
     paths, manifestPath, projects, sessions, folders, snippets, themes, preferences, providers, eventBus, host, terminals,
-    scheduledTasks, messageQueue, projectActions, actionRunner, devServers, attention, auth,
+    scheduledTasks, messageQueue, projectActions, actionRunner, devServers, attention, auth, sourceControl,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
       name: 'NNA Desktop', product: 'NotNativeAgent', version: VERSION, protocol: 1, instanceId, startedAt,
@@ -206,7 +210,7 @@ async function createServiceResources(options, paths, manifestPath) {
   };
   return {
     projects, sessions, folders, snippets, themes, preferences, providers, scheduledTasks, messageQueue, goalLoop, eventBus, host,
-    terminals, projectActions, actionRunner, devServers, attention, auth, baseContext, instanceId, startedAt,
+    terminals, projectActions, actionRunner, devServers, attention, auth, sourceControl, baseContext, instanceId, startedAt,
   };
 }
 

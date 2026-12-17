@@ -160,7 +160,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent
-  log, and NNA-recorded file changes), **Actions** (project-scoped saved commands with
+  log, NNA-recorded file changes, and a read-only Source control card with branch,
+  upstream ahead/behind sync, sanitized remotes, and a linked GitHub pull request summary
+  when a GitHub remote is present), **Actions** (project-scoped saved commands with
   create/edit/delete, Run/Stop, bounded streaming output with exit status, and a loopback
   dev-server list with readiness), **Terminal** (streaming `child_process` shell
   console with multiple tabs per session, detected shell-family selection persisted in
@@ -179,7 +181,11 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   shell text) against the session workspace; project writes require a trusted project.
   Non-repository, clean, conflict, missing identity, unavailable, and timeout failures
   produce bounded error messages. Worktree sessions show a worktree banner with branch and
-  path plus a Remove action in Changes. Commit completion and diffs refresh in the panel
+  path plus a Remove action in Changes. The Source control card reads local Git refs for
+  branch sync and remotes, and runs the local GitHub CLI (`gh pr view`) for a bounded
+  credential-free pull request summary on GitHub remotes. No network call runs when no
+  GitHub remote exists; a missing CLI, timeout, sign-out, or missing pull request appears
+  as an explicit note in the card. Commit completion and diffs refresh in the panel
   and notify other windows with `workspace.changed`. Project actions run in the project
   directory through the platform shell, keep one run per action, clip output to a bounded
   buffer, and stop their processes when the service shuts down; saved actions require a
@@ -423,9 +429,19 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   pins. Mutations publish `context.pins.changed` and update the live engine context for
   the session.
 - Workspace: `/files`, `/file`, `/references`, `/git/diff`, `/git/log`, `/git/stage`,
-  `/git/unstage`, `/git/commit`, `/changes`, `/worktree`, `/recorded/diff`, `/terminals`
-  (create, input, stop, transcript, clear, rename, resize, close), and `/terminals/shells`
-  (detected shell families with availability). `GET /api/sessions/:id/references` takes 1
+  `/git/unstage`, `/git/commit`, `/changes`, `/source-control`, `/worktree`,
+  `/recorded/diff`, `/terminals` (create, input, stop, transcript, clear, rename, resize,
+  close), and `/terminals/shells` (detected shell families with availability).
+  `GET /api/sessions/:id/source-control` is an authenticated read-only projection of the
+  session workspace: repository detection, branch, detached and unborn state, upstream
+  `{ remote, branch, ahead, behind, state }` with state `in_sync`, `ahead`, `behind`,
+  `diverged`, or `unknown`, up to 8 remotes with credential-free sanitized URLs and host
+  or provider labels, and a change-request slot. For GitHub remotes it reads a bounded
+  pull request summary through the local `gh` CLI with a 10-second timeout and bounded
+  output: number, bounded title and URL, state, draft flag, review decision, branches,
+  update time, and a bounded checks summary. Unavailable reasons use `gh_missing`,
+  `timeout`, `not_authenticated`, `malformed`, or `failed`; no tokens, raw errors, or
+  query data leave the service. The endpoint does not persist state or change Git. `GET /api/sessions/:id/references` takes 1
   to 8 repeated `path` query values, returns bounded read-only file evidence in order
   (deduplicated, at most 8192 characters per file and 32768 total, with `truncated`
   flags), and marks missing, non-file, or binary paths unavailable with a reason rather

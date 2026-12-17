@@ -3,6 +3,7 @@ import { h, icon, mount, formatNumber } from './dom.js';
 import { renderDiffLines } from './transcript.js';
 import { actionStatusLabel } from './actions-project-actions.js';
 import { renderBrowserPanel } from './browser-panel.js';
+import { renderSourceControlCard } from './source-control.js';
 
 const TABS = [
   { id: 'files', label: 'Files', icon: 'file' },
@@ -178,6 +179,7 @@ export function renderChanges(app) {
     changes.repository ? h('span', { class: 'badge' }, `branch ${changes.branch ?? 'detached'}`) : h('span', { class: 'badge subtle' }, 'Not a Git repository'));
   const nodes = [toolbar];
   if (changes.worktree) nodes.push(renderWorktreeBanner(app, changes.worktree));
+  nodes.push(renderSourceControlCard(app));
   if (changes.repository) nodes.push(renderGitCommitBox(app, changes));
   if (diffView) nodes.push(diffView);
   if (!changes.repository && !changes.recorded?.length) {
