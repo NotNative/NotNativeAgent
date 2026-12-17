@@ -23,8 +23,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   **Chats** holds projectless chats (header `+` starts a projectless draft); **Projects**
   groups folders (header `+` adds and trusts a local folder) and files completed project
   chats under their project; **Pinned** holds sessions pinned by the operator; **Folders**
-  holds custom operator-created session folders (header `+` creates a folder, folder menu
-  renames or deletes it); **Archive** restores archived sessions and **Recently deleted**
+  holds custom operator-created session folders in operator order (header `+` creates a
+  folder; folder menu moves it up or down, renames, or deletes it); **Archive** restores
+  archived sessions and **Recently deleted**
   sessions. Each session appears in exactly one section: pinned sessions move to Pinned
   until unpinned; custom folders claim assigned sessions next; remaining project chats stay
   in Active until the check action marks them complete, which moves them to their project
@@ -119,9 +120,11 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `active`, `rename`, `pin`, `unpin`, `folder`, `archive`, `unarchive`, `done`, `reopen`,
   `compact`, `fork`, `revert`, `unrevert`; `GET /api/trash`, `POST /api/trash/:id/restore`.
   `POST /api/sessions/:id/folder` takes `{ "folderId": "<id>" | null }`.
-- Folders: `GET/POST /api/folders`, `PATCH/DELETE /api/folders/:id` with bounded JSON
-  bodies. Mutations publish `folders.changed`; deleting a folder clears its session
-  assignments and publishes the affected `session.updated` events.
+- Folders: `GET/POST /api/folders`, `PATCH/DELETE /api/folders/:id`, and
+  `POST /api/folders/:id/move` with `{ "direction": "up" | "down" }`, all with bounded
+  JSON bodies. The stored folder order is authoritative. Mutations publish
+  `folders.changed`; deleting a folder clears its session assignments and publishes the
+  affected `session.updated` events.
 - Conversation: `GET /api/sessions/:id/messages`, `POST .../prompt`, `POST .../steer`,
   `POST .../interrupt`, `POST .../attachments`; waiting decisions at
   `/api/sessions/:id/waiting/:waitingId/{decision,question,decline}`.
@@ -155,7 +158,7 @@ results for the shared service.
 Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, worktrees,
 session move, Git staging/commit/branch UI, rich editor, PTY, STT, Lead sessions, agent-type
 selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
-clients, custom theme packages, sidebar folder reordering/nesting and per-project folder
-scopes, scheduled-task existing-session targeting, cron expressions, markdown loop
+clients, custom theme packages, sidebar folder nesting, drag reordering and per-project
+folder scopes, scheduled-task existing-session targeting, cron expressions, markdown loop
 discovery/files, conditional shell checks, and per-run worktree isolation. Extensibility
 seams remain in the engine skill/hook/MCP and protocol boundaries.

@@ -306,9 +306,19 @@ function sessionFolderMenuItems(session) {
 
 app.openFolderMenu = (folderId, anchor) => {
   app.closeContextPopover();
-  const folder = state.folders.find((item) => item.id === folderId);
-  if (!folder) return;
+  const folders = Array.isArray(state.folders) ? state.folders : [];
+  const index = folders.findIndex((item) => item.id === folderId);
+  if (index < 0) return;
   const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Folder actions' } },
+    menuItem('chevronUp', 'Move folder up', () => {
+      app.closeSessionMenu();
+      void app.actions.moveFolder(folderId, 'up');
+    }, '', index === 0),
+    menuItem('chevronDown', 'Move folder down', () => {
+      app.closeSessionMenu();
+      void app.actions.moveFolder(folderId, 'down');
+    }, '', index === folders.length - 1),
+    h('div', { class: 'menu-separator' }),
     menuItem('edit', 'Rename folder…', () => {
       app.actions.openRenameFolderDialog(folderId);
     }),
@@ -316,7 +326,7 @@ app.openFolderMenu = (folderId, anchor) => {
       app.actions.openDeleteFolderDialog(folderId);
     }, 'danger'));
   mount(app.refs.menuRoot, menu);
-  positionMenu(menu, anchor, 96);
+  positionMenu(menu, anchor, 154);
 };
 
 function positionMenu(menu, anchor, fallbackHeight) {
@@ -329,9 +339,10 @@ function positionMenu(menu, anchor, fallbackHeight) {
   menu.style.top = `${top}px`;
 }
 
-function menuItem(iconName, label, handler, tone = '') {
+function menuItem(iconName, label, handler, tone = '', disabled = false) {
   return h('button', {
-    class: `session-menu-item ${tone}`, type: 'button', attrs: { role: 'menuitem' },
+    class: `session-menu-item ${tone}`, type: 'button',
+    attrs: { role: 'menuitem', ...(disabled ? { disabled: 'true', 'aria-disabled': 'true' } : {}) },
     on: { click: handler },
   }, icon(iconName, 14), h('span', null, label));
 }

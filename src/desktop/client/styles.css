@@ -736,6 +736,8 @@ a:hover { text-decoration: underline; }
   border-radius: 7px; font-size: 12.5px; text-align: left; width: 100%;
 }
 .session-menu-item:hover { background: var(--surface-2); }
+.session-menu-item:disabled { opacity: 0.45; cursor: default; }
+.session-menu-item:disabled:hover { background: transparent; }
 .session-menu-item.danger { color: var(--danger); }
 .session-menu-item.danger:hover { background: var(--danger-soft); }
 .menu-separator { height: 1px; background: var(--border); margin: 4px 2px; }

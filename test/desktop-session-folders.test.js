@@ -117,6 +117,8 @@ test('sidebar folders claim assigned sessions while pinned and orphan rules stay
   const unfiled = sidebarModel([{ ...filedChat, folderId: null }], projects, folders);
   assert.equal(unfiled.folderGroups[0].sessions.length, 0);
   assert.deepEqual(unfiled.chats.map((item) => item.id), ['filed_chat']);
+  const reordered = sidebarModel([pinned, filedChat, filedProject, active, orphan, archived], projects, [folders[1], folders[0]]);
+  assert.deepEqual(reordered.folderGroups.map((group) => group.folder.id), ['fld_empty', 'fld_a']);
 });
 
 test('folder endpoints enforce auth, validation, persistence, restart, and unassign on delete', async (t) => {
@@ -210,6 +212,53 @@ test('folder endpoints enforce auth, validation, persistence, restart, and unass
   assert.equal(deletedAgain.value.error.code, 'desktop_folder_missing');
 });
 
+test('folder move endpoint reorders folders durably and rejects invalid input', async (t) => {
+  const { paths } = await createPaths(t);
+  const first = await connect(t, paths);
+  const unauthenticated = await fetch(`${first.base}/api/folders/fld_missing/move`, { method: 'POST' });
+  assert.equal(unauthenticated.status, 401);
+  const names = ['Alpha', 'Beta', 'Gamma'];
+  const created = [];
+  for (const name of names) {
+    const response = await first.api('POST', '/api/folders', { name });
+    assert.equal(response.status, 201);
+    created.push(response.value.folder);
+  }
+  const [alpha, beta, gamma] = created;
+  const wrongMethod = await first.api('GET', `/api/folders/${gamma.id}/move`);
+  assert.equal(wrongMethod.status, 405);
+  const unknownAction = await first.api('POST', `/api/folders/${gamma.id}/rename`);
+  assert.equal(unknownAction.status, 404);
+  for (const body of [{}, { direction: 'left' }, { direction: 'up', extra: true }]) {
+    const response = await first.api('POST', `/api/folders/${gamma.id}/move`, body);
+    assert.equal(response.status, 400);
+    assert.equal(response.value.error.code, 'desktop_folder_invalid');
+  }
+  const missing = await first.api('POST', '/api/folders/fld_missing/move', { direction: 'up' });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.value.error.code, 'desktop_folder_missing');
+  const movedUp = await first.api('POST', `/api/folders/${gamma.id}/move`, { direction: 'up' });
+  assert.equal(movedUp.status, 200);
+  assert.equal(movedUp.value.moved, true);
+  assert.deepEqual(movedUp.value.folders.map((folder) => folder.id), [alpha.id, gamma.id, beta.id]);
+  const atTop = await first.api('POST', `/api/folders/${gamma.id}/move`, { direction: 'up' });
+  assert.equal(atTop.value.moved, true);
+  assert.deepEqual(atTop.value.folders.map((folder) => folder.id), [gamma.id, alpha.id, beta.id]);
+  const edge = await first.api('POST', `/api/folders/${gamma.id}/move`, { direction: 'up' });
+  assert.equal(edge.status, 200);
+  assert.equal(edge.value.moved, false);
+  assert.deepEqual(edge.value.folders.map((folder) => folder.id), [gamma.id, alpha.id, beta.id]);
+  const movedDown = await first.api('POST', `/api/folders/${alpha.id}/move`, { direction: 'down' });
+  assert.equal(movedDown.value.moved, true);
+  assert.deepEqual(movedDown.value.folders.map((folder) => folder.id), [gamma.id, beta.id, alpha.id]);
+  await first.service.close();
+  const second = await connect(t, paths);
+  const listed = await second.api('GET', '/api/folders');
+  assert.deepEqual(listed.value.folders.map((folder) => folder.id), [gamma.id, beta.id, alpha.id]);
+  const stored = JSON.parse(await readFile(paths.desktopFolders, 'utf8'));
+  assert.deepEqual(stored.folders.map((folder) => folder.id), [gamma.id, beta.id, alpha.id]);
+});
+
 test('folder store bounds names, capacity, corrupt files, and legacy session records', async (t) => {
   const root = await createScratch('nna-desktop-folder-store-');
   t.after(() => disposeScratch(root));
@@ -223,6 +272,17 @@ test('folder store bounds names, capacity, corrupt files, and legacy session rec
   const full = await new DesktopFolderStore({ path: foldersPath }).initialize();
   assert.equal(full.list().length, 100);
   await assert.rejects(() => full.create('One more'), { code: 'desktop_folder_capacity' });
+  await assert.rejects(() => full.move('fld_0', 'sideways'), { code: 'desktop_folder_invalid' });
+  await assert.rejects(() => full.move('fld_missing', 'up'), { code: 'desktop_folder_missing' });
+  const topEdge = await full.move('fld_0', 'up');
+  assert.equal(topEdge.moved, false);
+  const bottomEdge = await full.move('fld_99', 'down');
+  assert.equal(bottomEdge.moved, false);
+  const moved = await full.move('fld_1', 'up');
+  assert.equal(moved.moved, true);
+  assert.deepEqual(moved.folders.slice(0, 3).map((folder) => folder.id), ['fld_1', 'fld_0', 'fld_2']);
+  const reloaded = await new DesktopFolderStore({ path: foldersPath }).initialize();
+  assert.deepEqual(reloaded.list().slice(0, 3).map((folder) => folder.id), ['fld_1', 'fld_0', 'fld_2']);
   await writeFile(foldersPath, '{ not json');
   await assert.rejects(() => new DesktopFolderStore({ path: foldersPath }).initialize(), { code: 'desktop_folders_invalid' });
   await writeFile(foldersPath, JSON.stringify({ version: 1, folders: [{ id: 'bad id', name: 'X' }] }));
@@ -334,5 +394,58 @@ test('client folder actions map to folder and session endpoints and report failu
     state.dialogs = prior.dialogs;
     state.selectedId = prior.selectedId;
     state.sessionData = prior.sessionData;
+  }
+});
+
+test('client folder move action persists order and reports success and failure', async () => {
+  const prior = { folders: state.folders };
+  const calls = [];
+  const toasts = [];
+  let menuClosed = 0;
+  let rendered = 0;
+  const actions = { toast: (message, tone = 'neutral') => toasts.push({ message, tone }) };
+  const alpha = { id: 'fld_alpha', name: 'Alpha' };
+  const beta = { id: 'fld_beta', name: 'Beta' };
+  state.folders = [alpha, beta];
+  let serverFolders = [alpha, beta];
+  const app = {
+    state,
+    api: {
+      async post(path, body) {
+        calls.push(['post', path, body]);
+        if (body.direction === 'down' && path.endsWith('/fld_beta/move')) throw new Error('move failed');
+        const id = path.split('/')[3];
+        const index = serverFolders.findIndex((folder) => folder.id === id);
+        const target = body.direction === 'up' ? index - 1 : index + 1;
+        if (target < 0 || target >= serverFolders.length) return { moved: false, folders: serverFolders };
+        const next = [...serverFolders];
+        next[index] = serverFolders[target];
+        next[target] = serverFolders[index];
+        serverFolders = next;
+        return { moved: true, folders: serverFolders };
+      },
+    },
+    actions,
+    renderAll: () => { rendered += 1; },
+    closeSessionMenu: () => { menuClosed += 1; },
+  };
+  installFolderActions(app, actions);
+  try {
+    await actions.moveFolder('fld_beta', 'up');
+    assert.deepEqual(calls.at(-1), ['post', '/api/folders/fld_beta/move', { direction: 'up' }]);
+    assert.deepEqual(state.folders.map((folder) => folder.id), ['fld_beta', 'fld_alpha']);
+    assert.equal(menuClosed, 1);
+    assert.equal(rendered, 1);
+    assert.deepEqual(toasts.at(-1), { message: 'Folder moved up.', tone: 'neutral' });
+    await actions.moveFolder('fld_beta', 'up');
+    assert.deepEqual(toasts.at(-1), { message: 'Folder is already first.', tone: 'neutral' });
+    await actions.moveFolder('fld_beta', 'down');
+    assert.deepEqual(toasts.at(-1), { message: 'move failed', tone: 'error' });
+    assert.deepEqual(state.folders.map((folder) => folder.id), ['fld_beta', 'fld_alpha']);
+    const callCount = calls.length;
+    await actions.moveFolder('fld_missing', 'up');
+    assert.equal(calls.length, callCount);
+  } finally {
+    state.folders = prior.folders;
   }
 });

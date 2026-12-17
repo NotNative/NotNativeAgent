@@ -62,6 +62,23 @@ export function installFolderActions(app, actions) {
         actions.toast(error.message || error.code, 'error');
       }
     },
+    async moveFolder(folderId, direction) {
+      const folders = Array.isArray(state.folders) ? state.folders : [];
+      if (!folders.some((folder) => folder.id === folderId)) return;
+      try {
+        const result = await api.post(`/api/folders/${encodeURIComponent(folderId)}/move`, { direction });
+        state.folders = result.folders ?? state.folders;
+        app.closeSessionMenu();
+        app.renderAll();
+        if (result.moved === false) {
+          actions.toast(direction === 'up' ? 'Folder is already first.' : 'Folder is already last.');
+          return;
+        }
+        actions.toast(direction === 'up' ? 'Folder moved up.' : 'Folder moved down.');
+      } catch (error) {
+        actions.toast(error.message || error.code, 'error');
+      }
+    },
     async setSessionFolder(sessionId, folderId) {
       if (!findSession(sessionId)) return;
       try {

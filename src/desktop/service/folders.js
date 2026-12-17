@@ -75,6 +75,25 @@ export class DesktopFolderStore {
     });
   }
 
+  move(id, direction) {
+    return this.#mutate(async () => {
+      if (direction !== 'up' && direction !== 'down') {
+        throw new ContractError('desktop_folder_invalid', 'folder move direction must be up or down');
+      }
+      const index = this.#findIndex(id);
+      const target = direction === 'up' ? index - 1 : index + 1;
+      if (target < 0 || target >= this.folders.length) {
+        return { moved: false, folders: this.list() };
+      }
+      const next = [...this.folders];
+      next[index] = this.folders[target];
+      next[target] = this.folders[index];
+      this.folders = next;
+      await this.#save();
+      return { moved: true, folders: this.list() };
+    });
+  }
+
   #findIndex(id) {
     const index = this.folders.findIndex((folder) => folder.id === id);
     if (index < 0) throw new ContractError('desktop_folder_missing', 'folder was not found');
