@@ -4,7 +4,7 @@ export const SNIPPET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const MAX_PICKER_ITEMS = 8;
 const MAX_EXPANSIONS = 16;
 const HASHTAG_AT_END = /(?:^|[\s([{"'])#([A-Za-z0-9_-]*)$/u;
-const HASHTAG_TOKEN = /(^|[\s([{])#([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![A-Za-z0-9_-])/gu;
+const HASHTAG_TOKEN = /(^|[\s([{"'])#([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![A-Za-z0-9_-])/gu;
 
 export function snippetTokenAtEnd(text) {
   if (typeof text !== 'string' || !text.includes('#')) return null;

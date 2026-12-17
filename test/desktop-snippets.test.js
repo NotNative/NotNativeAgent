@@ -10,11 +10,81 @@ import { DesktopSnippetStore } from '../src/desktop/service/snippets.js';
 import { installSnippetActions } from '../src/desktop/client/js/actions-snippets.js';
 import { installNewSessionSendAction } from '../src/desktop/client/js/actions-core.js';
 import { submitComposer } from '../src/desktop/client/js/composer.js';
+import { createComposerPicker } from '../src/desktop/client/js/composer-picker.js';
 import { state } from '../src/desktop/client/js/state.js';
 import {
   expandSnippets, insertSnippetToken, snippetMatches, snippetPreview, snippetTokenAtEnd,
 } from '../src/desktop/client/js/snippets.js';
 import { TypedSessionEngine } from './typed-provider-fixture.js';
+
+function textOf(node) {
+  if (!node) return '';
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (node.children) return node.children.map(textOf).join('');
+  return String(node.textContent ?? '');
+}
+
+function createFakeDom() {
+  class FakeNode {}
+  class FakeText extends FakeNode {
+    constructor(text) {
+      super();
+      this.textContent = text;
+    }
+  }
+  class FakeElement extends FakeNode {
+    constructor(tag) {
+      super();
+      this.tagName = tag;
+      this.children = [];
+      this.dataset = {};
+      this.attributes = {};
+      this.listeners = new Map();
+      this.className = '';
+      this.textContent = '';
+    }
+
+    get firstChild() {
+      return this.children[0] ?? null;
+    }
+
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    }
+
+    removeChild(child) {
+      const index = this.children.indexOf(child);
+      if (index >= 0) this.children.splice(index, 1);
+      return child;
+    }
+
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    }
+
+    addEventListener(name, handler) {
+      this.listeners.set(name, handler);
+    }
+
+    focus() {}
+  }
+  const previousDocument = globalThis.document;
+  const previousNode = globalThis.Node;
+  globalThis.Node = FakeNode;
+  globalThis.document = {
+    createElement: (tag) => new FakeElement(tag),
+    createTextNode: (text) => new FakeText(text),
+  };
+  return {
+    restore() {
+      if (previousDocument === undefined) delete globalThis.document;
+      else globalThis.document = previousDocument;
+      if (previousNode === undefined) delete globalThis.Node;
+      else globalThis.Node = previousNode;
+    },
+  };
+}
 
 function replyProvider() {
   return () => ({
@@ -195,8 +265,13 @@ test('snippet helpers detect triggers, filter, insert, and expand once with boun
   assert.equal(snippetMatches(many, 'item').length, 8);
   assert.equal(insertSnippetToken('Please #rev', 7, 'review'), 'Please #review ');
   assert.equal(insertSnippetToken('#x', 0, 'name'), '#name ');
+  assert.deepEqual(snippetTokenAtEnd('Say "#re'), { query: 're', start: 5 });
   assert.equal(expandSnippets('Please #review this', snippets), 'Please Review $1 and #other. this');
   assert.equal(expandSnippets('#REVIEW #release', snippets), 'Review $1 and #other. Run release checks.');
+  assert.equal(
+    expandSnippets('Say "#review" and \'#release\'', snippets),
+    'Say "Review $1 and #other." and \'Run release checks.\'',
+  );
   assert.equal(expandSnippets('#unknown and mail@x#review', snippets), '#unknown and mail@x#review');
   const repeated = Array.from({ length: 20 }, () => '#review').join(' ');
   const expanded = expandSnippets(repeated, snippets);
@@ -204,6 +279,125 @@ test('snippet helpers detect triggers, filter, insert, and expand once with boun
   assert.equal(expanded.endsWith('#review'), true);
   assert.equal(snippetPreview('  one\n two  ', 20), 'one two');
   assert.equal(snippetPreview('abcdefghij', 5), 'abcd…');
+});
+
+test('composer picker drives snippet and skill completion keyboard behavior', () => {
+  const dom = createFakeDom();
+  try {
+    const app = {
+      state: {
+        composer: {
+          skills: [
+            { id: 'troubleshoot', description: 'Diagnose a session' },
+            { id: 'review', description: 'Review changes' },
+          ],
+        },
+        snippets: [
+          { id: 'snp_a', name: 'checklist', description: 'Build checklist', content: 'Check tests.' },
+          { id: 'snp_b', name: 'release', description: '', content: 'Run release checks.' },
+        ],
+      },
+    };
+    const menu = document.createElement('div');
+    menu.dataset.open = 'false';
+    const textarea = {
+      value: '',
+      focused: 0,
+      focus() {
+        this.focused += 1;
+      },
+    };
+    let draft = '';
+    const picker = createComposerPicker(app, menu, textarea, (value) => {
+      draft = value;
+    });
+    const keyEvent = (key, extra = {}) => ({
+      key,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      ...extra,
+    });
+    const rows = () => menu.children.filter((child) => String(child.className).includes('slash-item'));
+
+    assert.equal(picker.isOpen(), false);
+    assert.equal(picker.keydown(keyEvent('ArrowDown')), false);
+    assert.equal(picker.keydown(keyEvent('Enter')), false);
+    textarea.value = 'Please #';
+    picker.update();
+    assert.equal(picker.isOpen(), true);
+    assert.equal(textOf(menu).includes('Snippets'), true);
+    assert.deepEqual(rows().map((row) => textOf(row).includes('#checklist')), [true, false]);
+    assert.equal(rows().length, 2);
+    assert.equal(rows()[0].className.includes('active'), true);
+    assert.equal(picker.keydown(keyEvent('a')), false);
+    assert.equal(picker.keydown(keyEvent('Enter', { shiftKey: true })), false);
+    assert.equal(picker.keydown(keyEvent('Enter', { isComposing: true })), false);
+    assert.equal(picker.isOpen(), true);
+    const down = keyEvent('ArrowDown');
+    assert.equal(picker.keydown(down), true);
+    assert.equal(down.defaultPrevented, true);
+    assert.equal(rows()[1].className.includes('active'), true);
+    assert.equal(picker.keydown(keyEvent('ArrowUp')), true);
+    assert.equal(rows()[0].className.includes('active'), true);
+    assert.equal(picker.keydown(keyEvent('ArrowUp')), true);
+    assert.equal(rows()[1].className.includes('active'), true);
+    const escape = keyEvent('Escape');
+    assert.equal(picker.keydown(escape), true);
+    assert.equal(escape.defaultPrevented, true);
+    assert.equal(picker.isOpen(), false);
+    assert.equal(textarea.value, 'Please #');
+
+    textarea.value = 'Please #ch';
+    picker.update();
+    assert.equal(textOf(menu).includes('Snippets'), true);
+    assert.equal(rows().length, 1);
+    const enter = keyEvent('Enter');
+    assert.equal(picker.keydown(enter), true);
+    assert.equal(enter.defaultPrevented, true);
+    assert.equal(textarea.value, 'Please #checklist ');
+    assert.equal(draft, 'Please #checklist ');
+    assert.equal(textarea.focused, 1);
+    assert.equal(picker.isOpen(), false);
+
+    textarea.value = 'Please #zzz';
+    picker.update();
+    assert.equal(picker.isOpen(), false);
+    assert.equal(picker.keydown(keyEvent('Enter')), false);
+
+    textarea.value = '/tr';
+    picker.update();
+    assert.equal(picker.isOpen(), true);
+    assert.equal(textOf(menu).includes('Skills'), true);
+    assert.equal(rows().length, 1);
+    assert.equal(textOf(rows()[0]).includes('/troubleshoot'), true);
+    assert.equal(picker.keydown(keyEvent('ArrowDown')), true);
+    assert.equal(rows()[0].className.includes('active'), true);
+    const skillEnter = keyEvent('Enter');
+    assert.equal(picker.keydown(skillEnter), true);
+    assert.equal(textarea.value, '/troubleshoot ');
+    assert.equal(draft, '/troubleshoot ');
+    assert.equal(textarea.focused, 2);
+    assert.equal(picker.isOpen(), false);
+
+    textarea.value = '/re';
+    picker.update();
+    rows()[0].listeners.get('click')();
+    assert.equal(textarea.value, '/review ');
+    assert.equal(draft, '/review ');
+
+    textarea.value = '/';
+    picker.update();
+    assert.equal(rows().length, 2);
+    assert.equal(rows()[0].className.includes('active'), true);
+    assert.equal(picker.keydown(keyEvent('ArrowDown')), true);
+    assert.equal(rows()[1].className.includes('active'), true);
+    assert.equal(picker.keydown(keyEvent('ArrowUp')), true);
+    assert.equal(rows()[0].className.includes('active'), true);
+  } finally {
+    dom.restore();
+  }
 });
 
 test('composer submit and new-session send expand snippets before ingress', async () => {
