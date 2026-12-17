@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ensureSessionData, upsertSession, removeSession } from './state.js';
+import { ensureSessionData, upsertSession, removeSession, saveTerminalActive } from './state.js';
 import { applyWorkSnapshot } from './actions-work.js';
 import { phaseForTool, statusTone } from './transcript-groups.js';
 import { handleAttentionEvent } from './notifications.js';
@@ -7,7 +7,8 @@ import { handleAttentionEvent } from './notifications.js';
 const EVENT_TYPES = [
   'resync', 'session.created', 'session.updated', 'session.deleted', 'session.error',
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
-  'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
+  'terminal.output', 'terminal.exit', 'terminal.updated', 'terminal.cleared', 'terminal.closed',
+  'config.changed', 'projects.changed', 'preferences.changed',
   'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
   'context.pins.changed', 'goal.loop.changed', 'work.changed', 'workspace.changed',
   'project.actions.changed', 'project.action.output', 'project.action.exit', 'attention.changed',
@@ -112,19 +113,8 @@ export function routeEvent(app, type, event) {
     }
     return;
   }
-  if (type === 'terminal.output') {
-    app.actions.appendTerminalOutput(event);
-    return;
-  }
-  if (type === 'terminal.exit') {
-    if (state.selectedId !== event.sessionId) return;
-    const list = state.right.terminals ?? [];
-    const terminal = list.find((item) => item.id === event.terminalId);
-    if (terminal) {
-      terminal.status = event.code === null && !event.signal ? 'failed' : 'exited';
-      terminal.exitCode = event.code ?? null;
-    }
-    if (state.right.tab === 'terminal') app.renderRightPanel();
+  if (type.startsWith('terminal.')) {
+    routeTerminalEvent(app, type, event);
     return;
   }
   if (type === 'config.changed') {
@@ -228,6 +218,87 @@ function routeAuxiliaryEvent(app, type, event) {
       void app.actions.refreshChanges();
     }
   }
+}
+
+function routeTerminalEvent(app, type, event) {
+  if (type === 'terminal.output') {
+    app.actions.appendTerminalOutput(event);
+    return;
+  }
+  if (type === 'terminal.exit') {
+    applyTerminalExit(app, event);
+    return;
+  }
+  if (type === 'terminal.updated') {
+    applyTerminalUpdated(app, event);
+    return;
+  }
+  if (type === 'terminal.cleared') {
+    applyTerminalCleared(app, event);
+    return;
+  }
+  if (type === 'terminal.closed') applyTerminalClosed(app, event);
+}
+
+function applyTerminalExit(app, event) {
+  const { state } = app;
+  if (state.selectedId !== event.sessionId) return;
+  const terminal = (state.right.terminals ?? []).find((item) => item.id === event.terminalId);
+  if (terminal) {
+    terminal.status = event.status ?? (event.error || (event.code === null && !event.signal) ? 'failed' : 'exited');
+    terminal.exitCode = event.code ?? null;
+    if (Number.isFinite(event.sequence)) terminal.sequence = Math.max(terminal.sequence ?? 0, event.sequence);
+  }
+  if (state.right.tab === 'terminal') app.renderRightPanel();
+}
+
+function applyTerminalUpdated(app, event) {
+  const { state } = app;
+  if (state.selectedId !== event.sessionId || !event.terminal) return;
+  const list = state.right.terminals ?? [];
+  const index = list.findIndex((item) => item.id === event.terminalId);
+  if (index >= 0) {
+    state.right.terminals = list.map((item, position) => (
+      position === index ? { ...item, ...event.terminal } : item
+    ));
+  }
+  if (state.right.tab === 'terminal') app.renderRightPanel();
+}
+
+function applyTerminalCleared(app, event) {
+  const { state } = app;
+  if (state.selectedId !== event.sessionId) return;
+  const terminal = (state.right.terminals ?? []).find((item) => item.id === event.terminalId);
+  if (terminal && Number.isFinite(event.sequence)) terminal.sequence = Math.max(terminal.sequence ?? 0, event.sequence);
+  if (state.terminal.activeId === event.terminalId) {
+    state.terminal.output = '';
+    if (Number.isFinite(event.sequence)) state.terminal.lastSequence = Math.max(state.terminal.lastSequence, event.sequence);
+  }
+  if (state.right.tab === 'terminal') app.renderRightPanel();
+}
+
+function applyTerminalClosed(app, event) {
+  const { state } = app;
+  if (state.selectedId !== event.sessionId) return;
+  const list = state.right.terminals ?? [];
+  if (!list.some((item) => item.id === event.terminalId)) return;
+  const index = list.findIndex((item) => item.id === event.terminalId);
+  const remaining = list.filter((item) => item.id !== event.terminalId);
+  state.right.terminals = remaining;
+  if (state.terminal.activeId !== event.terminalId) {
+    if (state.right.tab === 'terminal') app.renderRightPanel();
+    return;
+  }
+  const next = remaining[Math.min(Math.max(index, 0), remaining.length - 1)] ?? null;
+  if (next) {
+    void app.actions.selectTerminal(next.id);
+    return;
+  }
+  state.terminal.activeId = null;
+  state.terminal.output = '';
+  state.terminal.lastSequence = 0;
+  saveTerminalActive(state.selectedId, '');
+  if (state.right.tab === 'terminal') app.renderRightPanel();
 }
 
 function handleResync(app) {

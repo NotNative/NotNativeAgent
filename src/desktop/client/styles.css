@@ -744,9 +744,20 @@ a:hover { text-decoration: underline; }
 .diff-viewer-path { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diff-viewer .diff-pre { flex: 1; min-height: 0; max-height: none; }
 .terminal-panel .panel-toolbar { border-bottom: 0; padding-bottom: 4px; }
-.terminal-list { display: flex; gap: 4px; padding: 0 10px 6px; }
-.terminal-pill { border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-pill); padding: 2px 9px; font-size: 11px; color: var(--text-muted); }
+.terminal-toolbar { display: flex; flex-direction: column; gap: 6px; padding: 2px 10px 6px; flex: 0 0 auto; }
+.terminal-toolbar-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.terminal-toolbar-actions { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.terminal-shell-select { width: auto; min-width: 120px; max-width: 180px; font-size: 11.5px; padding: 4px 7px; }
+.terminal-list { display: flex; gap: 4px; padding: 0 10px 6px; overflow-x: auto; flex: 0 0 auto; }
+.terminal-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-pill); padding: 3px 9px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
 .terminal-pill.active { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
+.terminal-tab-title { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.terminal-tab-state { font-size: 10px; opacity: 0.8; }
+.terminal-tab-state.running { color: var(--success); }
+.terminal-tab-state.failed { color: var(--danger); }
+.terminal-rename-row { display: flex; align-items: center; gap: 5px; padding: 0 10px 6px; flex: 0 0 auto; }
+.terminal-rename-input { flex: 1; min-width: 0; font-size: 12px; }
+.terminal-status-failed { color: var(--danger); }
 .terminal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
 .terminal-output {
   flex: 1; min-height: 0; margin: 0; padding: 10px; border-radius: 8px; background: var(--code-bg); color: var(--code-text);

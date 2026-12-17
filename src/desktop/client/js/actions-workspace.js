@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { saveRightState } from './state.js';
 
-const MAX_TERMINAL_OUTPUT = 200_000;
-
 export function installPanelActions(app, actions) {
   const { state, api } = app;
   Object.assign(actions, {
@@ -265,81 +263,4 @@ async function runGitMutation(app, actions, suffix, body, onSuccess) {
   } catch (error) {
     return failGit(app, actions, error);
   }
-}
-
-export function installTerminalActions(app, actions) {
-  const { state, api } = app;
-  Object.assign(actions, {
-    async loadTerminals() {
-      if (!state.selectedId) return;
-      try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/terminals`);
-        state.right.terminals = result.terminals ?? [];
-        if (!state.terminal.activeId && state.right.terminals.length > 0) {
-          await actions.selectTerminal(state.right.terminals[0].id);
-        } else {
-          app.renderRightPanel();
-        }
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
-    },
-    async createTerminal() {
-      if (!state.selectedId) return;
-      try {
-        const result = await api.post(`/api/sessions/${encodeURIComponent(state.selectedId)}/terminals`);
-        state.right.terminals = [...(state.right.terminals ?? []), result.terminal];
-        state.terminal.activeId = result.terminal.id;
-        state.terminal.output = '';
-        app.renderRightPanel();
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
-    },
-    async selectTerminal(terminalId) {
-      if (!state.selectedId) return;
-      state.terminal.activeId = terminalId;
-      try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/terminals/${encodeURIComponent(terminalId)}`);
-        state.terminal.output = result.terminal?.buffer ?? '';
-      } catch {
-        state.terminal.output = '';
-      }
-      app.renderRightPanel();
-      const output = document.querySelector('.terminal-output');
-      if (output) output.scrollTop = output.scrollHeight;
-    },
-    async stopTerminal() {
-      if (!state.selectedId || !state.terminal.activeId) return;
-      try {
-        const result = await api.post(`/api/sessions/${encodeURIComponent(state.selectedId)}/terminals/${encodeURIComponent(state.terminal.activeId)}/stop`);
-        const list = state.right.terminals ?? [];
-        const index = list.findIndex((item) => item.id === state.terminal.activeId);
-        if (index >= 0 && result.terminal) list[index] = result.terminal;
-        app.renderRightPanel();
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
-    },
-    async terminalInput(line) {
-      if (!state.selectedId || !state.terminal.activeId) return;
-      if (!line.trim() && line.length === 0) return;
-      try {
-        await api.post(`/api/sessions/${encodeURIComponent(state.selectedId)}/terminals/${encodeURIComponent(state.terminal.activeId)}/input`, {
-          data: `${line}\n`,
-        });
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
-    },
-    appendTerminalOutput(event) {
-      if (event.sessionId !== state.selectedId || event.terminalId !== state.terminal.activeId) return;
-      state.terminal.output = `${state.terminal.output}${event.data}`.slice(-MAX_TERMINAL_OUTPUT);
-      const output = document.querySelector('.terminal-output');
-      if (output) {
-        output.textContent = state.terminal.output;
-        output.scrollTop = output.scrollHeight;
-      }
-    },
-  });
 }

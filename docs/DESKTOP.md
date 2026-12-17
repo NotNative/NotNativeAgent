@@ -100,7 +100,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   log, and NNA-recorded file changes), **Actions** (project-scoped saved commands with
   create/edit/delete, Run/Stop, bounded streaming output with exit status, and a loopback
   dev-server list with readiness), and **Terminal** (streaming `child_process` shell
-  console; PTY is deferred). Git writes run with literal pathspecs and argument arrays (no
+  console with multiple tabs per session, detected shell-family selection persisted in
+  browser storage, inline tab rename, clear, copy, stop, close, bounded sequenced output
+  frames, and recorded `cols`/`rows` resize metadata; PTY is deferred). The active tab per
+  session and chosen shell survive reload; terminal metadata lives in the running service
+  and is pruned when the service closes or the session is deleted. Git writes run with
+  literal pathspecs and argument arrays (no
   shell text) against the session workspace; project writes require a trusted project.
   Non-repository, clean, conflict, missing identity, unavailable, and timeout failures
   produce bounded error messages. Worktree sessions show a worktree banner with branch and
@@ -252,7 +257,14 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   the session.
 - Workspace: `/files`, `/file`, `/git/diff`, `/git/log`, `/git/stage`, `/git/unstage`,
   `/git/commit`, `/changes`, `/worktree`, `/recorded/diff`, `/terminals` (create, input,
-  stop, transcript). Stage and unstage take `{ "paths": ["<workspace path>"] }` (1 to 200
+  stop, transcript, clear, rename, resize, close), and `/terminals/shells` (detected shell
+  families with availability). Terminal create accepts optional bounded `{ "shell": "auto" |
+  "<family>", "title": "..." }`; an explicit unavailable family is rejected instead of
+  substituting another shell. Rename takes a trimmed 1–80 character printable title;
+  resize takes integer `cols` 1–1000 and `rows` 1–500; `DELETE .../terminals/:id` closes
+  the tab and stops its process; `POST .../clear` empties the scrollback; output events
+  carry bounded frames (at most 8192 characters) with monotonic per-terminal `sequence`.
+  Stage and unstage take `{ "paths": ["<workspace path>"] }` (1 to 200
   literal paths); commit takes `{ "message": "..." }` (up to 4000 characters). All three
   are authenticated, bounded POST requests scoped to the session workspace and project
   trust; they return the refreshed changes snapshot and publish `workspace.changed`
@@ -277,7 +289,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - Events: `GET /api/events` SSE with monotonic sequence, replay ring, `Last-Event-ID`
   cursor, and `resync` when the cursor falls outside the ring. Event families include
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
-  `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
+  `transcript.invalidated`, `terminal.*` (`terminal.output`, `terminal.exit`,
+  `terminal.updated`, `terminal.cleared`, `terminal.closed`), `config.changed`, `projects.changed`,
   `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`,
   `snippets.changed`, `context.pins.changed`, `goal.loop.changed`, `work.changed`,
   `workspace.changed`, `project.actions.changed`, `project.action.output`,

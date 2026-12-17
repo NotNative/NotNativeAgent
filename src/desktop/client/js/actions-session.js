@@ -27,6 +27,9 @@ export function installSessionNavigationActions(app, actions) {
       state.right.projectActionError = null;
       state.terminal.activeId = null;
       state.terminal.output = '';
+      state.terminal.lastSequence = 0;
+      state.terminal.renamingId = null;
+      state.terminal.renameDraft = '';
       if (options.silentMark !== true) {
         try {
           const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/active`);

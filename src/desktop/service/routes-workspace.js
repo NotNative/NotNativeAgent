@@ -137,23 +137,60 @@ async function dispatchFile(files, request, response, url, session) {
 }
 
 async function dispatchTerminals(context, request, response, sessionId, session, terminalId, subaction, url) {
-  if (terminalId === null) {
-    if (request.method === 'GET') return sendJson(response, 200, { terminals: context.terminals.list(sessionId) });
-    if (request.method === 'POST') {
-      const terminal = context.terminals.create(sessionId, session.directory);
-      return sendJson(response, 201, { terminal });
-    }
-    throw methodNotAllowed(['GET', 'POST']);
-  }
-  if (subaction === null) {
+  if (terminalId === null) return dispatchTerminalCollection(context, request, response, sessionId, session);
+  if (terminalId === 'shells' && subaction === null) {
     if (request.method !== 'GET') throw methodNotAllowed(['GET']);
-    return sendJson(response, 200, { terminal: context.terminals.transcript(sessionId, terminalId) });
+    return sendJson(response, 200, { shells: context.terminals.listShells() });
   }
+  if (subaction === null) return dispatchTerminalResource(context, request, response, sessionId, terminalId);
   if (request.method !== 'POST') throw methodNotAllowed(['POST']);
-  const body = await readJsonBody(request, 200_000);
+  const body = await readJsonBody(request, subaction === 'input' ? 200_000 : 8_192);
   if (subaction === 'input') return sendJson(response, 200, context.terminals.input(sessionId, terminalId, body.data));
   if (subaction === 'stop') return sendJson(response, 200, { terminal: context.terminals.stop(sessionId, terminalId) });
+  if (subaction === 'clear') return sendJson(response, 200, { terminal: context.terminals.clear(sessionId, terminalId) });
+  if (subaction === 'rename') return sendJson(response, 200, { terminal: context.terminals.rename(sessionId, terminalId, body.title) });
+  if (subaction === 'resize') {
+    return sendJson(response, 200, { terminal: context.terminals.resize(sessionId, terminalId, body.cols, body.rows) });
+  }
   throw new HttpError(404, 'desktop_endpoint_missing', 'terminal endpoint was not found');
+}
+
+async function dispatchTerminalCollection(context, request, response, sessionId, session) {
+  if (request.method === 'GET') return sendJson(response, 200, { terminals: context.terminals.list(sessionId) });
+  if (request.method === 'POST') {
+    const body = await readJsonBody(request, 8_192);
+    assertTerminalCreateBody(body);
+    const terminal = context.terminals.create(sessionId, session.directory, {
+      shell: body.shell,
+      title: body.title,
+    });
+    return sendJson(response, 201, { terminal });
+  }
+  throw methodNotAllowed(['GET', 'POST']);
+}
+
+function dispatchTerminalResource(context, request, response, sessionId, terminalId) {
+  if (request.method === 'GET') {
+    return sendJson(response, 200, { terminal: context.terminals.transcript(sessionId, terminalId) });
+  }
+  if (request.method === 'DELETE') {
+    const terminal = context.terminals.close(sessionId, terminalId);
+    return sendJson(response, 200, { closed: true, terminalId, terminal });
+  }
+  throw methodNotAllowed(['GET', 'DELETE']);
+}
+
+function assertTerminalCreateBody(body) {
+  const keys = Object.keys(body);
+  if (keys.some((key) => !['shell', 'title'].includes(key))) {
+    throw new HttpError(400, 'desktop_terminal_request_invalid', 'terminal create request contains an unknown field');
+  }
+  if (Object.hasOwn(body, 'shell') && typeof body.shell !== 'string') {
+    throw new HttpError(400, 'desktop_terminal_shell_invalid', 'terminal shell preference must be text');
+  }
+  if (Object.hasOwn(body, 'title') && typeof body.title !== 'string') {
+    throw new HttpError(400, 'desktop_terminal_title_invalid', 'terminal title must be text');
+  }
 }
 
 function decodeId(value) {

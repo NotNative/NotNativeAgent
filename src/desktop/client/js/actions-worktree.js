@@ -80,4 +80,7 @@ function clearWorkspaceCaches(state, sessionId) {
   state.right.terminals = null;
   state.terminal.activeId = null;
   state.terminal.output = '';
+  state.terminal.lastSequence = 0;
+  state.terminal.renamingId = null;
+  state.terminal.renameDraft = '';
 }

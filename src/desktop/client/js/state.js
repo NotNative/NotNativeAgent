@@ -5,6 +5,8 @@ const STORAGE = {
   rightOpen: 'nna.desktop.rightOpen',
   rightTab: 'nna.desktop.rightTab',
   rightWidth: 'nna.desktop.rightWidth',
+  terminalActive: 'nna.desktop.terminalActive',
+  terminalShell: 'nna.desktop.terminalShell',
 };
 
 export const state = {
@@ -50,7 +52,17 @@ export const state = {
     projectActionError: null,
     devServers: null,
   },
-  terminal: { activeId: null, output: '', status: 'idle' },
+  terminal: {
+    activeId: null,
+    output: '',
+    status: 'idle',
+    shells: [],
+    shellsLoaded: false,
+    shell: readStorage(STORAGE.terminalShell, 'auto') || 'auto',
+    lastSequence: 0,
+    renamingId: null,
+    renameDraft: '',
+  },
   dialogs: null,
   scheduledTasks: {
     tasks: [], loaded: false, loading: false, reload: false,
@@ -172,6 +184,20 @@ export function saveRightState() {
   saveStorage(STORAGE.rightOpen, state.right.open ? 'true' : 'false');
   saveStorage(STORAGE.rightTab, state.right.tab);
   saveStorage(STORAGE.rightWidth, String(state.right.width));
+}
+
+export function readTerminalActive(sessionId) {
+  if (!sessionId) return null;
+  return readStorage(`${STORAGE.terminalActive}:${sessionId}`, null) || null;
+}
+
+export function saveTerminalActive(sessionId, terminalId) {
+  if (!sessionId) return;
+  saveStorage(`${STORAGE.terminalActive}:${sessionId}`, terminalId ?? '');
+}
+
+export function saveTerminalShell(shellId) {
+  saveStorage(STORAGE.terminalShell, shellId || 'auto');
 }
 
 export function readStorage(key, fallback) {

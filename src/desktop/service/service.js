@@ -151,7 +151,13 @@ async function createServiceResources(options, paths, manifestPath) {
   host.setMessageQueue(messageQueue);
   const goalLoop = new DesktopGoalLoop({ host, sessions, eventBus, messageQueue, now: options.clock });
   host.setGoalLoopRunner(goalLoop);
-  const terminals = new DesktopTerminalManager({ eventBus, spawnProcess: options.spawnProcess, platform: options.platform });
+  const terminals = new DesktopTerminalManager({
+    eventBus,
+    spawnProcess: options.spawnProcess,
+    platform: options.platform,
+    env: options.terminalEnv,
+    detectShells: options.terminalShellDetector,
+  });
   const actionRunner = new DesktopActionRunner({
     eventBus,
     spawnProcess: options.actionSpawnProcess,
