@@ -4,6 +4,7 @@ export function scheduleSummary(schedule) {
   if (!schedule || typeof schedule !== 'object') return 'Invalid schedule';
   if (schedule.kind === 'once') return `Once · ${formatScheduledTimestamp(schedule.at)}`;
   if (schedule.kind === 'daily') return `Daily at ${schedule.time}`;
+  if (schedule.kind === 'cron') return `Cron · ${schedule.cron}`;
   if (schedule.kind === 'interval') {
     const minutes = schedule.minutes;
     if (minutes >= 60 && minutes % 60 === 0) {
@@ -26,6 +27,7 @@ export function scheduledStatusSummary(task) {
   if (task.lastStatus === 'running') return 'Running…';
   if (task.lastStatus === 'sent') return `Sent ${formatScheduledTimestamp(task.lastRunAt)}`;
   if (task.lastStatus === 'error') return `Failed ${formatScheduledTimestamp(task.lastRunAt)}`;
+  if (task.lastStatus === 'skipped') return `Skipped ${formatScheduledTimestamp(task.lastRunAt)}`;
   return 'Never run';
 }
 

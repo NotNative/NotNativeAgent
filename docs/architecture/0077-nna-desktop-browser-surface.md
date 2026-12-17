@@ -31,9 +31,14 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   without deleting sessions or history. Service endpoints enforce loopback auth, CSRF,
   Host/Origin, bounded bodies, and publish `folders.changed` and `session.updated` events.
 - An in-process scheduler fires due scheduled tasks through the same session creation and
-  canonical ingress paths as operator prompts. A scheduled run creates a normal session;
-  reviewer, journal, waiting, and cancellation stay unchanged, and failures are bounded and
-  recorded on the task record.
+  canonical ingress paths as operator prompts. A scheduled run creates a normal session or
+  targets an existing idle session; reviewer, journal, waiting, and cancellation stay
+  unchanged, and failures are bounded and recorded on the task record. Schedules support
+  once, interval, daily local time, and five-field cron expressions. Optional pre-run shell
+  checks are bounded and fail closed; optional project worktree isolation creates a managed
+  worktree and cleans it up after turn settlement within a bounded wait. Markdown loop
+  files supply cron tasks, and project-scope loops require local approval for their current
+  content fingerprint. Run history is bounded to the last 10 entries.
 - The service owns a durable message queue per session. The composer offers explicit
   Steer and Queue modes while a turn runs; the queue dispatches one follow-up item through
   canonical ingress after the turn settles, keeps ordering, persists items across service

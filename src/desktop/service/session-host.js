@@ -19,6 +19,7 @@ import { applyTimelineRevert, applyTimelineUnrevert, defaultForkBoundary } from 
 import { createChatDirectory, moveArtifactsToTrash, restoreArtifactsFromTrash } from './session-host-files.js';
 import { contextInfo, contextSources, discardAttachment, mcpStatus, recordedChanges, recordedDiff, sessionSkills, trajectory } from './session-host-queries.js';
 import { createSessionWorktree, removeSessionWorktree, sessionWorktreeInfo } from './session-worktrees.js';
+import { waitForTurnIdle } from './session-turn-wait.js';
 import { leadControlFor } from './lead-delegation.js';
 import { applySessionRolePolicy } from '../../session-roles.js';
 
@@ -74,13 +75,11 @@ export class DesktopSessionHost {
     };
   }
   detail(sessionId) {
-    const session = this.sessions.get(sessionId);
-    return this.describe(session);
+    return this.describe(this.sessions.get(sessionId));
   }
   markActive(sessionId) {
     const session = this.sessions.get(sessionId);
-    if (session.activeAt !== null) return this.describe(session);
-    return this.#patchSession(sessionId, { activeAt: Date.now() });
+    return session.activeAt !== null ? this.describe(session) : this.#patchSession(sessionId, { activeAt: Date.now() });
   }
   async messages(sessionId) {
     const ctx = await this.ensureContext(sessionId);
@@ -101,6 +100,7 @@ export class DesktopSessionHost {
     const activeTurnId = ctx.engine.active && !ctx.engine.active.finalized ? ctx.engine.active.turnId : null;
     return projectTranscript(ctx.engine.transcript, ctx.engine.latestTurnOutcome, activeTurnId);
   }
+  waitForTurnIdle = (sessionId, timeoutMs = 30_000) => waitForTurnIdle(this.#contexts.get(sessionId), timeoutMs, (item) => this.#isIdle(item));
   async submitPrompt(sessionId, input) {
     const ctx = await this.ensureContext(sessionId);
     this.#assertIdle(ctx, 'desktop_session_busy', 'session is busy; wait for the active turn');

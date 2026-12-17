@@ -6,7 +6,7 @@ const BODY_LIMIT = 131_072;
 
 export async function dispatchScheduledTaskRequest(context, request, response, url) {
   if (url.pathname === '/api/scheduled-tasks') {
-    if (request.method === 'GET') return sendJson(response, 200, { tasks: context.scheduledTasks.list() });
+    if (request.method === 'GET') return sendJson(response, 200, { tasks: await context.scheduledTasks.refresh() });
     if (request.method === 'POST') {
       const task = await context.scheduledTasks.create(await readJsonBody(request, BODY_LIMIT));
       return sendJson(response, 201, { task });
@@ -22,7 +22,10 @@ export async function dispatchScheduledTaskRequest(context, request, response, u
     const task = await context.scheduledTasks.runNow(id);
     return sendJson(response, 200, { task });
   }
-  if (request.method === 'GET') return sendJson(response, 200, { task: context.scheduledTasks.get(id) });
+  if (request.method === 'GET') {
+    await context.scheduledTasks.refresh();
+    return sendJson(response, 200, { task: context.scheduledTasks.get(id) });
+  }
   if (request.method === 'PATCH') {
     const task = await context.scheduledTasks.update(id, await readJsonBody(request, BODY_LIMIT));
     return sendJson(response, 200, { task });

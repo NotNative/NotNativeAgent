@@ -180,8 +180,14 @@ async function createServiceResources(options, paths, manifestPath) {
     clock: options.clock,
     pollMs: options.scheduledTasksPollMs,
     projects,
+    sessions,
     host,
+    paths,
     eventBus,
+    runCheck: options.scheduledCheckRunner,
+    checkTimeoutMs: options.scheduledCheckTimeoutMs,
+    worktreeCleanupTimeoutMs: options.scheduledWorktreeCleanupTimeoutMs,
+    loopsRoot: options.scheduledLoopsRoot,
     createSession: (body) => createDesktopSession(sessionContext, body),
   }).initialize();
   scheduledTasks.start();

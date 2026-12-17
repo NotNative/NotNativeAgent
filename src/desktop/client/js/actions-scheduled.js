@@ -9,9 +9,13 @@ export function emptyScheduledForm() {
     minutes: '60',
     time: '09:00',
     at: toLocalDateTimeInput(Date.now() + 3_600_000),
+    cron: '0 9 * * *',
+    targetSessionId: '',
+    check: '',
     destination: 'chats',
     model: '',
     reviewPosture: 'auto-review',
+    runInWorktree: false,
   };
 }
 
@@ -23,9 +27,13 @@ export function scheduledFormFromTask(task) {
     minutes: String(task.schedule?.minutes ?? 60),
     time: task.schedule?.time ?? '09:00',
     at: toLocalDateTimeInput(task.schedule?.kind === 'once' ? task.schedule.at : Date.now() + 3_600_000),
+    cron: task.schedule?.kind === 'cron' ? task.schedule.cron : '0 9 * * *',
+    targetSessionId: task.targetSessionId ?? '',
+    check: task.check ?? '',
     destination: task.destination?.kind === 'project' ? `project:${task.destination.projectId}` : 'chats',
     model: task.model ? JSON.stringify(task.model) : '',
     reviewPosture: task.reviewPosture ?? 'auto-review',
+    runInWorktree: task.runInWorktree === true,
   };
 }
 
@@ -40,13 +48,19 @@ export function scheduledBodyFromForm(form) {
       throw new Error('Model selection is invalid.');
     }
   }
+  const check = (form.check ?? '').trim();
+  const targetSessionId = (form.targetSessionId ?? '').trim() || null;
+  const runInWorktree = Boolean(form.runInWorktree) && !targetSessionId && destination.kind === 'project';
   return {
     name: (form.name ?? '').trim(),
     prompt: (form.prompt ?? '').trim(),
     schedule,
     destination,
+    targetSessionId,
+    check: check || null,
     model,
     reviewPosture: form.reviewPosture || 'auto-review',
+    runInWorktree,
   };
 }
 
@@ -68,6 +82,13 @@ function buildSchedule(form) {
     const at = fromLocalDateTimeInput(form.at);
     if (at === null) throw new Error('Choose a valid date and time.');
     return { kind: 'once', at };
+  }
+  if (form.scheduleKind === 'cron') {
+    const cron = (form.cron ?? '').trim();
+    if (!cron || cron.length > 120 || cron.split(/\s+/u).length !== 5) {
+      throw new Error('Cron expression requires five fields.');
+    }
+    return { kind: 'cron', cron };
   }
   throw new Error('Choose a schedule.');
 }

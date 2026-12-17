@@ -65,9 +65,18 @@ function renderTaskList(app) {
 function renderTaskCard(app, task) {
   const scheduled = app.state.scheduledTasks;
   const running = task.lastStatus === 'running';
+  const loopHold = task.loopApproval === 'required'
+    ? 'Awaiting local approval'
+    : task.loopApproval === 'outdated' ? 'Loop changed; approve again' : null;
   const nextLabel = task.enabled && task.nextRunAt !== null
     ? formatScheduledTimestamp(task.nextRunAt)
-    : 'Paused';
+    : loopHold ?? 'Paused';
+  const target = task.targetSessionId
+    ? app.state.sessions.find((session) => session.id === task.targetSessionId)
+    : null;
+  const destinationText = task.targetSessionId
+    ? `Session · ${target?.title ?? task.targetSessionId}`
+    : destinationLabel(task);
   const actions = scheduled.confirmDeleteId === task.id
     ? h('span', { class: 'scheduled-confirm' },
       h('span', { class: 'small muted' }, 'Delete this task?'),
@@ -100,13 +109,16 @@ function renderTaskCard(app, task) {
       h('div', { class: 'scheduled-card-title' },
         h('strong', null, task.name),
         h('span', { class: `badge ${task.enabled ? 'success' : 'subtle'}` }, task.enabled ? 'Active' : 'Paused'),
-        h('span', { class: 'badge subtle' }, scheduleSummary(task.schedule))),
+        h('span', { class: 'badge subtle' }, scheduleSummary(task.schedule)),
+        task.loopFile ? h('span', { class: 'badge subtle' }, task.loopScope === 'project' ? 'Loop file' : 'User loop') : null),
       h('span', { class: 'scheduled-next muted small' }, `Next: ${nextLabel}`)),
+    loopHold ? h('div', { class: 'scheduled-error warning-text small' }, loopHold) : null,
     h('p', { class: 'scheduled-prompt' }, task.prompt.length > 180 ? `${task.prompt.slice(0, 177)}…` : task.prompt),
     h('div', { class: 'scheduled-meta muted small' },
-      h('span', null, `${destinationLabel(task)} · ${modelLabel(task.model)} · ${postureLabel(task.reviewPosture)}`),
+      h('span', null, `${destinationText} · ${modelLabel(task.model)} · ${postureLabel(task.reviewPosture)}${task.check ? ' · Check' : ''}${task.runInWorktree ? ' · Worktree' : ''}`),
       h('span', null, scheduledStatusSummary(task))),
     task.lastError ? h('div', { class: 'scheduled-error error-text small' }, task.lastError) : null,
+    renderTaskHistory(task),
     h('div', { class: 'scheduled-actions' },
       h('button', {
         class: 'button secondary small', type: 'button', disabled: running,
@@ -117,11 +129,23 @@ function renderTaskCard(app, task) {
         on: { click: () => void app.actions.toggleScheduledTask(task.id, !task.enabled) },
       }, task.enabled ? 'Pause' : 'Resume'),
       h('button', {
-        class: 'button ghost small', type: 'button', disabled: running,
+        class: 'button ghost small', type: 'button', disabled: running || Boolean(task.loopFile),
+        title: task.loopFile ? 'Edit the loop markdown file to change its fields' : null,
         on: { click: () => app.actions.openScheduledEditor(task.id) },
       }, 'Edit'),
       lastSession,
       actions));
+}
+
+function renderTaskHistory(task) {
+  const history = Array.isArray(task.history) ? task.history.slice(-3).reverse() : [];
+  if (history.length === 0) return null;
+  return h('div', { class: 'scheduled-history muted small' },
+    history.map((entry) => {
+      const detail = entry.error ? ` · ${entry.error.slice(0, 120)}` : '';
+      const trigger = entry.trigger === 'manual' ? 'manual' : 'scheduled';
+      return h('div', null, `${formatScheduledTimestamp(entry.runAt)} · ${entry.status} (${trigger})${detail}`);
+    }));
 }
 
 function renderTaskEditor(app) {
@@ -155,11 +179,30 @@ function renderTaskEditor(app) {
       on: { input: (event) => app.actions.setScheduledFormField('prompt', event.target.value) },
     }),
     'Up to 20000 characters. Sent through normal session ingress.'),
+  field('Pre-run check',
+    h('input', {
+      class: 'input', type: 'text', value: form.check, placeholder: 'Optional shell command; exit 0 runs, exit 1 skips',
+      attrs: { 'aria-label': 'Pre-run check', 'data-scheduled-field': 'check', maxlength: '4000', autocomplete: 'off' },
+      on: { input: (event) => app.actions.setScheduledFormField('check', event.target.value) },
+    }),
+    'Exit 0 with output appends the output to the prompt; exit 0 without output or exit 1 skips; other errors fail.'),
   renderScheduleFields(app, form),
-  h('div', { class: 'form-grid' },
-    field('Destination', renderDestinationSelect(app, form.destination)),
-    field('Review posture', renderPostureSelect(app, form.reviewPosture))),
-  field('Model', renderModelSelect(app, form.model), 'Default uses the primary route when the run starts.'),
+  field('Target',
+    renderTargetSelect(app, form.targetSessionId),
+    'Target an existing idle session through normal ingress, or leave New session selected.'),
+  form.targetSessionId
+    ? h('p', { class: 'muted small' }, 'The target session keeps its own destination, model, and review posture.')
+    : h('div', { class: 'form-grid' },
+      field('Destination', renderDestinationSelect(app, form.destination)),
+      field('Review posture', renderPostureSelect(app, form.reviewPosture))),
+  form.targetSessionId ? null : field('Model', renderModelSelect(app, form.model), 'Default uses the primary route when the run starts.'),
+  form.targetSessionId ? null : h('label', { class: 'switch-field' },
+    h('input', {
+      type: 'checkbox', checked: form.runInWorktree === true,
+      attrs: { 'aria-label': 'Run in isolated worktree' },
+      on: { change: (event) => app.actions.setScheduledFormField('runInWorktree', event.target.checked) },
+    }),
+    h('span', null, 'Run in an isolated worktree (project tasks only; cleaned up after the turn settles)')),
   h('div', { class: 'scheduled-form-actions' },
     h('button', {
       class: 'button ghost', type: 'button',
@@ -184,9 +227,18 @@ function renderScheduleFields(app, form) {
   },
   option('interval', 'Every interval', form.scheduleKind),
   option('daily', 'Daily', form.scheduleKind),
+  option('cron', 'Cron expression', form.scheduleKind),
   option('once', 'Once', form.scheduleKind));
   let detail = null;
-  if (form.scheduleKind === 'interval') {
+  if (form.scheduleKind === 'cron') {
+    detail = field('Cron expression',
+      h('input', {
+        class: 'input', type: 'text', value: form.cron, placeholder: '0 9 * * *',
+        attrs: { 'aria-label': 'Cron expression', 'data-scheduled-field': 'cron', maxlength: '120', autocomplete: 'off' },
+        on: { input: (event) => app.actions.setScheduledFormField('cron', event.target.value) },
+      }),
+      'Five fields: minute hour day-of-month month day-of-week, service local time.');
+  } else if (form.scheduleKind === 'interval') {
     detail = field('Every N minutes',
       h('input', {
         class: 'input', type: 'number', min: 1, max: 10_080, value: form.minutes,
@@ -212,6 +264,26 @@ function renderScheduleFields(app, form) {
   return h('div', { class: 'form-grid' },
     field('Schedule', kind),
     detail);
+}
+
+function renderTargetSelect(app, value) {
+  const options = [option('', 'New session', value)];
+  const sessions = app.state.sessions.filter((session) => session.archivedAt === null || session.archivedAt === undefined);
+  for (const session of sessions) {
+    options.push(option(session.id, `${session.title} · ${destinationLabel(session)}`, value));
+  }
+  if (value && !sessions.some((session) => session.id === value)) {
+    options.push(option(value, `${value} (unavailable)`, value));
+  }
+  return h('select', {
+    class: 'input', value, attrs: { 'aria-label': 'Target session' },
+    on: {
+      change: (event) => {
+        app.actions.setScheduledFormField('targetSessionId', event.target.value);
+        app.renderDialogs();
+      },
+    },
+  }, options);
 }
 
 function renderDestinationSelect(app, value) {

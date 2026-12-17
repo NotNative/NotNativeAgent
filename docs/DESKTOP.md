@@ -163,14 +163,27 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   transcripts, prompts, tool output, memory content, and credential values, and exported
   health data redacts secret-like strings with explicit truncation bounds.
 - **Scheduled tasks** — the sidebar footer opens a durable task dialog. A task stores a
-  name, one prompt, a schedule (`once`, `interval` in minutes, or `daily` local time), a
-  destination (Chats or a trusted project), an optional per-task model, and a review
-  posture. The dialog lists next/last run, status and last error; it can create, edit,
-  pause/resume, run now (even while paused), open the last run's session, and delete.
-  Each scheduled run creates a normal NNA session and submits the prompt through normal
-  ingress, so reviewer, authority, journal, waiting, and cancellation behavior stay in
-  effect. A one-time task pauses after its scheduled occurrence; a failed run records the
-  bounded error on the task without stopping other tasks.
+  name, one prompt, a schedule (`once`, `interval` in minutes, `daily` local time, or a
+  five-field `cron` expression evaluated in the service local time zone), a destination
+  (Chats or a trusted project), an optional existing-session target, an optional per-task
+  model, a review posture, an optional pre-run shell check, optional project worktree
+  isolation, and bounded run history (the last 10 runs with status, session, trigger,
+  duration, and error). The dialog lists next/last run, status, last error, and recent
+  history; it can create, edit, pause/resume, run now (even while paused), open the last
+  run's session, and delete. Each new-session run creates a normal NNA session; an
+  existing-session target submits to that idle, non-archived session through normal
+  ingress. Reviewer, authority, journal, waiting, and cancellation behavior stay in
+  effect, and busy, missing, or archived targets record bounded errors. A pre-run check
+  runs in the project or target session directory: exit 0 with output appends bounded
+  fenced context to the prompt, exit 0 without output or exit 1 records `skipped`, and
+  other exits or timeouts record `error`; a project loop approval is required before its
+  check runs. Worktree isolation creates a managed project worktree per run and cleans it
+  up after the turn settles within a bounded wait, keeping it for review on timeout or
+  failure. Markdown loop files in project `.agents/loops/*.md` and user
+  `~/.nna/desktop/loops/*.md` are discovered as cron tasks; project-scope loops require
+  local approval for their current content fingerprint, and toggling a loop updates its
+  frontmatter `enabled` flag. One-time tasks pause after their occurrence; failures record
+  the bounded error without stopping other tasks.
 - **Notifications and attention** — the service tracks unread/attention state per session
   (`ready`, `waiting`, or `error`) when a background turn settles or a session waits on the
   operator. Focused clients report presence and mark viewed sessions read, so the active
@@ -221,9 +234,12 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   2000 characters). The file is written atomically with owner-only permissions.
 - `desktop/preferences.json` — theme, density, reduced motion, and the
   `browserNotifications` opt-in preference.
-- `desktop/scheduled-tasks.json` — durable scheduled-task definitions and bounded
-  runtime state (next/last run, status, error, last session id). A stale `running`
-  record recovers as an error when the service restarts.
+- `desktop/scheduled-tasks.json` — durable scheduled-task definitions (including target
+  session, check, worktree flag, loop file marker, and loop local approvals) and bounded
+  runtime state (next/last run, status, error, last session id, and 10-entry run history).
+  A stale `running` record recovers as an error when the service restarts.
+- `desktop/loops/` — optional user-scope loop markdown files discovered as cron tasks;
+  project-scope loops live in `<project>/.agents/loops/*.md`.
 - `desktop/message-queue.json` — durable per-session queued follow-ups (bounded content,
   attachments, timestamps, attempts, error, queued/failed state). The file is written
   atomically with owner-only permissions; service restart dispatches persisted queued
@@ -364,7 +380,11 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   (`browserNotifications` is a bounded boolean preference).
 - Scheduled tasks: `GET/POST /api/scheduled-tasks`, `GET/PATCH/DELETE
   /api/scheduled-tasks/:id`, `POST /api/scheduled-tasks/:id/run`. Task bodies are
-  bounded; scheduled mutations publish `scheduled.changed`.
+  bounded (name, prompt, schedule including cron, destination, `targetSessionId`,
+  `check` up to 4000 characters, `runInWorktree`, model, review posture, enabled);
+  listing refreshes markdown loop files and reconciles tasks and local approvals.
+  Loop task edits are limited to `enabled`; scheduled mutations publish
+  `scheduled.changed`.
 - Events: `GET /api/events` SSE with monotonic sequence, replay ring, `Last-Event-ID`
   cursor, and `resync` when the cursor falls outside the ring. Event families include
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
@@ -386,6 +406,6 @@ branch switching and existing-branch checkout, session move, Git branch create/s
 rich editor, PTY, STT, lead briefs/digests and sleep compaction, agent-type
 selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
 clients, custom theme packages, sidebar folder nesting, drag reordering and per-project
-folder scopes, scheduled-task existing-session targeting, cron expressions, markdown loop
-discovery/files, conditional shell checks, and per-run worktree isolation. Extensibility
-seams remain in the engine skill/hook/MCP and protocol boundaries.
+folder scopes, scheduled-task bounded delivery retries, loop-file edits beyond the
+`enabled` flag, and cross-instance scheduled occurrence leases. Extensibility seams
+remain in the engine skill/hook/MCP and protocol boundaries.
