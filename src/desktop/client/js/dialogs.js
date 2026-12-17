@@ -5,6 +5,9 @@ import { renderScheduledDialog } from './scheduled.js';
 import { messagePreview } from './message-actions.js';
 import { renderDiagnosticsDialog } from './diagnostics.js';
 import { folderSelectChoices, folderPath, folderSubtreeIds } from './folders-model.js';
+import {
+  PROJECT_COLOR_PRESETS, PROJECT_ICON_CHOICES, normalizeProjectColor, normalizeProjectIcon,
+} from './project-appearance.js';
 
 export function renderDialogs(root, app) {
   const dialog = app.state.dialogs;
@@ -16,6 +19,7 @@ export function renderDialogs(root, app) {
   root.classList.remove('empty');
   let content;
   if (dialog.type === 'addProject') content = renderAddProject(app);
+  else if (dialog.type === 'editProject') content = renderEditProjectDialog(app, dialog);
   else if (dialog.type === 'rename') content = renderRename(app, dialog);
   else if (dialog.type === 'deleteSession') content = renderDeleteSession(app, dialog);
   else if (dialog.type === 'bulkDeleteSessions') content = renderBulkDeleteSessions(app, dialog);
@@ -93,6 +97,108 @@ function renderAddProject(app) {
       } },
     }, 'Trust and add'),
   ], { onClose: () => app.actions.closeDialog() });
+}
+
+function renderEditProjectDialog(app, dialog) {
+  const project = app.state.projects.find((item) => item.id === dialog.projectId);
+  if (!project) return null;
+  let selectedIcon = normalizeProjectIcon(dialog.icon);
+  let selectedColor = normalizeProjectColor(dialog.color);
+  const preview = h('span', { class: 'project-edit-preview-icon' });
+  const previewName = h('strong', null, dialog.name ?? project.name);
+  const updatePreview = () => {
+    const iconElement = icon(selectedIcon ?? 'folder', 22);
+    if (selectedColor) {
+      iconElement.style.color = selectedColor;
+    }
+    mount(preview, iconElement);
+  };
+  const nameInput = h('input', {
+    class: 'input', type: 'text', value: dialog.name ?? '', maxlength: '120', placeholder: project.name,
+    attrs: { 'aria-label': 'Project display name', name: 'name', autocomplete: 'off' },
+    on: {
+      input: (event) => {
+        previewName.textContent = event.target.value.trim() || project.name;
+      },
+      keydown: (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          void app.actions.saveProjectDialog(nameInput.value, selectedIcon, selectedColor);
+        }
+      },
+    },
+  });
+  const colorButtons = [];
+  const selectColor = (value) => {
+    selectedColor = normalizeProjectColor(value);
+    updateChoiceSelection(colorButtons, selectedColor);
+    updatePreview();
+  };
+  for (const option of [{ value: null, label: 'No color' }, ...PROJECT_COLOR_PRESETS]) {
+    const button = h('button', {
+      class: 'project-swatch project-swatch-none', type: 'button',
+      title: option.label, attrs: { 'aria-label': option.label, 'aria-pressed': 'false' },
+      on: { click: () => selectColor(option.value) },
+    });
+    if (option.value) {
+      button.classList.remove('project-swatch-none');
+      button.style.backgroundColor = option.value;
+    }
+    colorButtons.push({ value: option.value, button });
+  }
+  const colorGrid = h('div', { class: 'project-color-grid', attrs: { role: 'group', 'aria-label': 'Project color' } },
+    colorButtons.map((entry) => entry.button));
+  const iconButtons = [];
+  const selectIcon = (value) => {
+    selectedIcon = normalizeProjectIcon(value);
+    updateChoiceSelection(iconButtons, selectedIcon);
+    updatePreview();
+  };
+  const iconOptions = [{ key: null, label: 'Default folder' }, ...PROJECT_ICON_CHOICES];
+  for (const option of iconOptions) {
+    const button = h('button', {
+      class: 'project-icon-choice', type: 'button', title: option.label,
+      attrs: { 'aria-label': `Icon: ${option.label}`, 'aria-pressed': 'false' },
+      on: { click: () => selectIcon(option.key) },
+    }, icon(option.key ?? 'folder', 16));
+    iconButtons.push({ value: option.key, button });
+  }
+  const iconGrid = h('div', { class: 'project-icon-grid', attrs: { role: 'group', 'aria-label': 'Project icon' } },
+    iconButtons.map((entry) => entry.button));
+  selectColor(selectedColor);
+  selectIcon(selectedIcon);
+  return dialogShell('Customize project',
+    h('div', { class: 'form-stack' },
+      h('div', { class: 'project-edit-preview' }, preview,
+        h('div', { class: 'project-edit-preview-text' }, previewName,
+          h('span', { class: 'muted small' }, project.directory))),
+      h('label', { class: 'field' },
+        h('span', { class: 'field-label' }, 'Display name'), nameInput),
+      h('div', { class: 'field' },
+        h('span', { class: 'field-label' }, 'Color'),
+        colorGrid,
+        h('span', { class: 'field-hint' }, 'Color tints the project icon in the sidebar and settings.')),
+      h('div', { class: 'field' },
+        h('span', { class: 'field-label' }, 'Icon'),
+        iconGrid,
+        h('span', { class: 'field-hint' }, 'Choose a bounded icon key or keep the default folder icon.'))),
+    [
+      h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+      h('button', {
+        class: 'button primary', type: 'button',
+        on: { click: () => {
+          void app.actions.saveProjectDialog(nameInput.value, selectedIcon, selectedColor);
+        } },
+      }, 'Save changes'),
+    ], { onClose: () => app.actions.closeDialog() });
+}
+
+function updateChoiceSelection(entries, value) {
+  for (const entry of entries) {
+    const active = entry.value === value;
+    entry.button.classList.toggle('selected', active);
+    entry.button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
 }
 
 function renderRename(app, dialog) {

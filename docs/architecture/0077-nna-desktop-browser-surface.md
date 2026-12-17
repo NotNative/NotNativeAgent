@@ -16,7 +16,8 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   that loads engines lazily from the durable journal and evicts idle engines. Multiple
   browser windows attach to the same engine through one event stream; each client keeps
   independent selected-session and view state.
-- Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects, session index
+- Durable desktop metadata lives under `~/.nna/desktop/`: trusted projects (with optional
+  bounded icon and six-digit color customization), session index
   (destination, directory, optional worktree metadata, model, review posture,
   Active/done/archive/pinned/folder assignment, pinned context, goal continuation
   policy/state/draft state), custom sidebar folder definitions, prompt snippet
@@ -38,6 +39,12 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   failures without aborting the batch. Service endpoints enforce loopback auth, CSRF,
   Host/Origin, bounded bodies, and publish `folders.changed`, `session.updated`, and
   `session.deleted` events.
+- Project appearance customization lives in the trusted project registry as optional
+  bounded icon keys and six-digit colors. Authenticated bounded `PATCH /api/projects/:id`
+  updates name, icon, and color together or separately, publishes `projects.changed`, and
+  rejects unsupported icons or malformed colors. Sidebar project menus and Settings project
+  rows open the customize dialog; the chosen icon and color render in sidebar headings and
+  the Settings project list.
 - An in-process scheduler fires due scheduled tasks through the same session creation and
   canonical ingress paths as operator prompts. A scheduled run creates a normal session or
   targets an existing idle session; reviewer, journal, waiting, and cancellation stay

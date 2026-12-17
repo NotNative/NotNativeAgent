@@ -410,6 +410,23 @@ app.openFolderMenu = (folderId, anchor) => {
   positionMenu(menu, anchor, 230);
 };
 
+app.openProjectMenu = (projectId, anchor) => {
+  app.closeContextPopover();
+  const project = state.projects.find((item) => item.id === projectId);
+  if (!project) return;
+  const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Project actions' } },
+    menuItem('edit', 'Customize project…', () => {
+      app.closeSessionMenu();
+      app.actions.openEditProjectDialog(projectId);
+    }),
+    menuItem('plus', 'New session here', () => {
+      app.closeSessionMenu();
+      void app.actions.openNewSession({ kind: 'project', projectId });
+    }));
+  mount(app.refs.menuRoot, menu);
+  positionMenu(menu, anchor, 120);
+};
+
 function positionMenu(menu, anchor, fallbackHeight) {
   const rect = anchor.getBoundingClientRect();
   const width = 224;
@@ -524,7 +541,7 @@ function installGlobalListeners() {
   });
   document.addEventListener('mousedown', (event) => {
     if (state.contextPopoverOpen && !event.target.closest?.('.popover-root, .context-chip')) app.closeContextPopover();
-    if (app.refs.menuRoot?.childElementCount > 0 && !event.target.closest?.('.session-menu, .more-button, .folder-menu-button, .bulk-folder-button')) app.closeSessionMenu();
+    if (app.refs.menuRoot?.childElementCount > 0 && !event.target.closest?.('.session-menu, .more-button, .folder-menu-button, .bulk-folder-button, .project-menu-button')) app.closeSessionMenu();
   });
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
   media?.addEventListener?.('change', () => app.applyPreferences());

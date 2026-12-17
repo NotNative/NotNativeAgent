@@ -3,6 +3,7 @@ import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
 import { filterSidebarSessions, isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleLabel, sessionWorktreeLabel, sidebarModel } from './sidebar-model.js';
 import { attentionLabel } from './notifications.js';
+import { projectColorValue, projectIconName } from './project-appearance.js';
 import {
   folderDropPlacement, readDragData, resolveFolderDrop, resolveFolderRootDrop, writeDragData,
 } from './sidebar-dnd.js';
@@ -406,13 +407,27 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
   const visibleGroups = searchActive ? groups.filter((group) => group.sessions.length > 0) : groups;
   const nodes = visibleGroups.map(({ project, sessions }) => {
     const collapsed = state.sidebar.collapsedProjects?.has(project.id) === true;
+    const projectIcon = icon(projectIconName(project), 15);
+    const projectColor = projectColorValue(project);
+    if (projectColor) {
+      projectIcon.style.color = projectColor;
+    }
     return h('div', { class: 'project-group' },
-      h('button', {
-        class: 'project-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
-        title: project.directory,
-        on: { click: () => app.actions.toggleProjectCollapsed(project.id) },
-      }, icon(collapsed ? 'chevron' : 'chevronDown', 13), icon('folder', 15), h('span', { class: 'project-name' }, project.name),
-      h('span', { class: 'section-count' }, sessions.length)),
+      h('div', { class: 'project-head-row' },
+        h('button', {
+          class: 'project-head', type: 'button', attrs: { 'aria-expanded': collapsed ? 'false' : 'true' },
+          title: project.directory,
+          on: { click: () => app.actions.toggleProjectCollapsed(project.id) },
+        }, icon(collapsed ? 'chevron' : 'chevronDown', 13), projectIcon, h('span', { class: 'project-name' }, project.name),
+        h('span', { class: 'section-count' }, sessions.length)),
+        h('button', {
+          class: 'icon-button project-menu-button', type: 'button', title: 'Project actions',
+          attrs: { 'aria-label': `Project actions for ${project.name}` },
+          on: { click: (event) => {
+            event.stopPropagation();
+            app.openProjectMenu(project.id, event.currentTarget);
+          } },
+        }, icon('more', 15))),
       collapsed ? null : (sessions.length === 0
         ? h('div', { class: 'section-empty nested' }, 'No completed chats yet.')
         : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, {})))));

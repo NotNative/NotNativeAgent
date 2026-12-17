@@ -3,6 +3,7 @@ import { h, icon, mount, formatRelative } from './dom.js';
 import { profileFields } from './state.js';
 import { renderSnippetsSettings } from './snippets-settings.js';
 import { notificationPermissionStatus } from './notifications.js';
+import { projectColorValue, projectIconName } from './project-appearance.js';
 
 const SETTINGS_TABS = [
   ['providers', 'Providers'],
@@ -247,17 +248,28 @@ function renderProjects(app) {
       } } },
         icon('plus', 13), 'Add project folder')),
     projects.length === 0 ? h('div', { class: 'callout' }, icon('folder', 15), h('div', null, 'No projects registered yet. Add a local folder to trust it.'))
-      : h('div', { class: 'project-settings-list' }, projects.map((project) => h('div', { class: 'project-settings-row' },
-        icon('folder', 16),
-        h('div', { class: 'project-settings-info' }, h('strong', null, project.name),
-          h('span', { class: 'muted small' }, project.directory)),
-        h('span', { class: 'badge success' }, 'Trusted'),
-        h('button', {
-          class: 'button ghost small danger-text', type: 'button',
-          on: { click: () => {
-            void app.actions.removeProject(project.id);
-          } },
-        }, 'Remove')))));
+      : h('div', { class: 'project-settings-list' }, projects.map((project) => {
+        const projectIcon = icon(projectIconName(project), 16);
+        const projectColor = projectColorValue(project);
+        if (projectColor) {
+          projectIcon.style.color = projectColor;
+        }
+        return h('div', { class: 'project-settings-row' },
+          projectIcon,
+          h('div', { class: 'project-settings-info' }, h('strong', null, project.name),
+            h('span', { class: 'muted small' }, project.directory)),
+          h('span', { class: 'badge success' }, 'Trusted'),
+          h('button', {
+            class: 'button ghost small', type: 'button', title: 'Customize project',
+            on: { click: () => app.actions.openEditProjectDialog(project.id) },
+          }, icon('edit', 13), 'Customize'),
+          h('button', {
+            class: 'button ghost small danger-text', type: 'button',
+            on: { click: () => {
+              void app.actions.removeProject(project.id);
+            } },
+          }, 'Remove'));
+      })));
 }
 
 function notificationPermissionLabel(permission) {

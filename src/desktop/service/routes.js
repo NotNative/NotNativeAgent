@@ -113,8 +113,8 @@ async function dispatchProject(context, request, response, match) {
   if (action !== null) throw new HttpError(404, 'desktop_endpoint_missing', 'project endpoint was not found');
   if (request.method === 'GET') return sendJson(response, 200, { project: context.projects.get(id) });
   if (request.method === 'PATCH') {
-    const body = await readJsonBody(request);
-    const project = await context.projects.rename(id, body.name);
+    const body = await readProjectUpdateBody(request);
+    const project = await context.projects.update(id, body);
     context.eventBus.publish('projects.changed', { projects: context.projects.list() });
     return sendJson(response, 200, { project });
   }
@@ -126,6 +126,16 @@ async function dispatchProject(context, request, response, match) {
     return sendJson(response, 200, { removed: project });
   }
   throw methodNotAllowed(['GET', 'PATCH', 'DELETE']);
+}
+
+async function readProjectUpdateBody(request) {
+  const body = await readJsonBody(request, 8_192);
+  const keys = Object.keys(body);
+  const allowed = keys.length > 0 && keys.every((key) => ['name', 'icon', 'color'].includes(key));
+  if (!allowed) {
+    throw new ContractError('desktop_project_invalid', 'project update requires name, icon, or color');
+  }
+  return body;
 }
 
 async function dispatchSessions(context, request, response) {

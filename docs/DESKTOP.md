@@ -22,7 +22,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   with dropdown arrows. **Active** holds project chats until they are marked complete;
   **Chats** holds projectless chats (header `+` starts a projectless draft); **Projects**
   groups folders (header `+` adds and trusts a local folder) and files completed project
-  chats under their project; **Pinned** holds sessions pinned by the operator; **Folders**
+  chats under their project. Each project header has a project menu with **Customize
+  project…** and **New session here**; customization opens a dialog with display name,
+  bounded color presets, and a bounded icon set, and the chosen icon/color renders on the
+  project header and appears in Settings → Projects. Customization persists in the
+  project registry and survives reload and restart. **Pinned** holds sessions pinned by
+  the operator; **Folders**
   holds custom operator-created session folders in operator order (header `+` creates a
   folder; folders nest up to 8 levels deep under an optional parent; folder menu moves a
   folder among its siblings, creates a subfolder, moves it into another folder or to the
@@ -160,8 +165,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   ports and never authorizes workspace changes.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
-  appearance (System / Light / Dark, density, reduced motion), trusted projects, service
-  status and MCP readout with an Open diagnostics action.
+  appearance (System / Light / Dark, density, reduced motion), trusted projects (with
+  Customize for name, icon, and color), service status and MCP readout with an Open
+  diagnostics action.
 - **Diagnostics and health** — open with `Ctrl/Cmd+Shift+L`, the command palette
   **Diagnostics and health** entry, the overview Diagnostics button, or Settings → Status
   & MCP. The dialog shows a bounded health summary, health issues, checks for the loopback
@@ -218,7 +224,8 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 
 All state stays under `~/.nna` (or `NNA_HOME`):
 
-- `desktop/projects.json` — trusted project registry.
+- `desktop/projects.json` — trusted project registry, including optional bounded `icon`
+  and six-digit `color` customization (legacy records load with both unset).
 - `desktop/sessions.json` - durable session metadata: destination, directory, optional
   worktree metadata (repository, managed path, branch, creation time, created-branch flag),
   model, review posture, role (`session` or `lead`), Active/done/archive/pinned/folder
@@ -292,7 +299,9 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   reads the durable session index and session journals without loading engines; the
   response reports `truncated` when scan or result bounds apply.
 - Projects: `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/:id`,
-  `POST /api/projects/:id/trust`. Project actions: `GET/POST /api/projects/:id/actions`,
+  `POST /api/projects/:id/trust`. `PATCH /api/projects/:id` accepts a bounded body with one
+  or more of `name`, `icon` (bounded icon key or null), and `color` (six-digit hex color or
+  null). Project actions: `GET/POST /api/projects/:id/actions`,
   `PATCH/DELETE /api/projects/:id/actions/:actionId`, `POST .../run`, `POST .../stop`, and
   `GET .../logs`; mutations require a trusted project and bounded bodies. Dev servers:
   `GET /api/dev-servers` lists bounded loopback listeners with HTTP readiness, status code,
@@ -429,8 +438,7 @@ Desktop shell/native wrapper and tray, Electron, third-party UI extension SDK, w
 branch switching and existing-branch checkout, session move, Git branch create/switch UI,
 rich editor, PTY, STT, lead briefs/digests and sleep compaction, agent-type
 selection, `@` mentions/message editing, browser preview, hosted remote/RBAC
-clients, custom theme packages, per-project folder scopes, project icon/color customization,
-scheduled-task bounded
+clients, custom theme packages, per-project folder scopes, scheduled-task bounded
 delivery retries, loop-file edits beyond the
 `enabled` flag, and cross-instance scheduled occurrence leases. Extensibility seams
 remain in the engine skill/hook/MCP and protocol boundaries.
