@@ -8,7 +8,7 @@ export function installSettingsNavigationActions(app, actions) {
       state.settingsUi.editing = null;
       state.dialogs = { type: 'settings', tab };
       app.renderDialogs();
-      void Promise.all([actions.refreshProviders(), actions.refreshSnippets()])
+      void Promise.all([actions.refreshProviders(), actions.refreshSnippets(), actions.refreshThemes()])
         .then(() => app.renderDialogs())
         .catch((error) => actions.toast(error.message || error.code, 'error'));
     },
@@ -25,7 +25,7 @@ export function installSettingsNavigationActions(app, actions) {
     async cycleTheme() {
       const order = ['system', 'light', 'dark'];
       const next = order[(order.indexOf(state.preferences.theme) + 1) % order.length];
-      await actions.updatePreferences({ theme: next });
+      await actions.updatePreferences({ theme: next, customThemeId: null });
       actions.toast(`Theme: ${next}.`);
     },
     editProvider(profile) {

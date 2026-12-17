@@ -11,11 +11,15 @@ const STORAGE = {
 
 export const state = {
   info: null,
-  preferences: { theme: 'system', density: 'comfortable', reduceMotion: false, browserNotifications: false },
+  preferences: {
+    theme: 'system', customThemeId: null, density: 'comfortable', reduceMotion: false,
+    browserNotifications: false,
+  },
   presenceError: null,
   projects: [],
   folders: [],
   snippets: [],
+  themes: [],
   sessions: [],
   trash: [],
   providers: { profiles: [], primary: { providerId: null, model: null }, providerless: true },
@@ -74,6 +78,7 @@ export const state = {
   settingsUi: {
     tab: 'providers', form: null, models: {}, message: null, busy: false,
     snippets: { editingId: null, form: null, error: null, confirmDeleteId: null, busy: false },
+    themes: { editingId: null, form: null, error: null, confirmDeleteId: null, busy: false },
   },
   toasts: [],
   connection: 'connecting',

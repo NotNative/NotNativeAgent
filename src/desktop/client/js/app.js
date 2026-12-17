@@ -18,6 +18,7 @@ import { renderWorkPanel } from './work-panel.js';
 import { renderPalette } from './palette.js';
 import { connectEventStream } from './events.js';
 import { applyAttentionCue, installAttentionTracking } from './notifications.js';
+import { applyTheme } from './themes.js';
 import { handleTranscriptClick } from './message-actions.js';
 
 const api = new DesktopApi();
@@ -32,8 +33,7 @@ app.actions = createActions(app);
 app.applyPreferences = () => {
   const prefs = state.preferences;
   const media = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches === true;
-  const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && media);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  applyTheme(document.documentElement, prefs, state.themes, media);
   document.documentElement.dataset.density = prefs.density || 'comfortable';
   document.documentElement.classList.toggle('reduce-motion', prefs.reduceMotion === true);
 };

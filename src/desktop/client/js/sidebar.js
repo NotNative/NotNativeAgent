@@ -91,8 +91,8 @@ export function renderSidebar(root, app) {
           class: 'footer-button footer-theme', type: 'button', title: 'Cycle theme', on: { click: () => {
             void app.actions.cycleTheme();
           } },
-        }, icon(state.preferences.theme === 'dark' ? 'moon' : 'sun', 15),
-        h('span', null, themeLabel(state.preferences.theme)))))));
+        }, icon(activeThemeIcon(state), 15),
+        h('span', null, themeLabel(state)))))));
   if (searchFocused) {
     const input = root.querySelector('.sidebar-search-input');
     if (input) {
@@ -600,6 +600,17 @@ function sessionDragHandlers(session, app) {
   };
 }
 
-function themeLabel(theme) {
+function activeThemeIcon(state) {
+  const themes = state.themes ?? [];
+  const custom = themes.find((theme) => theme.id === state.preferences.customThemeId);
+  if (custom) return 'palette';
+  return state.preferences.theme === 'dark' ? 'moon' : 'sun';
+}
+
+function themeLabel(state) {
+  const themes = state.themes ?? [];
+  const custom = themes.find((theme) => theme.id === state.preferences.customThemeId);
+  if (custom) return custom.name;
+  const theme = state.preferences.theme;
   return theme === 'system' ? 'System' : theme === 'dark' ? 'Dark' : 'Light';
 }

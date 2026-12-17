@@ -9,7 +9,7 @@ const EVENT_TYPES = [
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'terminal.updated', 'terminal.cleared', 'terminal.closed',
   'config.changed', 'projects.changed', 'preferences.changed',
-  'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
+  'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed', 'themes.changed',
   'context.pins.changed', 'goal.loop.changed', 'work.changed', 'workspace.changed',
   'project.actions.changed', 'project.action.output', 'project.action.exit', 'attention.changed',
 ];
@@ -39,7 +39,10 @@ export function connectEventStream(app) {
     app.renderSidebar();
     if (reconnected) {
       void app.actions.refreshSessions()
-        .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders(), app.actions.refreshSnippets()]))
+        .then(() => Promise.all([
+          app.actions.refreshFolders(), app.actions.refreshProviders(),
+          app.actions.refreshSnippets(), app.actions.refreshThemes(),
+        ]))
         .catch(() => undefined);
     }
   };
@@ -192,6 +195,12 @@ function routeAuxiliaryEvent(app, type, event) {
   if (type === 'snippets.changed') {
     state.snippets = event.snippets ?? state.snippets;
     if (state.dialogs?.type === 'settings') app.renderDialogs();
+    return;
+  }
+  if (type === 'themes.changed') {
+    state.themes = event.themes ?? state.themes;
+    app.applyPreferences();
+    app.renderAll();
     return;
   }
   if (type === 'context.pins.changed') {

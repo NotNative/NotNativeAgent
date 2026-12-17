@@ -72,8 +72,13 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   per-file line stats, result status, reviewer outcome) so the UI derives grouped activity
   and turn folds without parsing prose.
 - The UI is vanilla ES modules and CSS with theme values as CSS custom properties
-  (System/Light/Dark), OpenChamber-like layout and interaction grammar, and no runtime
-  dependency.
+  (System/Light/Dark plus durable custom color-token themes), OpenChamber-like layout
+  and interaction grammar, and no runtime dependency. Custom themes are bounded service
+  metadata in `~/.nna/desktop/themes.json` using the NNA-owned `nna-theme` version 1
+  JSON format (fixed color token keys and strict hex values only, no CSS text); the
+  authenticated `/api/themes` catalog endpoints publish `themes.changed`, and
+  `preferences.customThemeId` selects the active theme with built-in fallback when the
+  theme is missing or deleted.
 - Prompt snippets are durable service-owned definitions with bounded names,
   descriptions, content, and count. Authenticated snippet endpoints publish
   `snippets.changed`; both composers offer `#` completion without changing `/` skill

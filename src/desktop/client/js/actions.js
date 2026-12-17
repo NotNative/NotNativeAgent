@@ -12,6 +12,7 @@ import { installPaletteActions } from './actions-palette.js';
 import { installFolderActions } from './actions-folders.js';
 import { installBulkSessionActions } from './actions-bulk.js';
 import { installSnippetActions } from './actions-snippets.js';
+import { installThemeActions } from './actions-themes.js';
 import { installContextPinActions } from './actions-context-pins.js';
 import { installWorktreeActions } from './actions-worktree.js';
 import { installProjectActionActions } from './actions-project-actions.js';
@@ -52,6 +53,7 @@ export function createActions(app) {
   installFolderActions(app, actions);
   installBulkSessionActions(app, actions);
   installSnippetActions(app, actions);
+  installThemeActions(app, actions);
   installContextPinActions(app, actions);
   installWorktreeActions(app, actions);
   installProjectActionActions(app, actions);

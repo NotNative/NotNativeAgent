@@ -2,6 +2,7 @@
 import { h, icon, mount, formatRelative } from './dom.js';
 import { profileFields } from './state.js';
 import { renderSnippetsSettings } from './snippets-settings.js';
+import { renderAppearanceThemes } from './themes-settings.js';
 import { notificationPermissionStatus } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
 
@@ -181,13 +182,13 @@ function renderProviderForm(app, profiles) {
 function renderAppearance(app) {
   const prefs = app.state.preferences;
   return h('div', { class: 'settings-section' },
-    h('div', { class: 'settings-section-head' }, h('h3', null, 'Appearance'), h('p', null, 'Theme values drive every surface token. Built-in themes are always available.')),
+    h('div', { class: 'settings-section-head' }, h('h3', null, 'Appearance'), h('p', null, 'Theme values drive every surface token. Built-in themes are always available as fallback.')),
     h('div', { class: 'form-stack' },
-      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Theme'),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Built-in theme'),
         h('div', { class: 'segmented' }, ['system', 'light', 'dark'].map((theme) => h('button', {
           class: `segment ${prefs.theme === theme ? 'active' : ''}`, type: 'button',
           attrs: { 'aria-pressed': prefs.theme === theme ? 'true' : 'false' },
-          on: { click: () => void app.actions.updatePreferences({ theme }) },
+          on: { click: () => void app.actions.selectBuiltInTheme(theme) },
         }, theme[0].toUpperCase() + theme.slice(1))))),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Density'),
         h('select', {
@@ -199,7 +200,8 @@ function renderAppearance(app) {
           type: 'checkbox', checked: prefs.reduceMotion === true,
           on: { change: (event) => void app.actions.updatePreferences({ reduceMotion: event.target.checked }) },
         }),
-        h('span', null, 'Reduce motion'))));
+        h('span', null, 'Reduce motion')),
+      renderAppearanceThemes(app)));
 }
 
 const NOTIFICATION_PERMISSION_LABELS = {

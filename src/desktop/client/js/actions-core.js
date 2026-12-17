@@ -20,16 +20,17 @@ export function installBootActions(app, actions) {
       app.renderWaitingDock();
     },
     async loadInitial() {
-      const [info, prefs, projects, sessions, folders, snippets, providers, settings, trash] = await Promise.all([
+      const [info, prefs, projects, sessions, folders, snippets, themes, providers, settings, trash] = await Promise.all([
         api.get('/api/info'), api.get('/api/preferences'), api.get('/api/projects'), api.get('/api/sessions'),
-        api.get('/api/folders'), api.get('/api/snippets'), api.get('/api/providers'), api.get('/api/settings'),
-        api.get('/api/trash'),
+        api.get('/api/folders'), api.get('/api/snippets'), api.get('/api/themes'), api.get('/api/providers'),
+        api.get('/api/settings'), api.get('/api/trash'),
       ]);
       state.info = info;
       state.preferences = prefs.preferences;
       state.projects = projects.projects;
       state.folders = folders.folders ?? [];
       state.snippets = snippets.snippets ?? [];
+      state.themes = themes.themes ?? [];
       state.sessions = sessions.sessions;
       state.providers = providers;
       state.configSettings = settings.settings;

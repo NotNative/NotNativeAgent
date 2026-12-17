@@ -8,6 +8,7 @@ import { dispatchMessageQueueRequest } from './routes-queue.js';
 import { dispatchSearchRequest } from './routes-search.js';
 import { dispatchFolderRequest } from './routes-folders.js';
 import { dispatchSnippetRequest } from './routes-snippets.js';
+import { dispatchThemeRequest } from './routes-themes.js';
 import { dispatchContextPinRequest } from './routes-context-pins.js';
 import { dispatchGoalLoopRequest } from './routes-goal-loop.js';
 import { dispatchSessionBulkRequest } from './routes-session-bulk.js';
@@ -56,6 +57,8 @@ export async function dispatchCoreRequest(context, request, response, url) {
   if (folders !== false) return;
   const snippets = await dispatchSnippetRequest(context, request, response, url);
   if (snippets !== false) return;
+  const themes = await dispatchThemeRequest(context, request, response, url);
+  if (themes !== false) return;
   const contextPins = await dispatchContextPinRequest(context, request, response, url);
   if (contextPins !== false) return;
   const goalLoop = await dispatchGoalLoopRequest(context, request, response, url);

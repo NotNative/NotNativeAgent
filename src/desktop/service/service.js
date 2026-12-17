@@ -27,6 +27,7 @@ import { DesktopSessionHost } from './session-host.js';
 import { DesktopSessionStore } from './sessions.js';
 import { DesktopSnippetStore } from './snippets.js';
 import { DesktopTerminalManager } from './terminal-manager.js';
+import { DesktopThemeStore } from './themes.js';
 import { dispatchAttentionRequest } from './routes-attention.js';
 import { dispatchCoreRequest } from './routes.js';
 import { dispatchOverviewRequest } from './routes-overview.js';
@@ -117,6 +118,7 @@ async function createServiceResources(options, paths, manifestPath) {
   const sessions = await new DesktopSessionStore({ sessionsPath: paths.desktopSessions, trashRoot: paths.desktopTrash }).initialize();
   const folders = await new DesktopFolderStore({ path: paths.desktopFolders }).initialize();
   const snippets = await new DesktopSnippetStore({ path: paths.desktopSnippets }).initialize();
+  const themes = await new DesktopThemeStore({ path: paths.desktopThemes }).initialize();
   const preferences = await new DesktopPreferences(paths.desktopPreferences).initialize();
   const secretBroker = options.secretBroker ?? new SecretBroker({
     vaultPath: paths.secretVault,
@@ -194,7 +196,7 @@ async function createServiceResources(options, paths, manifestPath) {
   messageQueue.start();
   goalLoop.start();
   const baseContext = {
-    paths, manifestPath, projects, sessions, folders, snippets, preferences, providers, eventBus, host, terminals,
+    paths, manifestPath, projects, sessions, folders, snippets, themes, preferences, providers, eventBus, host, terminals,
     scheduledTasks, messageQueue, projectActions, actionRunner, devServers, attention, auth,
     configChanged: () => void host.invalidateIdleEngines(),
     info: () => ({
@@ -203,7 +205,7 @@ async function createServiceResources(options, paths, manifestPath) {
     }),
   };
   return {
-    projects, sessions, folders, snippets, preferences, providers, scheduledTasks, messageQueue, goalLoop, eventBus, host,
+    projects, sessions, folders, snippets, themes, preferences, providers, scheduledTasks, messageQueue, goalLoop, eventBus, host,
     terminals, projectActions, actionRunner, devServers, attention, auth, baseContext, instanceId, startedAt,
   };
 }

@@ -170,9 +170,17 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   ports and never authorizes workspace changes.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
-  appearance (System / Light / Dark, density, reduced motion), trusted projects (with
+  appearance (System / Light / Dark fallback, density, reduced motion, and a custom theme
+  catalog with create/edit/delete/export and JSON file import), trusted projects (with
   Customize for name, icon, and color), service status and MCP readout with an Open
-  diagnostics action.
+  diagnostics action. Custom themes use the NNA-owned `nna-theme` version 1 JSON format:
+  a bounded name/description, a `base` of `light`, `dark`, or `system`, and a non-empty
+  `values` map from the fixed set of 25 color token keys to strict hex colors (`#rgb`,
+  `#rgba`, `#rrggbb`, or `#rrggbbaa`). Selected theme values apply as CSS custom properties
+  above the base theme; omitted tokens inherit from the base and a missing or deleted
+  selected theme falls back to the built-in System/Light/Dark preference. Exported files
+  are plain JSON with `format: "nna-theme"`, `version: 1`; no arbitrary CSS or theme code
+  is accepted.
 - **Diagnostics and health** — open with `Ctrl/Cmd+Shift+L`, the command palette
   **Diagnostics and health** entry, the overview Diagnostics button, or Settings → Status
   & MCP. The dialog shows a bounded health summary, health issues, checks for the loopback
@@ -254,11 +262,16 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 - `desktop/snippets.json` — durable prompt snippets (up to 100; unique case-insensitive
   names up to 64 characters, descriptions up to 160 characters, content up to 8000
   characters). The file is written atomically with owner-only permissions.
+- `desktop/themes.json` — durable custom theme definitions (up to 50; unique
+  case-insensitive names up to 80 characters, descriptions up to 200 characters, base
+  light/dark/system, and a fixed color-token map of strict hex values). The file is
+  written atomically with owner-only permissions; authenticated `/api/themes` endpoints
+  list, create, import, edit, export, and delete themes and publish `themes.changed`.
 - `desktop/project-actions.json` — durable project-scoped saved commands (up to 32 per
   project and 200 total; unique case-insensitive names up to 80 characters, commands up to
   2000 characters). The file is written atomically with owner-only permissions.
-- `desktop/preferences.json` — theme, density, reduced motion, and the
-  `browserNotifications` opt-in preference.
+- `desktop/preferences.json` — built-in theme fallback, optional `customThemeId`, density,
+  reduced motion, and the `browserNotifications` opt-in preference.
 - `desktop/scheduled-tasks.json` — durable scheduled-task definitions (including target
   session, check, worktree flag, loop file marker, and loop local approvals) and bounded
   runtime state (next/last run, status, error, last session id, and 10-entry run history).
