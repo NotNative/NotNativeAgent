@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  appendWebSearchProfile, bindHostedWebSearchKey, disableWebSearchConfig, loadWebSearchConfig,
-  promoteWebSearchProfile, removeWebSearchProfile, replacePrimaryWebSearch, resetWebSearchConfig,
-  saveWebSearchConfig, setWebSearchProfileDisabled,
+  appendWebSearchProfile, bindHostedWebSearchKey, defaultWebSearchConfig, disableWebSearchConfig,
+  loadWebSearchConfig, promoteWebSearchProfile, removeWebSearchProfile, replacePrimaryWebSearch,
+  resetWebSearchConfig, saveWebSearchConfig, setWebSearchProfileDisabled,
 } from '../web-search-config.js';
 import { ContractError } from '../ids.js';
 import { requireSearxngValidation } from '../searxng-client.js';
@@ -116,10 +116,10 @@ export async function enableWebSearch(state) {
   requireWebSearchState(state);
   const current = await loadWebSearchConfig(state.path);
   if (current.enabled) return { config: current, test: null, enabled: false };
-  if (current.profiles.length === 0) {
-    throw new ContractError('web_search_endpoint_required', 'Enabled WebSearch requires at least one profile');
-  }
-  return { config: await saveWebSearchConfig(state.path, { ...current, enabled: true }), test: null, enabled: true };
+  // Why: an explicit disable clears the saved chain and records every hosted default
+  // as removed, so enabling an empty chain must restore the keyless online defaults.
+  const candidate = current.profiles.length > 0 ? { ...current, enabled: true } : defaultWebSearchConfig();
+  return { config: await saveWebSearchConfig(state.path, candidate), test: null, enabled: true };
 }
 
 export async function deleteWebSearchProfile(state, profileId) {

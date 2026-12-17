@@ -17,7 +17,7 @@ import { runWebSearchCommand } from '../src/web-search-cli.js';
 import { addWebSearchProfile } from '../src/experience/websearch.js';
 import { commandDefinition } from '../src/tui/commands.js';
 import { webSearchOverlay } from '../src/tui/websearch-overlay.js';
-import { webSearchStatus, bindWebSearchProviderKey, deleteWebSearchProfile, setWebSearchProviderState } from '../src/experience/websearch.js';
+import { webSearchStatus, bindWebSearchProviderKey, deleteWebSearchProfile, enableWebSearch, setWebSearchProviderState } from '../src/experience/websearch.js';
 import { disableWebSearchConfig } from '../src/web-search-config.js';
 
 test('global WebSearch configuration is absent-safe, normalized, and durable', async () => {
@@ -433,6 +433,35 @@ test('reset removes only saved WebSearch configuration for installer rediscovery
       ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish']);
     assert.equal((await loadWebSearchConfig(paths.webSearchConfig)).enabled, false);
     assert.equal((await stat(paths.managedSearxng)).isDirectory(), true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('enabling WebSearch after a disable restores the keyless default chain', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-web-enable-'));
+  const path = join(root, 'config', 'web-search.json');
+  try {
+    await saveWebSearchConfig(path, disableWebSearchConfig());
+    const disabled = await loadWebSearchConfig(path);
+    assert.equal(disabled.enabled, false);
+    assert.deepEqual(disabled.profiles, []);
+    const result = await enableWebSearch({ path });
+    assert.equal(result.enabled, true);
+    assert.equal(result.config.enabled, true);
+    assert.deepEqual(result.config.removed_defaults, []);
+    assert.deepEqual(result.config.profiles.map((item) => item.provider),
+      ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish']);
+    assert.ok(result.config.profiles.every((item) => item.default === true && !item.key));
+    const reloaded = await loadWebSearchConfig(path);
+    assert.equal(reloaded.enabled, true);
+    assert.equal(reloaded.profiles.length, 5);
+    // A saved operator profile stays ahead of the restored defaults.
+    await saveWebSearchConfig(path, { enabled: false, profiles: [
+      { id: 'primary', display_name: 'Primary', endpoint: 'https://search.example' },
+    ], removed_defaults: ['tinyfish'] });
+    const kept = await enableWebSearch({ path });
+    assert.equal(kept.config.enabled, true);
+    assert.equal(kept.config.profiles[0].id, 'primary');
+    assert.deepEqual(kept.config.removed_defaults, ['tinyfish']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

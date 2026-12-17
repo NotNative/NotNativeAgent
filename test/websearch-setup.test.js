@@ -212,7 +212,7 @@ test('/websearch enables the disabled chain in one action', async () => {
   assert.match(enable.label, /Enable WebSearch/u);
   await beginWebSearchManagementSelection(enable, workspace, workspace.projection.overlay);
   assert.equal(workspace.projection.overlay.kind, 'websearch');
-  assert.match(workspace.projection.overlay.lines.join('\n'), /WebSearch enabled/u);
+  assert.match(workspace.projection.overlay.lines.join('\n'), /Status\s+Enabled[^]*WebSearch enabled/u);
   assert.equal((await workspace.webSearchStatus(false)).config.enabled, true);
 });
 
