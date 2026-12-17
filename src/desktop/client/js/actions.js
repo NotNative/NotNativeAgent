@@ -17,6 +17,7 @@ import { installProjectActionActions } from './actions-project-actions.js';
 import { installNotificationActions } from './actions-notifications.js';
 import { installOverviewActions } from './actions-overview.js';
 import { installTrajectoryActions } from './actions-trajectory.js';
+import { installDiagnosticsActions } from './actions-diagnostics.js';
 
 export function createActions(app) {
   const actions = {};
@@ -53,5 +54,6 @@ export function createActions(app) {
   installProjectActionActions(app, actions);
   installNotificationActions(app, actions);
   installOverviewActions(app, actions);
+  installDiagnosticsActions(app, actions);
   return actions;
 }

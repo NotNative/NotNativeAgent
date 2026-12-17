@@ -11,6 +11,7 @@ const NOT_FOUND_CODES = new Set([
   'desktop_session_missing', 'desktop_project_missing', 'desktop_trash_missing', 'provider_missing',
   'question_unknown', 'permission_stale', 'desktop_revert_none', 'desktop_file_missing',
   'desktop_queue_item_missing', 'desktop_snippet_missing', 'desktop_project_action_missing',
+  'desktop_bundle_missing',
 ]);
 
 export class HttpError extends ContractError {

@@ -3,6 +3,7 @@ import { h, icon, mount } from './dom.js';
 import { renderSettingsDialog } from './settings.js';
 import { renderScheduledDialog } from './scheduled.js';
 import { messagePreview } from './message-actions.js';
+import { renderDiagnosticsDialog } from './diagnostics.js';
 
 export function renderDialogs(root, app) {
   const dialog = app.state.dialogs;
@@ -24,6 +25,7 @@ export function renderDialogs(root, app) {
   else if (dialog.type === 'removeWorktree') content = renderRemoveWorktreeDialog(app, dialog);
   else if (dialog.type === 'settings') content = renderSettingsDialog(app, dialog);
   else if (dialog.type === 'scheduled') content = renderScheduledDialog(app, dialog);
+  else if (dialog.type === 'diagnostics') content = renderDiagnosticsDialog(app, dialog);
   else content = null;
   if (!content) {
     mount(root);

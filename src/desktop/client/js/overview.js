@@ -155,7 +155,11 @@ function renderHealthCard(app, data) {
       h('button', {
         class: 'button secondary small', type: 'button',
         on: { click: () => app.actions.openSettings('providers') },
-      }, icon('settings', 13), 'Configure providers')));
+      }, icon('settings', 13), 'Configure providers'),
+      h('button', {
+        class: 'button secondary small', type: 'button',
+        on: { click: () => void app.actions.openDiagnostics() },
+      }, icon('alert', 13), 'Diagnostics')));
 }
 
 function renderReviewCard(sessions) {

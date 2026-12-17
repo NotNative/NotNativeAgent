@@ -462,6 +462,11 @@ function installGlobalListeners() {
       void app.actions.openNewSession(null);
       return;
     }
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'l') {
+      event.preventDefault();
+      void app.actions.openDiagnostics();
+      return;
+    }
     if (event.key === 'Escape') {
       if (state.palette.open) app.actions.closeCommandPalette();
       else if (state.contextPopoverOpen) app.closeContextPopover();

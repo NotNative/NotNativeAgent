@@ -1280,3 +1280,38 @@ button.palette-kbd:hover { color: var(--text); border-color: var(--border-strong
 .attachment-failure-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-failure-message { color: var(--text-muted); overflow-wrap: anywhere; }
 .attachment-retry, .attachment-remove { flex: 0 0 auto; font-size: 11.5px; }
+
+/* Diagnostics and support bundle */
+.diagnostics-dialog .dialog-body { display: flex; flex-direction: column; gap: 12px; }
+.diagnostics-footer-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.diagnostics-issue-list, .diagnostic-check-list, .diagnostic-mcp-list, .diagnostics-provider-list {
+  display: flex; flex-direction: column; gap: 6px;
+}
+.diagnostic-issue {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--border));
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface-2));
+}
+.diagnostic-issue.tone-error {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface-2));
+}
+.diagnostic-issue > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.diagnostic-issue strong { overflow-wrap: anywhere; }
+.diagnostic-check-row, .diagnostic-mcp-row, .diagnostics-provider-row {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.diagnostic-check-label { flex: 0 0 170px; font-weight: 600; font-size: 12px; }
+.diagnostic-check-detail { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.diagnostic-mcp-row .mono, .diagnostics-provider-row > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diagnostic-mcp-row > span:nth-child(2), .diagnostics-provider-row > span:nth-child(3) { flex: 1; min-width: 0; }
+.diagnostics-export-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.diagnostics-export-result {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.diagnostics-export-result .mono { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .diagnostic-check-row { flex-wrap: wrap; }
+  .diagnostic-check-label { flex-basis: 100%; }
+}

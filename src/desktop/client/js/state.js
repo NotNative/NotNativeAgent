@@ -75,6 +75,10 @@ export const state = {
   toasts: [],
   connection: 'connecting',
   overview: { data: null, loaded: false, loading: false, error: null, sequence: 0 },
+  diagnostics: {
+    data: null, loaded: false, loading: false, error: null, sequence: 0,
+    exporting: false, exportResult: null, exportError: null,
+  },
   composer: {
     drafts: new Map(), attachments: new Map(), modes: new Map(),
     failedAttachments: new Map(), references: new Map(),

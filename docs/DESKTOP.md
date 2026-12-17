@@ -150,7 +150,18 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Settings** — provider profiles and primary route (shared with the Console), model
   discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
   appearance (System / Light / Dark, density, reduced motion), trusted projects, service
-  status, and MCP readout.
+  status and MCP readout with an Open diagnostics action.
+- **Diagnostics and health** — open with `Ctrl/Cmd+Shift+L`, the command palette
+  **Diagnostics and health** entry, the overview Diagnostics button, or Settings → Status
+  & MCP. The dialog shows a bounded health summary, health issues, checks for the loopback
+  service, data-root permissions, provider configuration, MCP servers, sessions, and
+  scheduled tasks, plus safe provider and MCP server readouts. Refresh reloads the
+  snapshot. **Export support bundle** creates a local redacted ZIP under
+  `~/.nna/support` for the selected session (or the most recent active session when none
+  is selected) through the existing diagnostic bundle format and starts a browser
+  download; Download again repeats the authenticated download. The bundle excludes raw
+  transcripts, prompts, tool output, memory content, and credential values, and exported
+  health data redacts secret-like strings with explicit truncation bounds.
 - **Scheduled tasks** — the sidebar footer opens a durable task dialog. A task stores a
   name, one prompt, a schedule (`once`, `interval` in minutes, or `daily` local time), a
   destination (Chats or a trusted project), an optional per-task model, and a review
@@ -219,6 +230,8 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   items through normal ingress when their session is idle.
 - `desktop/trash/` — recoverable deleted session metadata and journal copies.
 - `desktop/locks/` — single-service lock.
+- `support/` — local redacted support ZIPs created by diagnostics export; serve only
+  validated regular files under this directory for authenticated download.
 - `config/manifest.json` — shared provider connections, model selections, routes, and
   settings, including sessions' per-session model overrides.
 - `sessions/`, `reviewer-ledger/`, `governance-ledger/` — the same durable engine evidence
@@ -232,6 +245,20 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   scheduled-task store, and a bounded recent-session journal scan for latest-turn token
   usage. Provider configuration failures return an unavailable section instead of failing
   the summary. The response reports when index or scan bounds apply.
+- Diagnostics: `GET /api/diagnostics` returns a bounded, redacted GET-only health summary:
+  product/runtime, service identity and uptime, data-root permission status, session
+  counts, safe provider summary, MCP configuration rows (id, transport, enabled, trusted,
+  state), scheduled-task totals, bounded health checks, and health issues. Issue messages
+  are redacted and bounded; checks, MCP servers, provider profiles, and warnings are
+  capped with explicit truncation flags. `POST /api/diagnostics/bundle` accepts optional
+  `{ "sessionId": "<id>" }` (bounded 8 KiB body; unknown or invalid fields return
+  `desktop_bundle_request_invalid`, a missing session returns `desktop_session_missing`,
+  and no sessions returns `desktop_bundle_session_required`), creates a local redacted ZIP
+  under `~/.nna/support` with the existing diagnostic bundle format, and returns
+  `{ "bundle": { "filename", "bytes", "savedPath", "downloadUrl", "manifest", "session" } }`.
+  `GET /api/diagnostics/bundle?name=<filename>` streams a validated regular non-symlink
+  bundle file (`desktop_bundle_name_invalid`, `desktop_bundle_missing`,
+  `desktop_bundle_invalid`) with authenticated no-store download headers.
 - Search: `GET /api/search?q=<text>&limit=<1..50>` returns bounded session title or
   destination matches and bounded message snippets with session and turn references. It
   reads the durable session index and session journals without loading engines; the

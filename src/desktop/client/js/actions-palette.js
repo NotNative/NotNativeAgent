@@ -14,6 +14,8 @@ export function paletteCommands(app) {
       run: () => app.actions.openNewSession('chats') },
     { id: 'open-overview', label: 'Open overview', icon: 'grid', keywords: 'dashboard workspace health usage recent',
       run: () => app.actions.openOverview() },
+    { id: 'open-diagnostics', label: 'Diagnostics and health', hint: 'Ctrl+Shift+L', icon: 'alert', keywords: 'support bundle export logs health troubleshoot',
+      run: () => app.actions.openDiagnostics() },
     { id: 'open-settings', label: 'Open settings', icon: 'settings', keywords: 'providers appearance projects config',
       run: () => app.actions.openSettings() },
     { id: 'open-scheduled', label: 'Scheduled tasks', icon: 'clock', keywords: 'schedule automation timer',

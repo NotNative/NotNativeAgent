@@ -152,6 +152,15 @@ from [ADR 0075](0075-desktop-gui-surface-retirement.md).
   highlighting. The client renders loading, error, empty, and load-more states plus
   selection, clipboard copy, and faithful JSON export; trajectory evidence remains
   non-authoritative.
+- Desktop diagnostics are bounded, redacted read projections exposed by authenticated
+  `GET /api/diagnostics`, and support bundle export reuses the core `DiagnosticBundle`
+  and data-permission health checks. `POST /api/diagnostics/bundle` creates a local
+  redacted ZIP under `~/.nna/support` for the selected or most recent active session;
+  `GET /api/diagnostics/bundle?name=<filename>` validates the strict filename and streams
+  only regular non-symlink files from the support directory. The `Ctrl/Cmd+Shift+L`
+  diagnostics dialog shows service, provider, MCP, session, and scheduled health with
+  checks and bounded issues, and triggers/redownloads the bundle; no raw transcript,
+  prompt, tool, memory, or credential content enters the health summary.
 - Transcript message actions reuse the existing idle-only session `fork` and `revert`
   endpoints with a positional message boundary (`sessionId:message:itemIndex`), so forks
   and reverts keep the same journal, authority, and idle checks as the session menu. Copy,

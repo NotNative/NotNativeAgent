@@ -269,7 +269,12 @@ function renderStatus(app) {
   const settings = app.state.configSettings;
   const mcp = settings?.mcpServers ?? [];
   return h('div', { class: 'settings-section' },
-    h('div', { class: 'settings-section-head' }, h('h3', null, 'Service status'), h('p', null, 'NNA Desktop runs as a loopback HTTP + SSE service on the shared ~/.nna data root.')),
+    h('div', { class: 'settings-section-head' },
+      h('div', null, h('h3', null, 'Service status'), h('p', null, 'NNA Desktop runs as a loopback HTTP + SSE service on the shared ~/.nna data root.')),
+      h('button', {
+        class: 'button secondary small', type: 'button',
+        on: { click: () => void app.actions.openDiagnostics() },
+      }, icon('alert', 13), 'Open diagnostics')),
     h('div', { class: 'key-values' },
       h('div', { class: 'key-value' }, h('span', { class: 'key' }, 'Service'), h('span', { class: 'value' }, `${info?.name ?? 'NNA Desktop'} ${info?.version ?? ''}`)),
       h('div', { class: 'key-value' }, h('span', { class: 'key' }, 'Instance'), h('span', { class: 'value mono' }, info?.instanceId ?? '—')),
