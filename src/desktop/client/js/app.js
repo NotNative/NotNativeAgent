@@ -12,6 +12,7 @@ import { renderNewSession } from './new-session.js';
 import { renderRightPanel } from './panels.js';
 import { renderDialogs } from './dialogs.js';
 import { renderTrajectory, renderContext, renderContextPopover } from './views.js';
+import { renderWorkPanel } from './work-panel.js';
 import { renderPalette } from './palette.js';
 import { connectEventStream } from './events.js';
 
@@ -130,6 +131,7 @@ app.renderCenterView = () => {
   refs.landingRoot.classList.toggle('hidden', !showLanding);
   refs.welcomeRoot.classList.toggle('hidden', Boolean(showSession) || showLanding);
   refs.waitingDock.classList.toggle('hidden', !chatView);
+  refs.workPanel?.classList.toggle('hidden', !chatView);
   refs.composerRoot.classList.toggle('hidden', !chatView);
   if (showLanding) {
     renderNewSession(refs.landingRoot, app);
@@ -141,6 +143,7 @@ app.renderCenterView = () => {
   }
   if (state.view === 'chat') {
     app.renderTranscript();
+    app.renderWorkPanel();
     app.renderWaitingDock();
     app.renderComposer();
     return;
@@ -156,6 +159,11 @@ app.renderLanding = () => {
 app.renderTranscript = () => {
   if (!state.selectedId || state.newSession) return;
   renderTranscript(app.refs.transcriptView, app);
+};
+
+app.renderWorkPanel = () => {
+  if (!app.refs.workPanel) return;
+  renderWorkPanel(app.refs.workPanel, app);
 };
 
 let transcriptFrame = null;
@@ -410,6 +418,7 @@ function buildShell() {
           h('div', { class: 'view-panel hidden', id: 'view-panel' }),
           h('div', { class: 'landing-root hidden', id: 'landing-root' }),
           h('div', { class: 'welcome-root hidden', id: 'welcome-root' })),
+        h('div', { class: 'work-panel hidden', id: 'work-panel' }),
         h('div', { class: 'waiting-dock hidden empty', id: 'waiting-dock' }),
         h('div', { class: 'composer-wrap hidden', id: 'composer-root' }))),
     h('aside', { class: 'right-panel', id: 'right-panel', attrs: { 'aria-label': 'Workspace panel' } }),
@@ -428,6 +437,7 @@ function buildShell() {
     viewPanel: document.getElementById('view-panel'),
     landingRoot: document.getElementById('landing-root'),
     welcomeRoot: document.getElementById('welcome-root'),
+    workPanel: document.getElementById('work-panel'),
     waitingDock: document.getElementById('waiting-dock'),
     composerRoot: document.getElementById('composer-root'),
     rightPanel: document.getElementById('right-panel'),

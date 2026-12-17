@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ensureSessionData, upsertSession, removeSession } from './state.js';
+import { applyWorkSnapshot } from './actions-work.js';
 import { phaseForTool, statusTone } from './transcript-groups.js';
 
 const EVENT_TYPES = [
@@ -7,7 +8,7 @@ const EVENT_TYPES = [
   'engine.output', 'waiting.changed', 'turn.completed', 'transcript.invalidated',
   'terminal.output', 'terminal.exit', 'config.changed', 'projects.changed', 'preferences.changed',
   'scheduled.changed', 'queue.changed', 'folders.changed', 'snippets.changed',
-  'context.pins.changed', 'goal.loop.changed',
+  'context.pins.changed', 'goal.loop.changed', 'work.changed',
 ];
 const EDIT_TOOLS = new Set(['fs_write_text', 'fs_edit_text', 'fs_edit_lines', 'fs_delete_file']);
 const STATE_LABELS = new Map([
@@ -46,7 +47,7 @@ export function connectEventStream(app) {
   return source;
 }
 
-function routeEvent(app, type, event) {
+export function routeEvent(app, type, event) {
   const { state } = app;
   if (type === 'resync') return handleResync(app);
   if (type === 'session.created' || type === 'session.updated') {
@@ -187,6 +188,10 @@ function routeAuxiliaryEvent(app, type, event) {
       if (state.view === 'context') app.renderCenterView();
       if (state.contextPopoverOpen) app.renderPopover();
     }
+    return;
+  }
+  if (type === 'work.changed') {
+    applyWorkSnapshot(app, event.sessionId, event.work ?? null);
   }
 }
 

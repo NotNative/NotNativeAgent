@@ -49,6 +49,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   action; when enabled, the service sends a bounded continuation prompt through normal
   ingress after a turn settles while the goal stays active, stopping on completion,
   cancellation, operator wait, needs-input outcome, failure, archive, or the turn limit.
+  The chat view also shows a compact collapsible **Work** panel near the composer with
+  the durable goal and ordered tasks, live status badges, goal editing and completion
+  controls, task status controls, add-goal/task inputs, and a clear-work action. It stays
+  in sync with API changes and model work-tool updates through `work.changed` events.
 - **Command palette** — `Ctrl/Cmd+K` opens a single searchable list of common actions,
   sessions, and message hits. Arrow keys move the selection, Enter runs or opens the item,
   and Escape closes it. Message hits show a bounded snippet and open the session at the
@@ -154,7 +158,10 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   preserved; each item dispatches once through canonical ingress after the previous turn
   settles.
 - Session data: `/model`, `/posture`, `/work`, `/work/goal`, `/work/tasks`, `/skills`,
-  `/context`, `/trajectory`, `/mcp`.
+  `/context`, `/trajectory`, `/mcp`. Conversation-work mutations from the API or model
+  tools publish `work.changed` with the bounded goal and task snapshot; task completion
+  and blocking require bounded evidence or reason text. The Desktop work controls supply
+  default detail text when the operator changes a task status.
 - Goal loop: `GET/PUT /api/sessions/:id/goal-loop` with bounded JSON bodies (`enabled`
   boolean and/or integer `maxTurns` from 1 to 50). The loop state and counters persist in
   the session index, recover a pending turn evaluation after service restart, and publish
@@ -179,7 +186,7 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   `session.*`, `engine.output`, `waiting.changed`, `turn.completed`,
   `transcript.invalidated`, `terminal.*`, `config.changed`, `projects.changed`,
   `preferences.changed`, `scheduled.changed`, `queue.changed`, `folders.changed`,
-  `snippets.changed`, `context.pins.changed`, and `goal.loop.changed`.
+  `snippets.changed`, `context.pins.changed`, `goal.loop.changed`, and `work.changed`.
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace

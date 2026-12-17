@@ -537,13 +537,12 @@ export class DesktopSessionHost {
     try {
       const sessionId = ctx.sessionId;
       this.eventBus.publish('engine.output', { sessionId, output: record });
+      if (record.type === 'work_status' && record.work && typeof record.work === 'object') this.eventBus.publish('work.changed', { sessionId, work: record.work, action: record.action ?? null });
       const observed = integrationContextObservation(record);
       if (observed) ctx.contextUsage = observed;
       if (record.type === 'permission_prompt' && typeof record.permission_token === 'string') {
         ctx.permissionMeta.set(record.permission_token, { ...record, session_id: sessionId });
-        if (ctx.permissionMeta.size > MAX_WAITING_META) {
-          ctx.permissionMeta.delete(ctx.permissionMeta.keys().next().value);
-        }
+        if (ctx.permissionMeta.size > MAX_WAITING_META) ctx.permissionMeta.delete(ctx.permissionMeta.keys().next().value);
       }
       if (record.type === 'question_prompt' || record.type === 'question_settled'
         || record.type === 'permission_prompt' || record.type === 'tool_status'

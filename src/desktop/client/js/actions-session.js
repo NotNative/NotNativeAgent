@@ -513,7 +513,14 @@ export function installViewActions(app, actions) {
         const context = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
         data.context = context;
         data.contextLoaded = true;
-        if (!silent && state.selectedId === sessionId && state.view === 'context') app.renderCenterView();
+        if (context && Object.hasOwn(context, 'work')) data.work = context.work;
+        if (state.selectedId === sessionId && !state.newSession) {
+          if (state.view === 'context') {
+            if (!silent) app.renderCenterView();
+          } else if (state.view === 'chat') {
+            app.renderWorkPanel?.();
+          }
+        }
         app.renderTopbar();
         if (state.contextPopoverOpen) app.renderPopover();
       } catch (error) {

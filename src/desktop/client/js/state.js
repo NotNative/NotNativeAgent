@@ -54,6 +54,7 @@ export const state = {
   toasts: [],
   connection: 'connecting',
   composer: { drafts: new Map(), attachments: new Map(), modes: new Map(), attachmentNotice: null, skills: null },
+  workPanel: { collapsed: new Set(), editingGoal: new Set(), focusSelector: null },
   palette: {
     open: false, query: '', index: 0, entryCount: 0,
     loading: false, response: null, responseQuery: '', error: null, sequence: 0,
@@ -73,6 +74,7 @@ export function newSessionData(session = null) {
     live: null,
     steeringEcho: [],
     optimisticPrompt: null,
+    work: null,
     context: null,
     contextLoaded: false,
     trajectory: null,
