@@ -87,11 +87,11 @@ export function routeEvent(app, type, event) {
   if (type === 'session.created' || type === 'session.updated') {
     const session = event.session;
     const sessionId = session?.id ?? event.sessionId;
-    if (session) upsertSession(session);
+    const effective = session ? upsertSession(session) ?? session : null;
     if (session && state.sidebar.selectedSessionIds instanceof Set && isArchivedSession(session)) {
       state.sidebar.selectedSessionIds.delete(session.id);
     }
-    if (state.newSession && session?.id === state.newSession.id) state.newSession.session = session;
+    if (state.newSession && session?.id === state.newSession.id) state.newSession.session = effective;
     if (session && isArchivedSession(session) && state.selectedId === sessionId && reconcileSelectedSession()) {
       app.renderAll();
       scheduleOverviewRefresh(app);
@@ -99,11 +99,11 @@ export function routeEvent(app, type, event) {
     }
     const selected = state.selectedId === sessionId;
     const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
-    if (selected && session && data) {
+    if (selected && effective && data) {
       const priorStatus = data.status;
-      data.session = session;
-      if (Array.isArray(session.waiting)) data.waiting = session.waiting;
-      if (typeof session.status === 'string') data.status = session.status;
+      data.session = effective;
+      if (Array.isArray(effective.waiting)) data.waiting = effective.waiting;
+      if (typeof effective.status === 'string') data.status = effective.status;
       if (priorStatus !== data.status) {
         app.renderComposer();
         app.renderWaitingDock();
@@ -184,9 +184,9 @@ export function routeEvent(app, type, event) {
 function routeAuxiliaryEvent(app, type, event) {
   const { state } = app;
   if (type === 'attention.changed') {
-    if (event.session) upsertSession(event.session);
+    const effective = event.session ? upsertSession(event.session) ?? event.session : null;
     const data = state.sessionData.get(event.sessionId);
-    if (data && event.session) data.session = event.session;
+    if (data && effective) data.session = effective;
     app.renderSidebar();
     app.renderTopbar();
     handleAttentionEvent(app, event);

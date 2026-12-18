@@ -231,7 +231,10 @@ export function installNewSessionSendAction(app, actions) {
         const data = newSessionData(session);
         data.loaded = true;
         data.status = 'running';
-        data.optimisticPrompt = { content: resolved, attachments: attachmentDisplay(state, draft.id) };
+        data.optimisticPrompt = {
+          content: resolved, attachments: attachmentDisplay(state, draft.id),
+          baselineTurns: 0, baselineTurnId: null,
+        };
         state.sessionData.set(draft.id, data);
         state.composer.drafts.delete(draft.id);
         state.composer.attachments.delete(draft.id);

@@ -171,11 +171,14 @@ async function preparePromptContentAction(state, api, scopeId, content) {
 
 async function loadSkillsAction(state, api, sessionId) {
   if (state.composer.skillsLoadedFor === sessionId) return;
+  const currentSelection = () => state.selectedId === sessionId || state.newSession?.id === sessionId;
   try {
     const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/skills`);
+    if (!currentSelection()) return;
     state.composer.skills = result.skills ?? [];
     state.composer.skillsLoadedFor = sessionId;
   } catch {
+    if (!currentSelection()) return;
     state.composer.skills = [];
   }
 }

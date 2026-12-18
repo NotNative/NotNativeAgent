@@ -155,6 +155,7 @@ export function newSessionData(session = null) {
     live: null,
     steeringEcho: [],
     optimisticPrompt: null,
+    reloadRequested: false,
     work: null,
     context: null,
     contextLoaded: false,
@@ -188,17 +189,36 @@ export function findSession(sessionId) {
 }
 
 export function upsertSession(session) {
-  if (!session || !session.id) return;
+  if (!session || !session.id) return null;
   const index = state.sessions.findIndex((item) => item.id === session.id);
-  if (index >= 0) state.sessions[index] = session;
-  else state.sessions.push(session);
+  let effective = session;
+  if (index >= 0) {
+    const existing = state.sessions[index];
+    if (isStaleSessionSnapshot(existing, session)) effective = mergeVolatileSessionFields(existing, session);
+    state.sessions[index] = effective;
+  } else state.sessions.push(session);
   const data = state.sessionData.get(session.id);
   if (data) {
-    data.session = session;
+    data.session = effective;
     if (typeof session.status === 'string') data.status = session.status;
     if (Array.isArray(session.waiting)) data.waiting = session.waiting;
   }
-  if (state.newSession?.id === session.id) state.newSession.session = session;
+  if (state.newSession?.id === session.id) state.newSession.session = effective;
+  return effective;
+}
+
+function isStaleSessionSnapshot(existing, incoming) {
+  return Number.isFinite(existing?.updatedAt) && Number.isFinite(incoming?.updatedAt)
+    && existing.updatedAt > incoming.updatedAt;
+}
+
+function mergeVolatileSessionFields(existing, incoming) {
+  // Why: an in-flight HTTP snapshot must not roll back newer metadata received from another window's event.
+  const merged = { ...existing };
+  for (const key of ['status', 'waiting', 'contextUsage']) {
+    if (Object.hasOwn(incoming, key)) merged[key] = incoming[key];
+  }
+  return merged;
 }
 
 export function removeSession(sessionId) {

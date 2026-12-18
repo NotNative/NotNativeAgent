@@ -579,7 +579,13 @@ All state stays under `~/.nna` (or `NNA_HOME`):
 
 The service is authoritative. Each browser window keeps independent selection/view state
 and mirrors the canonical session list, transcript events, waiting items, and workspace
-results for the shared service.
+results for the shared service. Stale HTTP session snapshots keep newer metadata received
+from another window's events while refreshing live status and waiting fields. A reload
+requested while a transcript load is in flight runs after that load instead of being
+dropped, and an optimistic sent prompt stays visible with running status until a loaded
+transcript contains a newer turn. Superseded session selections do not re-render the newer
+selection or load its workspace panel twice, and late skill responses from another session
+are ignored.
 
 ## Deferred
 

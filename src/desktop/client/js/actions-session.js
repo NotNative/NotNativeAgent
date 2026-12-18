@@ -51,40 +51,12 @@ export function installSessionNavigationActions(app, actions) {
       const data = ensureSessionData(sessionId);
       data.scrollToBottom = true;
       await Promise.all([actions.loadSession(sessionId), actions.loadSkills(sessionId)]);
+      if (state.selectedId !== sessionId && state.newSession?.id !== sessionId) return;
       app.renderAll();
       if (state.right.open) await actions.loadRightTab();
     },
-    async loadSession(sessionId, options = {}) {
-      const data = ensureSessionData(sessionId);
-      if (data.loading) return;
-      data.loading = true;
-      data.error = null;
-      if (!options.silent) app.renderTranscript();
-      try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/messages`);
-        data.turns = result.turns ?? [];
-        data.outcome = result.outcome ?? null;
-        data.waiting = result.waiting ?? [];
-        data.queue = result.queue?.items ?? [];
-        data.session = result.session;
-        data.status = result.session?.status ?? data.status;
-        data.loaded = true;
-        data.live = null;
-        data.optimisticPrompt = null;
-        data.steeringEcho = [];
-        upsertSession(result.session);
-        void actions.loadContext(true, true);
-        if (state.selectedId === sessionId && !state.newSession && (state.view === 'context' || state.contextPopoverOpen)) {
-          void actions.loadContextSources(Boolean(data.sourcesLoaded), true);
-        }
-      } catch (error) {
-        data.error = error.message || error.code;
-      } finally {
-        data.loading = false;
-        if (state.selectedId === sessionId) {
-          app.renderAll();
-        }
-      }
+    loadSession(sessionId, options = {}) {
+      return loadSessionAction(app, actions, sessionId, options);
     },
     scheduleSessionReload(sessionId) {
       if (state.selectedId !== sessionId) return;
@@ -98,6 +70,58 @@ export function installSessionNavigationActions(app, actions) {
       refreshTimers.set(sessionId, timer);
     },
   });
+}
+
+async function loadSessionAction(app, actions, sessionId, options = {}) {
+  const { state, api } = app;
+  const data = ensureSessionData(sessionId);
+  if (data.loading) {
+    data.reloadRequested = true;
+    return;
+  }
+  data.loading = true;
+  data.reloadRequested = false;
+  data.error = null;
+  if (!options.silent) app.renderTranscript();
+  try {
+    const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/messages`);
+    const turns = result.turns ?? [];
+    const session = upsertSession(result.session) ?? result.session;
+    const pendingOptimistic = data.optimisticPrompt && !transcriptAdvanced(data.optimisticPrompt, turns)
+      ? data.optimisticPrompt : null;
+    data.turns = turns;
+    data.outcome = result.outcome ?? null;
+    data.waiting = result.waiting ?? [];
+    data.queue = result.queue?.items ?? [];
+    data.session = session;
+    data.status = pendingOptimistic ? 'running' : (session?.status ?? data.status);
+    data.loaded = true;
+    data.live = null;
+    data.optimisticPrompt = pendingOptimistic;
+    data.steeringEcho = [];
+    void actions.loadContext(true, true);
+    if (state.selectedId === sessionId && !state.newSession && (state.view === 'context' || state.contextPopoverOpen)) {
+      void actions.loadContextSources(Boolean(data.sourcesLoaded), true);
+    }
+  } catch (error) {
+    data.error = error.message || error.code;
+  } finally {
+    data.loading = false;
+    if (state.selectedId === sessionId) {
+      app.renderAll();
+    }
+    if (data.reloadRequested) {
+      data.reloadRequested = false;
+      void actions.loadSession(sessionId, { silent: true });
+    }
+  }
+}
+
+function transcriptAdvanced(optimistic, turns) {
+  const baselineTurns = Number.isSafeInteger(optimistic?.baselineTurns) ? optimistic.baselineTurns : 0;
+  const baselineTurnId = typeof optimistic?.baselineTurnId === 'string' ? optimistic.baselineTurnId : null;
+  const lastTurnId = turns.at(-1)?.id ?? null;
+  return turns.length > baselineTurns || lastTurnId !== baselineTurnId;
 }
 
 function resetChangesPanelState(right) {
@@ -128,7 +152,11 @@ export function installConversationActions(app, actions) {
         state.composer.drafts.set(sessionId, '');
         state.composer.attachments.set(sessionId, []);
         clearComposerLists(state, sessionId);
-        data.optimisticPrompt = { content, attachments: attachmentDisplay(state, sessionId, attachments) };
+        data.optimisticPrompt = {
+          content, attachments: attachmentDisplay(state, sessionId, attachments),
+          baselineTurns: data.turns?.length ?? 0,
+          baselineTurnId: data.turns?.at(-1)?.id ?? null,
+        };
         data.live = null;
         data.steeringEcho = [];
         data.status = 'running';
