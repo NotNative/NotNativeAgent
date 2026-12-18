@@ -98,3 +98,15 @@ LLM analysis, so an unavailable NNM server cannot stall the active NNA turn.
 
 This mechanism is distinct from LM Studio prompt/KV caching. Provider cache tuning can improve
 prefill cost further, but NNA does not currently assume a particular host's caching behavior.
+
+## Prefix-stable context projection
+
+The provider request keeps one leading system message assembled from session-stable policy, tool
+catalog, skill catalog, pinned context, project guidance, attachments, and active skills.
+Per-step system-channel notices that can change during a turn—conversation work state, active tool
+constraints, cold session evidence, recalled memory, hook context, active-turn checkpoints, and
+machine-derived completion evidence—are projected after the append-only transcript as tagged
+`nna-context-notice` messages. The durable context keeps its original provenance, trust, and order;
+only the wire position and role change. Provider caching remains an optimization rather than a
+correctness dependency: recovery hints that must stay in leading authoritative policy still refresh
+the leading system message deliberately.

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { resolveManifest } from '../src/config.js';
+import { CONTEXT_NOTICE_PREFIX } from '../src/context.js';
 import { ModelRouter } from '../src/provider/router.js';
 import { RoutedSemanticReviewer } from '../src/provider/model-reviewer.js';
 import { TypedSessionEngine as SessionEngine } from './typed-provider-fixture.js';
@@ -827,6 +828,31 @@ test('AC-TURN-03 safe read is reviewed, executed, reinjected, and completed', as
   assert.equal(engine.transcript.filter((item) => item.type === 'tool_result' && item.toolName !== 'turn_finish').length, 1);
 });
 
+test('successful tool continuation keeps the leading system prefix stable while completion evidence trails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-prefix-stable-tool-'));
+  await writeFile(join(root, 'note.txt'), 'stable prefix fixture', 'utf8');
+  const requests = [];
+  const provider = { count: 0, async *stream(request) {
+    this.count += 1;
+    requests.push(request);
+    if (this.count === 1) { yield* toolFragments('read-prefix', 'fs_read_text', { path: 'note.txt' }); return; }
+    yield { type: 'text', text: 'Read it.' };
+    yield { type: 'terminal', finishReason: 'stop', usage: null };
+  } };
+  const engine = new SessionEngine({ config: manifest(root), providerFactory: () => provider });
+  await engine.initialize();
+  const result = await engine.submit({ request_id: 'prefix-turn', content: 'Read note.txt' }, 'operator');
+  assert.equal(result.outcome, 'completed');
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].messages[0].role, 'system');
+  assert.equal(requests[1].messages[0].content, requests[0].messages[0].content,
+    'a successful tool step does not rewrite the cached system prefix');
+  const evidence = requests[1].messages.findLast((message) => message.role === 'user'
+    && message.content.startsWith(CONTEXT_NOTICE_PREFIX)
+    && message.content.includes('Machine-derived completion evidence'));
+  assert.ok(evidence, 'completion evidence remains model-visible as a trailing context notice');
+});
+
 test('Prompt posture reaches mandatory review and requires an operator decision for a safe tool', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-prompt-posture-'));
   await writeFile(join(root, 'note.txt'), 'prompt posture', 'utf8');
@@ -998,8 +1024,8 @@ test('schema repair constraints are injected into the next model continuation', 
   const provider = new TwoStepProvider(
     { name: 'fs_glob', args: { path: '.' } },
     (request) => {
-      const constraint = request.messages.find((item) => item.role === 'system'
-        && item.content.includes('Active tool constraints'));
+      const constraint = request.messages.find((item) => String(item.content).includes('Active tool constraints'));
+      assert.equal(constraint.role, 'user');
       assert.match(constraint.content, /"kind":"schema_repair"/u);
       assert.match(constraint.content, /required argument \\"pattern\\" is missing/u);
       assert.match(constraint.content, /same invalid request shape/u);
@@ -1022,8 +1048,8 @@ test('typed prerequisite recovery exposes its exact tool on the next provider st
       const visible = request.tools.map((item) => item.function.name);
       assert.ok(visible.includes('fs_directory'));
       assert.ok(!visible.includes('fs_copy_file'));
-      const constraint = request.messages.find((item) => item.role === 'system'
-        && item.content.includes('Active tool constraints'));
+      const constraint = request.messages.find((item) => String(item.content).includes('Active tool constraints'));
+      assert.equal(constraint.role, 'user');
       assert.match(constraint.content, /"required_tool":"fs_directory"/u);
       assert.match(constraint.content, /"required_path":"missing"/u);
     },
@@ -1326,7 +1352,7 @@ test('registry exposes workspace operations and packaged self-guidance', async (
   assert.deepEqual(registry.snapshot().map((item) => item.name).sort(), [
     'code_diagnostics',
     'fs_copy_file', 'fs_create_directory', 'fs_delete_file', 'fs_directory', 'fs_edit_lines', 'fs_edit_text', 'fs_glob', 'fs_list', 'fs_list_directory', 'fs_metadata', 'fs_move_file', 'fs_read', 'fs_read_lines', 'fs_read_text', 'fs_search_text', 'fs_write_text', 'git_inspect',
-    'image_inspect', 'nna_diagnose_turn', 'nna_list_sessions', 'nna_read_guidance', 'nna_search_guidance', 'process_run', 'project_verify', 'ref_inspect', 'ref_store', 'shell_run', 'system_time', 'tool_search', 'web_browse', 'web_fetch', 'web_search',
+    'image_inspect', 'nna_diagnose_turn', 'nna_inspect_session', 'nna_list_sessions', 'nna_read_guidance', 'nna_search_guidance', 'process_run', 'project_verify', 'ref_inspect', 'ref_store', 'shell_run', 'system_time', 'tool_search', 'web_browse', 'web_fetch', 'web_search',
   ]);
   assert.equal(registry.snapshot().every((item) => Number.isSafeInteger(item.maxOutputBytes) && item.maxOutputBytes > 0), true);
 });

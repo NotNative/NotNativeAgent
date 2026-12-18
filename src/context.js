@@ -6,6 +6,21 @@ import { hostEnvironmentInstruction } from './reliability/host-environment.js';
 import { boundedReasoningContinuations } from './reliability/reasoning-continuity.js';
 import { toolLifecycleStatus, toolReviewOutcome } from './tools/tool-result-contract.js';
 
+// Why: openai-compatible strict chat templates receive one leading system message,
+// so system-channel notices that change between steps are projected as trailing
+// tagged context notices instead. Their provenance, trust, and content stay
+// unchanged; only wire position moves so the provider cache keeps the prefix.
+export const CONTEXT_NOTICE_PREFIX = '<nna-context-notice>';
+const VOLATILE_SYSTEM_PROVENANCES = new Set([
+  'cold_session_evidence', 'conversation_work', 'active_tool_constraints', 'engine_active_checkpoint',
+]);
+const VOLATILE_SYSTEM_PROVENANCE_PREFIXES = Object.freeze(['memory:', 'hook:']);
+
+function isVolatileSystemNotice(provenance) {
+  return typeof provenance === 'string' && (VOLATILE_SYSTEM_PROVENANCES.has(provenance)
+    || VOLATILE_SYSTEM_PROVENANCE_PREFIXES.some((prefix) => provenance.startsWith(prefix)));
+}
+
 export function buildContext(config, transcript, currentContent, enrichment = {}, maxBytes = config.limits.maxContextBytes) {
   // Why: a non-finite bound silently disables the final cap (every comparison is false),
   // turning the bounded hot set into an unbounded payload; measure-only callers pass a
@@ -21,26 +36,19 @@ export function buildContext(config, transcript, currentContent, enrichment = {}
   }
   const messages = [];
   const attachments = latestAttachments(transcript);
+  // Why: provider prompt caches match from the first differing byte. Keep every
+  // session-stable system block ahead of the append-only transcript, and leave
+  // per-step context notices after it so work-state, memory, hook, or recovery
+  // changes cannot invalidate the cached conversation prefix.
   messages.push(enginePolicyMessage(config));
   if (config.applicationPolicy) {
     messages.push({ role: 'system', content: config.applicationPolicy, provenance: 'application_policy', trust: 'host' });
   }
   for (const pin of enrichment.pinnedContext ?? []) messages.push(pinnedContextMessage(pin));
   if (enrichment.skillCatalog?.length > 0) messages.push(skillCatalogMessage(enrichment.skillCatalog));
-  if (enrichment.work?.goal || enrichment.work?.tasks?.length > 0) {
-    messages.push(conversationWorkMessage(enrichment.work, enrichment.workCadence));
-  }
-  if (enrichment.toolConstraints?.length > 0) messages.push(toolConstraintsMessage(enrichment.toolConstraints));
-  appendTranscriptMessages(messages, activeContextRecords(transcript));
-  if (enrichment.reasoningRecoveryContinuation) {
-    messages.push(reasoningRecoveryMessage(enrichment.reasoningRecoveryContinuation));
-  }
-  if (enrichment.coldEvidence) messages.push(coldEvidenceMessage(enrichment.coldEvidence));
-  for (const item of attachments) messages.push(attachmentMessage(item));
-  for (const item of enrichment.memory ?? []) messages.push(memoryMessage(item));
-  for (const item of enrichment.hooks ?? []) messages.push(hookMessage(item));
-  addProjectContext(messages, enrichment);
   for (const item of enrichment.skills ?? []) messages.push(activeSkillMessage(item));
+  addProjectContext(messages, enrichment);
+  for (const item of attachments) messages.push(attachmentMessage(item));
   // Why: the same attachment reaches context through the persisted fact channel and the
   // turn enrichment; deduplicating by id keeps one authoritative observation instead of
   // paying its bytes twice against the budget.
@@ -50,6 +58,17 @@ export function buildContext(config, transcript, currentContent, enrichment = {}
     attachmentIds.add(item.id);
     messages.push(attachmentMessage(item));
   }
+  appendTranscriptMessages(messages, activeContextRecords(transcript));
+  if (enrichment.work?.goal || enrichment.work?.tasks?.length > 0) {
+    messages.push(conversationWorkMessage(enrichment.work, enrichment.workCadence));
+  }
+  if (enrichment.toolConstraints?.length > 0) messages.push(toolConstraintsMessage(enrichment.toolConstraints));
+  if (enrichment.reasoningRecoveryContinuation) {
+    messages.push(reasoningRecoveryMessage(enrichment.reasoningRecoveryContinuation));
+  }
+  if (enrichment.coldEvidence) messages.push(coldEvidenceMessage(enrichment.coldEvidence));
+  for (const item of enrichment.memory ?? []) messages.push(memoryMessage(item));
+  for (const item of enrichment.hooks ?? []) messages.push(hookMessage(item));
   if (currentContent.length > 0) messages.push({ role: 'user', content: currentContent, provenance: 'authenticated_submission', trust: 'operator' });
   applyReasoningContinuations(messages, enrichment.reasoningContinuations, maxBytes);
   enforceBudget(messages, maxBytes);
@@ -262,15 +281,23 @@ export function toProviderMessages(context, route = null) {
     // the OpenAI-compatible message contract. Authority distinctions are rendered into the
     // message content before this wire projection; sending private extensions breaks strict hosts.
     const {
-      provenance: _provenance, trust: _trust,
+      provenance, trust: _trust,
       _nnaReasoningProvider: provider, _nnaReasoningModel: model,
       reasoning_content: reasoningContent, ...message
     } = item;
     const sameRoute = route?.reasoningMode !== 'off'
       && provider && model && provider === route?.profile?.id && model === route?.model;
-    const projected = sameRoute && typeof reasoningContent === 'string'
-      ? { ...message, reasoning_content: reasoningContent }
-      : message;
+    const notice = isVolatileSystemNotice(provenance) && message.role === 'system';
+    const role = notice ? 'user' : message.role;
+    const content = notice && typeof message.content === 'string'
+      ? `${CONTEXT_NOTICE_PREFIX}\n${message.content}\n</nna-context-notice>`
+      : message.content;
+    const projected = {
+      ...message,
+      content,
+      ...(role === message.role ? {} : { role }),
+      ...(sameRoute && typeof reasoningContent === 'string' ? { reasoning_content: reasoningContent } : {}),
+    };
     // Why: an assistant message with neither content nor tool calls is rejected by
     // strict hosts with a 400, turning a history-shape edge case (unpaired tool calls,
     // a projected-away reasoning continuation) into a hard turn failure.
@@ -280,6 +307,17 @@ export function toProviderMessages(context, route = null) {
     }
     return projected;
   }).filter((message) => message !== null);
+}
+
+/** Trailing machine-derived notice: authoritative context, but not leading prompt policy. */
+export function appendContinuationNotice(context, notice) {
+  if (!notice) return context;
+  const message = Object.freeze({
+    role: 'user',
+    content: `${CONTEXT_NOTICE_PREFIX}\n${notice}\n</nna-context-notice>`,
+    provenance: 'engine_continuation_notice', trust: 'kernel_continuation',
+  });
+  return Object.freeze([...context, message]);
 }
 
 export function appendRecoveryHint(context, hint) {

@@ -13,7 +13,7 @@ import {
 } from '../src/desktop/client/js/work-panel.js';
 import { state } from '../src/desktop/client/js/state.js';
 import { routeEvent } from '../src/desktop/client/js/events.js';
-import { TypedSessionEngine } from './typed-provider-fixture.js';
+import { TypedSessionEngine, isOperatorUserMessage } from './typed-provider-fixture.js';
 
 const GOAL = {
   id: 'goal_panel', objective: 'Ship the live work panel', status: 'active',
@@ -32,7 +32,7 @@ function replyProvider() {
 function workProvider() {
   return () => ({
     async *stream(request) {
-      const lastUserIndex = request.messages.findLastIndex((message) => message.role === 'user');
+      const lastUserIndex = request.messages.findLastIndex(isOperatorUserMessage);
       const hasTool = request.messages.slice(lastUserIndex + 1).some((message) => message.role === 'tool');
       if (!hasTool) {
         const args = {

@@ -73,12 +73,13 @@ test('generated system guidance follows identity while retaining injected envelo
       catalogSnapshot: () => [{ name: 'fs_read' }, { name: 'tool_search' }],
     },
   }, { model: 'fixture', maxOutputTokens: 1024 }, context);
-  assert.equal(request.messages.length, 2);
+  assert.equal(request.messages.length, 3);
   assert.equal(request.messages[0].role, 'system');
   assert.match(request.messages[0].content, /^identity\n\ndialect guidance/iu);
-  assert.match(request.messages[0].content,
-    /^identity\n\ndialect guidance\n\nvolatile work state\n\nInstalled tool names/iu);
-  assert.equal(request.messages[1].content, 'inspect');
+  assert.match(request.messages[0].content, /^identity\n\ndialect guidance\n\nInstalled tool names/iu);
+  assert.equal(request.messages[1].role, 'user');
+  assert.match(request.messages[1].content, /nna-context-notice[^]*volatile work state/iu);
+  assert.equal(request.messages[2].content, 'inspect');
   assert.equal(request.messages.filter((item) => item.role === 'system').length, 1);
   const envelope = measureProviderEnvelope(request, context);
   assert.equal(envelope.sections.find((item) => item.id === 'request.injected_system').items, 2);

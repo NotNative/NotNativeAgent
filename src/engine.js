@@ -430,7 +430,8 @@ export class SessionEngine {
     const supervisorHint = this.reliability.hint(behavioralAction) ?? this.reliability.hint(progress.action);
     const outcomeHint = reviewerCompletionHint(active.reviewerCompletion);
     return { continue: true,
-      hint: [composeToolContinuationHint(items, trustedHandoff, supervisorHint, this.tools), outcomeHint, completionEvidenceHint(active.completionEvidence)].filter(Boolean).join('\n\n'),
+      hint: [composeToolContinuationHint(items, trustedHandoff, supervisorHint, this.tools), outcomeHint].filter(Boolean).join('\n\n'),
+      notice: completionEvidenceHint(active.completionEvidence),
       forceCompact: progress.action?.action === 'compact' || behavioralAction?.action === 'compact' };
   }
   async #afterTextStep(active) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { awaitEngineAttention } from './attention.js';
 import { applyPendingConfiguration } from '../runtime-config.js';
-import { appendRecoveryHint } from '../context.js';
+import { appendContinuationNotice, appendRecoveryHint } from '../context.js';
 import { ContractError } from '../ids.js';
 
 // Why: bound the model-step loop by wall-clock so a runaway continuation cannot spend
@@ -114,6 +114,7 @@ export async function runModelStepLoop(engine, active, initialContext, dependenc
     applyPendingConfiguration(engine, active);
     context = await dependencies.prepareContext(engine.transcript, '', active, result.forceCompact);
     context = appendRecoveryHint(context, result.hint);
+    context = appendContinuationNotice(context, result.notice);
   }
   const detail = limitDetail(engine, active, 'model_step_limit', limits().maxModelSteps);
   return dependencies.finalize('limit_reached', limitText(engine, active, detail), detail, { emitText: true });

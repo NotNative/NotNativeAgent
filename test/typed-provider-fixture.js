@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { SessionEngine } from '../src/engine.js';
+import { CONTEXT_NOTICE_PREFIX } from '../src/context.js';
 
 let declarationSequence = 0;
+
+export function isOperatorUserMessage(message) {
+  return message?.role === 'user'
+    && !(typeof message.content === 'string' && message.content.startsWith(CONTEXT_NOTICE_PREFIX));
+}
 
 export class TypedSessionEngine extends SessionEngine {
   constructor(options) {
@@ -53,7 +59,7 @@ export function typedTerminalProvider(provider, pending = new Map()) {
 
 function pendingDeclarationId(messages = []) {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === 'user') break;
+    if (isOperatorUserMessage(messages[index])) break;
     const call = messages[index]?.tool_calls?.find((item) => item?.function?.name === 'turn_finish');
     if (call) return call.id;
   }
@@ -66,7 +72,7 @@ function supportsFinish(request) {
 
 function currentTurnDeclared(messages = []) {
   let latestUser = -1;
-  for (let index = 0; index < messages.length; index += 1) if (messages[index]?.role === 'user') latestUser = index;
+  for (let index = 0; index < messages.length; index += 1) if (isOperatorUserMessage(messages[index])) latestUser = index;
   return messages.slice(latestUser + 1).some((message) => message?.tool_calls
     ?.some((call) => call.function?.name === 'turn_finish'));
 }

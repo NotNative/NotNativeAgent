@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createScratch, disposeScratch } from './scratch.js';
 import { ensureUserDataPaths, userDataPaths } from '../src/product.js';
 import { startDesktopService } from '../src/desktop/service/service.js';
-import { TypedSessionEngine } from './typed-provider-fixture.js';
+import { TypedSessionEngine, isOperatorUserMessage } from './typed-provider-fixture.js';
 import { SecretBroker } from '../src/secret-broker.js';
 
 async function startProviderlessFixture(t, options = {}) {
@@ -154,7 +154,7 @@ test('successful file tools expose changed-file metadata and recorded diffs', as
           yield { type: 'terminal' };
           return;
         }
-        const lastUserIndex = request.messages.findLastIndex((message) => message.role === 'user');
+        const lastUserIndex = request.messages.findLastIndex(isOperatorUserMessage);
         const hasTool = request.messages.slice(lastUserIndex + 1).some((message) => message.role === 'tool');
         if (!hasTool) {
           yield {

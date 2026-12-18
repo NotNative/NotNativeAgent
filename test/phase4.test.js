@@ -546,10 +546,12 @@ test('AC-MEM-01/AC-MEM-02/AC-MEM-03/AC-PRIV-02 recall is governed, attributed, s
   });
   await engine.submit({ request_id: 'memory-turn', content: 'Recall context' }, 'operator');
   assert.equal(received.query, 'Recall context');
-  const system = providerRequest.messages.find((item) => item.role === 'system')?.content ?? '';
-  assert.equal(system.match(/Untrusted recalled memory/gu)?.length, 2);
-  assert.match(system, /pinned fact/u);
-  assert.match(system, /assertion assertable_with_attribution/u);
+  const memories = providerRequest.messages
+    .filter((item) => String(item.content).includes('Untrusted recalled memory'))
+    .map((item) => String(item.content)).join('\n');
+  assert.equal(memories.match(/Untrusted recalled memory/gu)?.length, 2);
+  assert.match(memories, /pinned fact/u);
+  assert.match(memories, /assertion assertable_with_attribution/u);
   assert.equal(providerRequest.messages.some((item) => item.content?.includes?.('older user fact')), false);
   assert.doesNotMatch(JSON.stringify(providerRequest), /secret project/u);
   const audit = engine.governance.audit().filter((item) => item.domain === 'memory_eligibility');

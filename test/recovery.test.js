@@ -21,6 +21,7 @@ import { recoverContentFreeCompletion, recoverProviderContextLimit, recoverReaso
 import { updateToolFailures } from '../src/engine/tool-failures.js';
 import { manifestFromConfig, withRecoverySettings } from '../src/provider/route-configuration.js';
 import { buildConversationTextLane } from '../src/conversation-text-lane.js';
+import { CONTEXT_NOTICE_PREFIX } from '../src/context.js';
 
 class SessionEngine extends RuntimeSessionEngine {
   constructor(options) {
@@ -50,7 +51,9 @@ function typedProvider(provider) {
 function currentTurnDeclared(messages = []) {
   let latestUser = -1;
   for (let index = 0; index < messages.length; index += 1) {
-    if (messages[index].role === 'user') latestUser = index;
+    const message = messages[index];
+    const notice = typeof message.content === 'string' && message.content.startsWith(CONTEXT_NOTICE_PREFIX);
+    if (message.role === 'user' && !notice) latestUser = index;
   }
   return messages.slice(latestUser + 1).some((message) => message.tool_calls
     ?.some((call) => call.function?.name === 'turn_finish'));

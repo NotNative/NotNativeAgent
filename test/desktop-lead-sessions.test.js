@@ -21,14 +21,14 @@ import { renderNewSession } from '../src/desktop/client/js/new-session.js';
 import { installSessionRoleActions } from '../src/desktop/client/js/actions-session.js';
 import { installNewSessionActions } from '../src/desktop/client/js/actions-core.js';
 import { state } from '../src/desktop/client/js/state.js';
-import { TypedSessionEngine } from './typed-provider-fixture.js';
+import { TypedSessionEngine, isOperatorUserMessage } from './typed-provider-fixture.js';
 
 function leadProvider(capture) {
   return () => ({
     async *stream(request) {
       const messages = request.messages ?? [];
       const tools = (request.tools ?? []).map((item) => item.function?.name);
-      const lastUserIndex = messages.findLastIndex((message) => message.role === 'user');
+      const lastUserIndex = messages.findLastIndex(isOperatorUserMessage);
       const lastUser = String(messages[lastUserIndex]?.content ?? '');
       const hasTool = messages.slice(lastUserIndex + 1).some((message) => message.role === 'tool');
       const isLead = tools.includes(LEAD_DELEGATE_TOOL_NAME);
