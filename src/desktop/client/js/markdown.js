@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 const PLACEHOLDER = '\u0000CODE';
 const WRAP_STORAGE_KEY = 'nna.desktop.markdown.codeWrap';
+export const MARKDOWN_CACHE_LIMIT = 300;
+const MARKDOWN_CACHE_MAX_CHARS = 64000;
+// Why: long transcripts re-render live turns on each stream update; bounded caching keeps earlier markdown parsing off the hot path.
+const markdownCache = new Map();
 const BARE_DOMAIN_RE = /(?<![A-Za-z0-9@/=.\\-])((?:www\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:com|org|net|io|dev|ai|ua)(?::\d{1,5})?(?:[/?#](?:[^\s<>&]|&amp;)*)?)/gu;
 const BARE_LOOPBACK_RE = /(?<![A-Za-z0-9@/=.\\-])((?:localhost|127\.0\.0\.1):\d{1,5}(?:[/?#](?:[^\s<>&]|&amp;)*)?)/gu;
 const BARE_HTTP_RE = /https?:\/\/(?:[^\s<>&]|&amp;)+/gu;
@@ -33,13 +37,35 @@ export function saveCodeWrapState(wrapped, storage = defaultStorage()) {
   }
 }
 
+export function markdownCacheSize() {
+  return markdownCache.size;
+}
+
+export function clearMarkdownCache() {
+  markdownCache.clear();
+}
+
 export function renderMarkdown(source) {
   const text = typeof source === 'string' ? source.replace(/\r\n/gu, '\n') : '';
   if (!text) return '';
   const wrapped = readCodeWrapState();
+  const cacheKey = `${wrapped ? 'wrapped' : 'plain'}:${text}`;
+  const cacheable = text.length <= MARKDOWN_CACHE_MAX_CHARS;
+  if (cacheable && markdownCache.has(cacheKey)) {
+    const hit = markdownCache.get(cacheKey);
+    markdownCache.delete(cacheKey);
+    markdownCache.set(cacheKey, hit);
+    return hit;
+  }
   const { lines, blocks } = extractFences(text, wrapped);
-  const html = renderBlocks(lines, blocks);
-  return restorePlaceholders(html, blocks);
+  const html = restorePlaceholders(renderBlocks(lines, blocks), blocks);
+  if (cacheable) {
+    markdownCache.set(cacheKey, html);
+    while (markdownCache.size > MARKDOWN_CACHE_LIMIT) {
+      markdownCache.delete(markdownCache.keys().next().value);
+    }
+  }
+  return html;
 }
 
 function extractFences(text, wrapped) {

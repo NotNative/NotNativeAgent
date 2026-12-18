@@ -181,7 +181,12 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   and expandable tool rows with arguments,
   result, reviewer detail, inline diffs, and changed-file links. Expansion state uses turn
   and sealed tool-request identities, so open groups and tool details survive live updates
-  and turn settlement; duplicate tool updates keep one row.
+  and turn settlement; duplicate tool updates keep one row. Transcript re-renders keep the
+  bottom pinned while following a live turn and preserve the top visible turn across
+  rebuilding when scrolled up; rendered markdown is cached within a bounded cache and
+  offscreen turns use content-visibility. Large diffs show the first 800 lines in the
+  transcript inline diff and Changes viewer with a Render full diff control instead of
+  building every line at once.
   Per-turn changed files open a turn review surface in the Changes panel with the turn's
   file list, previous/next file and next-unreviewed navigation, unified-diff hunk
   previous/next controls with active-hunk highlight, and a local reviewed mark per file

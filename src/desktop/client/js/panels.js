@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount } from './dom.js';
 import { renderFiles } from './files-panel.js';
-import { renderDiffLines } from './transcript.js';
+import { expandRenderedDiff, renderDiffLines } from './transcript.js';
 import { actionStatusLabel } from './actions-project-actions.js';
 import { renderBrowserPanel } from './browser-panel.js';
 import { renderSourceControlCard } from './source-control.js';
@@ -263,6 +263,7 @@ function renderChangeRow(app, file) {
 }
 
 function renderDiffViewer(app, diff) {
+  const diffKey = `panel:${app.state.selectedId ?? ''}:${diff.source ?? 'git'}:${diff.path}`;
   return h('div', { class: 'diff-viewer', attrs: { role: 'region', 'aria-label': `Diff for ${diff.path}` } },
     h('div', { class: 'diff-viewer-head' },
       h('span', { class: 'diff-viewer-path', title: diff.path }, diff.path),
@@ -280,7 +281,12 @@ function renderDiffViewer(app, diff) {
             void (diff.source === 'recorded' ? app.actions.openRecordedDiff(diff.path) : app.actions.openDiff(diff.path));
           } },
         }, icon('refresh', 12), 'Retry'))
-        : diff.diff ? renderDiffLines(diff.diff, { label: `Diff for ${diff.path}` })
+        : diff.diff ? renderDiffLines(diff.diff, {
+          label: `Diff for ${diff.path}`,
+          expanded: app.state.expandedDiffs?.has?.(diffKey) === true,
+          expandLabel: `Render full diff for ${diff.path}`,
+          onExpand: () => expandRenderedDiff(app, diffKey, 'panel'),
+        })
           : h('div', { class: 'panel-empty', attrs: { role: 'status' } }, 'No textual diff is available.'));
 }
 

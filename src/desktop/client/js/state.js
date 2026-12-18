@@ -52,6 +52,7 @@ export const state = {
   openGroups: new Set(),
   collapsedGroups: new Set(),
   expandedCalls: new Set(),
+  expandedDiffs: new Set(),
   diffCache: new Map(),
   sidebar: {
     mobileOpen: false, showArchive: storedSidebarCollapse.archiveExpanded,

@@ -8,13 +8,15 @@ import {
 import { messagePinFor } from './context-pins.js';
 import { isSessionBusy, messageBoundaryId } from './message-actions.js';
 
+export const FOLLOW_BOTTOM_THRESHOLD_PX = 140;
+export const LARGE_DIFF_LINE_LIMIT = 800;
+const MAX_EXPANDED_DIFFS = 100;
+
 export function renderTranscript(container, app) {
   const { state } = app;
   if (!state.selectedId || state.newSession) return;
   const data = state.sessionData.get(state.selectedId);
   if (!data) return;
-  const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 140;
-  const forceBottom = data.scrollToBottom === true;
   if (data.loading && !data.loaded) {
     mount(container, h('div', { class: 'transcript-state' }, h('span', { class: 'spinner' }), 'Loading conversation…'));
     return;
@@ -33,6 +35,9 @@ export function renderTranscript(container, app) {
     mount(container, renderSessionEmpty(data));
     return;
   }
+  const forceBottom = data.scrollToBottom === true;
+  const nearBottom = isNearBottom(container);
+  const anchor = forceBottom || nearBottom ? null : captureTranscriptAnchor(container);
   const nodes = [];
   data.turns.forEach((turn, index) => {
     nodes.push(renderTurn(turn, index, app, data));
@@ -45,12 +50,70 @@ export function renderTranscript(container, app) {
     nodes.push(renderUserRow(app, data, echo, true, -1));
   }
   mount(container, h('div', { class: 'transcript-list' }, nodes));
-  if (forceBottom) {
+  if (forceBottom || nearBottom) {
     data.scrollToBottom = false;
     container.scrollTop = container.scrollHeight;
-  } else if (nearBottom) {
-    container.scrollTop = container.scrollHeight;
+  } else if (anchor) {
+    restoreTranscriptAnchor(container, anchor);
   }
+}
+
+function isNearBottom(container) {
+  const height = Number(container.scrollHeight) || 0;
+  const top = Number(container.scrollTop) || 0;
+  const view = Number(container.clientHeight) || 0;
+  return height - top - view < FOLLOW_BOTTOM_THRESHOLD_PX;
+}
+
+function listTurnElements(container) {
+  const nodes = container.querySelectorAll?.('.turn');
+  return nodes ? Array.from(nodes).filter((node) => node?.dataset?.turnId) : [];
+}
+
+export function captureTranscriptAnchor(container) {
+  const scrollTop = Number(container.scrollTop) || 0;
+  const containerTop = container.getBoundingClientRect?.().top;
+  if (!Number.isFinite(containerTop)) return { scrollTop };
+  for (const turn of listTurnElements(container)) {
+    const rect = turn.getBoundingClientRect?.();
+    if (!rect) continue;
+    if (rect.bottom <= containerTop + 1) continue;
+    return { turnId: turn.dataset.turnId, offsetTop: rect.top - containerTop, scrollTop };
+  }
+  return { scrollTop };
+}
+
+export function restoreTranscriptAnchor(container, anchor) {
+  if (!anchor) return false;
+  if (anchor.turnId) {
+    const target = listTurnElements(container).find((turn) => turn.dataset.turnId === anchor.turnId);
+    const containerTop = container.getBoundingClientRect?.().top;
+    const rect = target?.getBoundingClientRect?.();
+    if (rect && Number.isFinite(containerTop) && Number.isFinite(anchor.offsetTop)) {
+      const delta = rect.top - containerTop - anchor.offsetTop;
+      if (Math.abs(delta) >= 0.5) {
+        container.scrollTop = Math.max(0, (Number(container.scrollTop) || 0) + delta);
+      }
+      return true;
+    }
+  }
+  if (Number.isFinite(anchor.scrollTop)) {
+    container.scrollTop = anchor.scrollTop;
+    return true;
+  }
+  return false;
+}
+
+export function expandRenderedDiff(app, key, target = 'transcript') {
+  if (!app?.state) return false;
+  if (!(app.state.expandedDiffs instanceof Set)) app.state.expandedDiffs = new Set();
+  app.state.expandedDiffs.add(key);
+  while (app.state.expandedDiffs.size > MAX_EXPANDED_DIFFS) {
+    app.state.expandedDiffs.delete(app.state.expandedDiffs.values().next().value);
+  }
+  if (target === 'panel') app.renderRightPanel?.();
+  else app.renderTranscript?.();
+  return true;
 }
 
 function renderSessionEmpty(data) {
@@ -337,18 +400,28 @@ function renderInlineDiff(data, sessionId, path, app) {
   if (cached.loading) return h('div', { class: 'inline-diff loading' }, 'Loading diff…');
   if (cached.error) return h('div', { class: 'inline-diff error' }, cached.error);
   if (!cached.diff) return h('div', { class: 'inline-diff empty' }, 'No textual diff is available for this file.');
+  const diffKey = `inline:${key}`;
   return h('div', { class: 'inline-diff' },
     h('div', { class: 'inline-diff-head' }, h('span', null, path), cached.source === 'recorded' ? h('span', { class: 'badge' }, 'NNA recorded') : null),
-    renderDiffLines(cached.diff));
+    renderDiffLines(cached.diff, {
+      label: path,
+      expanded: app.state.expandedDiffs?.has?.(diffKey) === true,
+      expandLabel: `Render full diff for ${path}`,
+      onExpand: () => expandRenderedDiff(app, diffKey, 'transcript'),
+    }));
 }
 
 export function renderDiffLines(diff, options = {}) {
   const lines = String(diff).split('\n');
+  const limit = Number.isSafeInteger(options.lineLimit) && options.lineLimit > 0
+    ? options.lineLimit : LARGE_DIFF_LINE_LIMIT;
+  const truncated = options.expanded !== true && lines.length > limit;
+  const visible = truncated ? lines.slice(0, limit) : lines;
   const pre = h('pre', {
     class: 'diff-pre',
     attrs: { tabindex: '0', 'aria-label': options.label ?? 'Diff' },
   });
-  for (const line of lines) {
+  for (const line of visible) {
     let cls = 'diff-line';
     if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) cls += ' meta';
     else if (line.startsWith('@@')) cls += ' hunk';
@@ -356,7 +429,15 @@ export function renderDiffLines(diff, options = {}) {
     else if (line.startsWith('-')) cls += ' del';
     pre.appendChild(h('div', { class: cls }, line || ' '));
   }
-  return pre;
+  if (!truncated) return pre;
+  const note = h('div', { class: 'diff-large-note' },
+    h('span', null, `Large diff · showing ${limit} of ${lines.length} lines`),
+    h('button', {
+      class: 'link-button diff-render-all', type: 'button',
+      attrs: { 'aria-label': options.expandLabel ?? 'Render full diff' },
+      on: { click: () => options.onExpand?.() },
+    }, 'Render full diff'));
+  return h('div', { class: 'diff-block' }, pre, note);
 }
 
 function renderChangedFiles(files, app, extraClass, options = {}) {
