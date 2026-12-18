@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { h } from '../src/desktop/client/js/dom.js';
 import {
-  createMenuController, enabledMenuItems, handleMenuKeydown, menuFocusIndex,
+  createMenuController, enabledMenuItems, handleMenuKeydown, menuFocusIndex, menuPointFromEvent,
+  menuPosition,
 } from '../src/desktop/client/js/menu.js';
 import {
   dialogFocusableItems, trapDialogFocus,
@@ -224,6 +225,48 @@ test('menu focus model navigates enabled items and wraps at both edges', () => {
   } finally {
     dom.restore();
   }
+});
+
+test('menu placement supports pointer context menus, viewport clamping, and anchor fallback', () => {
+  assert.deepEqual(menuPointFromEvent({ clientX: 120, clientY: 180 }), { x: 120, y: 180 });
+  assert.equal(menuPointFromEvent({ clientX: Number.NaN, clientY: 10 }), null);
+  assert.equal(menuPointFromEvent(null), null);
+
+  const atPointer = menuPosition({
+    point: { x: 120, y: 180 }, width: 224, height: 260, viewportWidth: 1000, viewportHeight: 700,
+  });
+  assert.deepEqual(atPointer, { left: 120, top: 186 });
+
+  const clampedRight = menuPosition({
+    point: { x: 990, y: 10 }, width: 224, height: 260, viewportWidth: 1000, viewportHeight: 700,
+  });
+  assert.deepEqual(clampedRight, { left: 768, top: 16 });
+
+  const abovePointer = menuPosition({
+    point: { x: 40, y: 690 }, width: 224, height: 260, viewportWidth: 1000, viewportHeight: 700,
+  });
+  assert.deepEqual(abovePointer, { left: 40, top: 424 });
+
+  const anchored = menuPosition({
+    anchorRect: { left: 880, top: 120, bottom: 148 },
+    width: 224,
+    height: 200,
+    viewportWidth: 1000,
+    viewportHeight: 700,
+  });
+  assert.deepEqual(anchored, { left: 768, top: 154 });
+
+  const anchorAbove = menuPosition({
+    anchorRect: { left: 20, top: 610, bottom: 638 },
+    width: 224,
+    height: 180,
+    viewportWidth: 1000,
+    viewportHeight: 700,
+  });
+  assert.deepEqual(anchorAbove, { left: 20, top: 424 });
+
+  const fallback = menuPosition({ point: { x: -10, y: -10 }, viewportWidth: 320, viewportHeight: 200 });
+  assert.deepEqual(fallback, { left: 8, top: 8 });
 });
 
 test('menus focus the first item, navigate by keyboard, dismiss, and restore trigger focus', () => {

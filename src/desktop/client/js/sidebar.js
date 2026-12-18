@@ -8,8 +8,9 @@ import {
 } from './sidebar-model.js';
 import { attentionLabel } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
+import { handleRowContextMenu } from './menu.js';
 import { effectiveShortcuts, formatChord } from './shortcuts.js';
-import { handleSessionMainKeydown, renderSessionActions, renderSessionMenuButton, sessionStatusLabel } from './sidebar-row.js';
+import { handleSessionContextMenu, handleSessionMainKeydown, renderSessionActions, renderSessionMenuButton, sessionStatusLabel } from './sidebar-row.js';
 import { folderAppliesToSession, folderProjectId } from './folders-model.js';
 import { themeControlState } from './themes.js';
 import {
@@ -349,10 +350,21 @@ function renderFolderGroup(group, state, app) {
   const collapsed = !sectionOpen(state, key);
   const totalSessions = folderGroupSessionCount(group);
   const summary = collapsed ? summarizeSidebarActivity(collectFolderGroupSessions(group)) : null;
+  const menuButton = h('button', {
+    class: 'icon-button folder-menu-button', type: 'button', title: 'Folder actions',
+    attrs: { 'aria-label': `Folder actions for ${folder.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    on: { click: (event) => {
+      event.stopPropagation();
+      app.openFolderMenu(folder.id, event.currentTarget);
+    } },
+  }, icon('more', 15));
   const head = h('div', {
     class: 'folder-head-row', draggable: true, dataset: { folderId: folder.id },
     attrs: { title: 'Drag to reorder or nest; drop sessions here to file them' },
-    on: folderDragHandlers(folder, state, app),
+    on: {
+      ...folderDragHandlers(folder, state, app),
+      contextmenu: (event) => handleRowContextMenu(event, (point) => app.openFolderMenu(folder.id, menuButton, point)),
+    },
   },
     h('button', {
       class: 'project-head folder-head', type: 'button', title: folder.name,
@@ -365,14 +377,7 @@ function renderFolderGroup(group, state, app) {
     }, icon(collapsed ? 'chevron' : 'chevronDown', 13), icon('folder', 15),
     h('span', { class: 'project-name' }, folder.name),
     h('span', { class: 'section-count' }, totalSessions), activityBadge(summary)),
-    h('button', {
-      class: 'icon-button folder-menu-button', type: 'button', title: 'Folder actions',
-      attrs: { 'aria-label': `Folder actions for ${folder.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
-      on: { click: (event) => {
-        event.stopPropagation();
-        app.openFolderMenu(folder.id, event.currentTarget);
-      } },
-    }, icon('more', 15)));
+    menuButton);
   const body = collapsed ? null : renderFolderBody(sessions, children, state, app);
   return h('div', { class: `folder-group ${inProject ? 'project-scoped' : ''}`.trim() }, head, body);
 }
@@ -518,8 +523,23 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
         parts.push(h('div', { class: 'section-empty nested' }, 'No completed chats yet.'));
       }
     }
+    const projectMenuButton = h('button', {
+      class: 'icon-button project-menu-button', type: 'button', title: 'Project actions',
+      attrs: { 'aria-label': `Project actions for ${project.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      on: { click: (event) => {
+        event.stopPropagation();
+        app.openProjectMenu(project.id, event.currentTarget);
+      } },
+    }, icon('more', 15));
     return h('div', { class: 'project-group' },
-      h('div', { class: 'project-head-row' },
+      h('div', {
+        class: 'project-head-row',
+        on: {
+          contextmenu: (event) => handleRowContextMenu(
+            event, (point) => app.openProjectMenu(project.id, projectMenuButton, point),
+          ),
+        },
+      },
         h('button', {
           class: 'project-head', type: 'button',
           dataset: { focusKey: `project:${project.id}` },
@@ -531,14 +551,7 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
           on: { click: () => app.actions.toggleProjectCollapsed(project.id) },
         }, icon(collapsed ? 'chevron' : 'chevronDown', 13), projectIcon, h('span', { class: 'project-name' }, project.name),
         h('span', { class: 'section-count' }, totalSessions), activityBadge(summary)),
-        h('button', {
-          class: 'icon-button project-menu-button', type: 'button', title: 'Project actions',
-          attrs: { 'aria-label': `Project actions for ${project.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
-          on: { click: (event) => {
-            event.stopPropagation();
-            app.openProjectMenu(project.id, event.currentTarget);
-          } },
-        }, icon('more', 15))),
+        projectMenuButton),
       parts);
   });
   return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } }, header, nodes);
@@ -653,7 +666,10 @@ function renderSessionItem(session, app, options) {
     draggable: selectionMode ? undefined : true,
     dataset: { sessionId: session.id },
     attrs: selectionMode ? undefined : { title: 'Drag to a folder to file this session' },
-    on: sessionDragHandlers(session, app),
+    on: {
+      ...sessionDragHandlers(session, app),
+      contextmenu: (event) => handleSessionContextMenu(event, session, app, moreButton),
+    },
   },
     main,
     renderSessionActions(session, app, { done, pinned, projectSession, moreButton }));

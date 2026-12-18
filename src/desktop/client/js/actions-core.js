@@ -338,8 +338,8 @@ export function installActionUtilities(app, actions) {
       saveCollapsedSections(collapsed);
       app.renderSidebar();
     },
-    openSessionMenu(sessionId, anchor) {
-      app.openSessionMenu(sessionId, anchor);
+    openSessionMenu(sessionId, anchor, options) {
+      app.openSessionMenu(sessionId, anchor, options);
     },
     closeSessionMenu() {
       app.closeSessionMenu();

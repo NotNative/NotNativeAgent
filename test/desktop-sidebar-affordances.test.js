@@ -312,6 +312,81 @@ test('session row keyboard context menu opens the anchored session actions menu'
   }
 });
 
+test('right-click opens session, folder, and project menus at the pointer', () => {
+  const dom = createFakeDom();
+  const prior = {
+    selectedId: state.selectedId, sessions: state.sessions, projects: state.projects,
+    folders: state.folders, trash: state.trash, sidebar: state.sidebar,
+    preferences: state.preferences, themes: state.themes, connection: state.connection,
+  };
+  try {
+    state.selectedId = null;
+    state.projects = [{ id: 'project_ctx', name: 'Alpha', directory: '/workspace/alpha', icon: null, color: null }];
+    state.folders = [{ id: 'folder_ctx', name: 'Research', parentId: null, projectId: null }];
+    state.trash = [];
+    state.themes = [];
+    state.preferences = { theme: 'system', density: 'comfortable', reduceMotion: false, browserNotifications: false };
+    state.connection = 'connected';
+    state.sidebar = {
+      ...state.sidebar, mobileOpen: false, searchQuery: '', selectionMode: false,
+      selectedSessionIds: new Set(), collapsedSections: new Set(), collapsedProjects: new Set(),
+      showArchive: false,
+    };
+    state.sessions = [session('ses_ctx', {
+      title: 'Context menu row', destination: { kind: 'project', projectId: 'project_ctx' },
+    })];
+    const calls = { session: [], folder: [], project: [] };
+    const sidebarRoot = document.createElement('aside');
+    renderSidebar(sidebarRoot, {
+      state,
+      actions: {
+        selectSession() {},
+        setPinned() {},
+        setDone() {},
+        trackSession() {},
+        openSessionMenu: (id, anchor, options) => calls.session.push([id, anchor, options]),
+        toggleSection() {},
+        toggleProjectCollapsed() {},
+      },
+      openFolderMenu: (id, anchor, point) => calls.folder.push([id, anchor, point]),
+      openProjectMenu: (id, anchor, point) => calls.project.push([id, anchor, point]),
+    });
+    const fireContextMenu = (node, x, y) => {
+      const event = {
+        clientX: x, clientY: y, prevented: false, stopped: false,
+        preventDefault() { this.prevented = true; },
+        stopPropagation() { this.stopped = true; },
+      };
+      node.listeners.get('contextmenu')(event);
+      return event;
+    };
+
+    const row = findAll(sidebarRoot, (node) => node.dataset?.sessionId === 'ses_ctx')[0];
+    const moreButton = findAll(row, (node) => node.className.includes('more-button'))[0];
+    const sessionEvent = fireContextMenu(row, 140, 220);
+    assert.equal(sessionEvent.prevented, true);
+    assert.equal(sessionEvent.stopped, true);
+    assert.deepEqual(calls.session, [['ses_ctx', moreButton, { point: { x: 140, y: 220 } }]]);
+
+    const folderRow = findAll(sidebarRoot, (node) => node.className === 'folder-head-row')[0];
+    const folderButton = findAll(folderRow, (node) => node.className.includes('folder-menu-button'))[0];
+    const folderEvent = fireContextMenu(folderRow, 64, 96);
+    assert.equal(folderEvent.prevented, true);
+    assert.equal(folderEvent.stopped, true);
+    assert.deepEqual(calls.folder, [['folder_ctx', folderButton, { x: 64, y: 96 }]]);
+
+    const projectRow = findAll(sidebarRoot, (node) => node.className === 'project-head-row')[0];
+    const projectButton = findAll(projectRow, (node) => node.className.includes('project-menu-button'))[0];
+    const projectEvent = fireContextMenu(projectRow, 88, 120);
+    assert.equal(projectEvent.prevented, true);
+    assert.equal(projectEvent.stopped, true);
+    assert.deepEqual(calls.project, [['project_ctx', projectButton, { x: 88, y: 120 }]]);
+  } finally {
+    Object.assign(state, prior);
+    dom.restore();
+  }
+});
+
 test('done, reopen, and track actions map to endpoints and report failures', async () => {
   const priorSessions = state.sessions;
   const calls = [];

@@ -2,6 +2,7 @@
 import { h, icon } from './dom.js';
 import { attentionLabel } from './notifications.js';
 import { pinToggleLabel } from './sidebar-model.js';
+import { handleRowContextMenu } from './menu.js';
 import { isComposingKeyEvent } from './shortcuts.js';
 
 export function sessionStatusLabel(session, done) {
@@ -23,6 +24,13 @@ export function renderSessionMenuButton(session, app) {
       app.actions.openSessionMenu(session.id, event.currentTarget);
     } },
   }, icon('more', 15));
+}
+
+export function handleSessionContextMenu(event, session, app, moreButton) {
+  if (!event) return;
+  handleRowContextMenu(event, (point) => {
+    app.actions.openSessionMenu(session.id, moreButton, point ? { point } : undefined);
+  });
 }
 
 export function handleSessionMainKeydown(event, session, app, moreButton) {

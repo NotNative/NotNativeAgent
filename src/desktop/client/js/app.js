@@ -26,7 +26,7 @@ import { isComposingKeyEvent, isShortcutHelpKey, matchGlobalShortcut } from './s
 import {
   computeContextPopoverLayout, isPanelOverlayViewport, renderSessionViewTabs, resolveEscapeAction,
 } from './header-controls.js';
-import { createMenuController } from './menu.js';
+import { createMenuController, positionMenuElement } from './menu.js';
 import { applySidebarDrawerPresentation, sidebarDrawerPresentation } from './responsive-layout.js';
 
 const api = new DesktopApi();
@@ -310,10 +310,11 @@ app.closeContextPopover = (options = {}) => {
   if (options.restoreFocus === true) app.refs.contextChip?.focus?.();
 };
 
-app.openSessionMenu = (sessionId, anchor) => {
+app.openSessionMenu = (sessionId, anchor, options = {}) => {
   app.closeContextPopover();
   const session = findSession(sessionId);
   if (!session) return;
+  const point = options?.point ?? null;
   const pinned = isPinnedSession(session);
   const folderItems = sessionFolderMenuItems(session);
   const menu = h('div', { class: 'session-menu', attrs: { role: 'menu', 'aria-label': 'Session actions' } },
@@ -372,7 +373,7 @@ app.openSessionMenu = (sessionId, anchor) => {
       app.closeSessionMenu();
       app.actions.openDeleteDialog(sessionId);
     }, 'danger'));
-  showMenu(menu, anchor, 330);
+  showMenu(menu, anchor, 330, point);
 };
 
 function sessionFolderMenuItems(session) {
@@ -426,7 +427,7 @@ app.openBulkFolderMenu = (anchor) => {
   showMenu(menu, anchor, 260);
 };
 
-app.openFolderMenu = (folderId, anchor) => {
+app.openFolderMenu = (folderId, anchor, point = null) => {
   app.closeContextPopover();
   const folders = Array.isArray(state.folders) ? state.folders : [];
   const folder = folders.find((item) => item.id === folderId);
@@ -466,10 +467,10 @@ app.openFolderMenu = (folderId, anchor) => {
     menuItem('trash', 'Delete folder…', () => {
       app.actions.openDeleteFolderDialog(folderId);
     }, 'danger'));
-  showMenu(menu, anchor, 230);
+  showMenu(menu, anchor, 230, point);
 };
 
-app.openProjectMenu = (projectId, anchor) => {
+app.openProjectMenu = (projectId, anchor, point = null) => {
   app.closeContextPopover();
   const project = state.projects.find((item) => item.id === projectId);
   if (!project) return;
@@ -486,22 +487,12 @@ app.openProjectMenu = (projectId, anchor) => {
       app.closeSessionMenu();
       void app.actions.openNewSession({ kind: 'project', projectId });
     }));
-  showMenu(menu, anchor, 170);
+  showMenu(menu, anchor, 170, point);
 };
 
-function showMenu(menu, anchor, fallbackHeight) {
+function showMenu(menu, anchor, fallbackHeight, point = null) {
   menuController.open(menu, anchor);
-  positionMenu(menu, anchor, fallbackHeight);
-}
-
-function positionMenu(menu, anchor, fallbackHeight) {
-  const rect = anchor.getBoundingClientRect();
-  const width = 224;
-  const height = Math.min(menu.offsetHeight || fallbackHeight, window.innerHeight - 16);
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-  const top = rect.bottom + height + 8 > window.innerHeight ? Math.max(8, rect.top - height - 6) : rect.bottom + 6;
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
+  positionMenuElement(menu, anchor, fallbackHeight, point);
 }
 
 function menuItem(iconName, label, handler, tone = '', disabled = false) {

@@ -2,6 +2,69 @@
 import { mount } from './dom.js';
 import { isComposingKeyEvent } from './shortcuts.js';
 
+export function menuPointFromEvent(event) {
+  const x = event?.clientX;
+  const y = event?.clientY;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y };
+}
+
+export function handleRowContextMenu(event, openMenu) {
+  event?.preventDefault?.();
+  event?.stopPropagation?.();
+  openMenu(menuPointFromEvent(event));
+}
+
+export function positionMenuElement(menu, anchor, fallbackHeight, point = null) {
+  const width = Math.min(menu.offsetWidth || 224, Math.max(0, window.innerWidth - 16));
+  const height = Math.min(menu.offsetHeight || fallbackHeight, Math.max(0, window.innerHeight - 16));
+  const rect = anchor?.getBoundingClientRect?.() ?? { left: 8, top: 8, bottom: 8 };
+  const position = menuPosition({
+    anchorRect: rect,
+    point,
+    width,
+    height,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
+  menu.style.left = `${position.left}px`;
+  menu.style.top = `${position.top}px`;
+}
+
+export function menuPosition(options = {}) {
+  const margin = 8;
+  const gap = 6;
+  const viewportWidth = Number.isFinite(options.viewportWidth) ? options.viewportWidth : 0;
+  const viewportHeight = Number.isFinite(options.viewportHeight) ? options.viewportHeight : 0;
+  const width = Number.isFinite(options.width) && options.width > 0 ? options.width : 224;
+  const height = Number.isFinite(options.height) && options.height > 0 ? options.height : 0;
+  const maxLeft = Math.max(margin, viewportWidth - width - margin);
+  const maxTop = Math.max(margin, viewportHeight - height - margin);
+  const point = options.point ?? null;
+  if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+    const left = clampMenuValue(point.x, margin, maxLeft);
+    const below = point.y + gap;
+    const top = below + height + margin > viewportHeight
+      ? clampMenuValue(point.y - height - gap, margin, maxTop)
+      : clampMenuValue(below, margin, maxTop);
+    return { left, top };
+  }
+  const anchor = options.anchorRect ?? {};
+  const anchorLeft = Number.isFinite(anchor.left) ? anchor.left : margin;
+  const anchorTop = Number.isFinite(anchor.top) ? anchor.top : margin;
+  const anchorBottom = Number.isFinite(anchor.bottom) ? anchor.bottom : anchorTop;
+  const left = clampMenuValue(anchorLeft, margin, maxLeft);
+  const below = anchorBottom + gap;
+  const top = below + height + margin > viewportHeight
+    ? clampMenuValue(anchorTop - height - gap, margin, maxTop)
+    : clampMenuValue(below, margin, maxTop);
+  return { left, top };
+}
+
+function clampMenuValue(value, minimum, maximum) {
+  return Math.min(Math.max(minimum, value), maximum);
+}
+
 export function enabledMenuItems(menu) {
   const items = menu?.querySelectorAll?.('.session-menu-item') ?? [];
   return Array.from(items).filter((item) => (
