@@ -97,7 +97,7 @@ export function initialDialogFocusTarget(overlay, dialog) {
     return overlay.querySelector?.('.dialog-head button');
   }
   const field = dialogFocusableItems(overlay)
-    .find((item) => item.tagName === 'input' || item.tagName === 'textarea' || item.tagName === 'select');
+    .find((item) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(item.tagName).toUpperCase()));
   if (field) return field;
   return overlay.querySelector?.('.dialog-footer .button.ghost')
     ?? overlay.querySelector?.('.dialog-footer button')

@@ -225,10 +225,23 @@ function mergeVolatileSessionFields(existing, incoming) {
 export function removeSession(sessionId) {
   state.sessions = state.sessions.filter((session) => session.id !== sessionId);
   state.sessionData.delete(sessionId);
+  clearSessionComposerState(sessionId);
+  if (state.sidebar?.selectedSessionIds instanceof Set) state.sidebar.selectedSessionIds.delete(sessionId);
   if (state.selectedId === sessionId) {
     state.selectedId = null;
+    state.contextPopoverOpen = false;
     saveStorage(STORAGE.selected, '');
   }
+}
+
+function clearSessionComposerState(sessionId) {
+  const composer = state.composer;
+  if (!composer) return;
+  composer.drafts?.delete?.(sessionId);
+  composer.attachments?.delete?.(sessionId);
+  if (composer.references instanceof Map) composer.references.delete(sessionId);
+  if (composer.failedAttachments instanceof Map) composer.failedAttachments.delete(sessionId);
+  if (composer.modes instanceof Map) composer.modes.delete(sessionId);
 }
 
 export function isArchivedSession(session) {
@@ -242,6 +255,7 @@ export function reconcileSelectedSession() {
   if (session && !isArchivedSession(session)) return false;
   if (!session) state.sessionData.delete(selectedId);
   if (state.newSession?.id === selectedId) state.newSession = null;
+  if (state.sidebar?.selectedSessionIds instanceof Set) state.sidebar.selectedSessionIds.delete(selectedId);
   state.contextPopoverOpen = false;
   selectSessionState(null);
   return true;

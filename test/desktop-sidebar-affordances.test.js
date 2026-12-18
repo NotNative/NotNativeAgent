@@ -234,11 +234,11 @@ test('done, reopen, and track actions map to endpoints and report failures', asy
     await actions.setDone('ses_work', true);
     assert.equal(calls.at(-1), '/api/sessions/ses_work/done');
     assert.equal(state.sessions[0].workState, 'done');
-    assert.deepEqual(toasts.at(-1), { message: 'Moved to done.', tone: 'neutral' });
+    assert.deepEqual(toasts.at(-1), { message: 'Marked done.', tone: 'neutral' });
     await actions.setDone('ses_work', false);
     assert.equal(calls.at(-1), '/api/sessions/ses_work/reopen');
     assert.equal(state.sessions[0].workState, 'open');
-    assert.deepEqual(toasts.at(-1), { message: 'Moved back to open.', tone: 'neutral' });
+    assert.deepEqual(toasts.at(-1), { message: 'Marked not done.', tone: 'neutral' });
     await actions.trackSession('ses_work');
     assert.equal(calls.at(-1), '/api/sessions/ses_work/track');
     assert.deepEqual(toasts.at(-1), { message: 'Tracking in Active.', tone: 'neutral' });

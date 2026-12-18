@@ -235,10 +235,14 @@ function updateChoiceSelection(entries, value) {
 }
 
 function renderRename(app, dialog) {
+  const busy = dialog.busy === true;
   const input = h('input', {
-    class: 'input', type: 'text', value: dialog.title ?? '',
-    attrs: { 'aria-label': 'Session title', name: 'title' },
+    class: 'input', type: 'text', value: dialog.title ?? '', maxlength: '200', disabled: busy,
+    attrs: { 'aria-label': 'Session title', name: 'title', autocomplete: 'off' },
     on: {
+      input: (event) => {
+        dialog.title = event.target.value;
+      },
       keydown: (event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
@@ -249,14 +253,15 @@ function renderRename(app, dialog) {
   });
   return dialogShell('Rename session', h('label', { class: 'field' },
     h('span', { class: 'field-label' }, 'Title'), input), [
-    h('button', { class: 'button ghost', type: 'button', on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
     h('button', {
-      class: 'button primary', type: 'button',
+      class: 'button primary', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
       on: { click: () => {
         void app.actions.renameSession(dialog.sessionId, input.value.trim());
       } },
     }, 'Rename'),
-  ], { onClose: () => app.actions.closeDialog() });
+  ], { onClose: () => app.actions.closeDialog(), busy });
 }
 
 function renderNewFile(app, dialog) {

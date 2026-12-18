@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, resetFilePanelState, saveRightState } from './state.js';
+import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, resetFilePanelState, saveRightState, reconcileSelectedSession } from './state.js';
 import { attachmentDescriptors, attachmentDisplay, pathFromArgs } from './action-helpers.js';
 import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
@@ -272,7 +272,8 @@ export function installSessionConfigActions(app, actions) {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/${done ? 'done' : 'reopen'}`);
         upsertSession(result.session);
         app.renderAll();
-        actions.toast(done ? 'Moved to done.' : 'Moved back to open.');
+        actions.scheduleOverviewRefresh?.();
+        actions.toast(done ? 'Marked done.' : 'Marked not done.');
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
       }
@@ -282,6 +283,7 @@ export function installSessionConfigActions(app, actions) {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/track`);
         upsertSession(result.session);
         app.renderAll();
+        actions.scheduleOverviewRefresh?.();
         actions.toast('Tracking in Active.');
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
@@ -302,13 +304,11 @@ export function installSessionConfigActions(app, actions) {
       try {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/archive`, { archived: true });
         upsertSession(result.session);
-        if (state.selectedId === sessionId) {
-          state.selectedId = null;
-          selectSessionState(null);
-          state.newSession = null;
-        }
+        reconcileSelectedSession();
+        if (state.sidebar.selectedSessionIds instanceof Set) state.sidebar.selectedSessionIds.delete(sessionId);
         app.closeSessionMenu();
         app.renderAll();
+        actions.scheduleOverviewRefresh?.();
         actions.toast('Session archived.');
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
@@ -319,6 +319,7 @@ export function installSessionConfigActions(app, actions) {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/unarchive`);
         upsertSession(result.session);
         app.renderAll();
+        actions.scheduleOverviewRefresh?.();
         actions.toast('Session restored from archive.');
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
@@ -328,8 +329,9 @@ export function installSessionConfigActions(app, actions) {
       try {
         const result = await api.post(`/api/trash/${encodeURIComponent(sessionId)}/restore`);
         upsertSession(result.session);
-        await actions.refreshTrash();
+        await actions.refreshTrash().catch(() => undefined);
         app.renderAll();
+        actions.scheduleOverviewRefresh?.();
         actions.toast('Session restored from Recently deleted.');
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
@@ -373,8 +375,9 @@ export function installSessionLifecycleActions(app, actions) {
         removeSession(sessionId);
         state.dialogs = null;
         state.newSession = state.newSession?.id === sessionId ? null : state.newSession;
-        await actions.refreshTrash();
+        await actions.refreshTrash().catch(() => undefined);
         app.renderAll();
+        actions.scheduleOverviewRefresh?.();
         actions.toast('Session moved to Recently deleted.');
       } catch (error) {
         finishDialogBusy(app, dialog);
@@ -384,8 +387,8 @@ export function installSessionLifecycleActions(app, actions) {
     async compactSession(sessionId) {
       try {
         app.closeSessionMenu();
-        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/compact`);
-        actions.toast('Conversation compacted.');
+        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/compact`);
+        actions.toast(compactResultMessage(result));
         if (state.selectedId === sessionId) await actions.loadSession(sessionId);
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
@@ -396,6 +399,7 @@ export function installSessionLifecycleActions(app, actions) {
         app.closeSessionMenu();
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/fork`, {});
         upsertSession(result.session);
+        actions.scheduleOverviewRefresh?.();
         actions.toast('Forked into a new session.');
         await actions.selectSession(result.session.id);
       } catch (error) {
@@ -429,21 +433,50 @@ export function installSessionLifecycleActions(app, actions) {
       state.dialogs = { type: 'rename', sessionId, title: session.title };
       app.renderDialogs();
     },
-    async renameSession(sessionId, title) {
-      if (!title) {
-        actions.toast('Title cannot be empty.', 'error');
-        return;
-      }
-      try {
-        const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/rename`, { title });
-        upsertSession(result.session);
-        state.dialogs = null;
-        app.renderAll();
-      } catch (error) {
-        actions.toast(error.message || error.code, 'error');
-      }
+    renameSession(sessionId, title) {
+      return renameSessionAction(app, actions, sessionId, title);
     },
   });
+}
+
+async function renameSessionAction(app, actions, sessionId, title) {
+  const { state, api } = app;
+  const text = typeof title === 'string' ? title.trim() : '';
+  if (!text) {
+    actions.toast('Title cannot be empty.', 'error');
+    return;
+  }
+  if (text.length > 200) {
+    actions.toast('Session title must be 200 characters or fewer.', 'error');
+    return;
+  }
+  const dialog = state.dialogs?.type === 'rename' ? state.dialogs : null;
+  if (!startDialogBusy(app, dialog)) return;
+  try {
+    const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/rename`, { title: text });
+    upsertSession(result.session);
+    if (dialog) state.dialogs = null;
+    app.renderAll();
+    actions.scheduleOverviewRefresh?.();
+  } catch (error) {
+    finishDialogBusy(app, dialog);
+    actions.toast(error.message || error.code, 'error');
+  }
+}
+
+function compactResultMessage(result) {
+  const omitted = Number.isSafeInteger(result?.omitted) ? result.omitted : null;
+  const retained = Number.isSafeInteger(result?.retained) ? result.retained : null;
+  if (omitted === null || retained === null) return 'Conversation compacted.';
+  const reduced = Number.isSafeInteger(result?.reduced) ? result.reduced : 0;
+  if (omitted === 0 && reduced === 0) {
+    return `Conversation compacted. Retained ${retained} settled ${retained === 1 ? 'record' : 'records'}.`;
+  }
+  let message = `Conversation compacted. Omitted ${omitted} settled ${omitted === 1 ? 'record' : 'records'} and retained ${retained}.`;
+  if (reduced > 0) {
+    message += ` Reduced ${reduced} retained ${reduced === 1 ? 'payload' : 'payloads'}.`;
+  }
+  return message;
 }
 
 function waitingBusyState(state) {

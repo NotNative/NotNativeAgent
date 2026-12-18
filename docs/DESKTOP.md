@@ -57,7 +57,14 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   (eye) action does. Pin or unpin from the row pin action or session menu. Pinned state,
   folder definitions, and folder assignments are durable service metadata and survive reload
   and service restart. Rename, fork, compact, revert/unrevert, archive, and delete live in
-  the session menu. Project sessions can create or remove a Git worktree from the session
+  the session menu. Rename bounds titles to 200 characters, opens with the title field
+  focused, keeps the typed draft through pending and failure renders, and ignores duplicate
+  submits; field dialogs focus their first field in the browser DOM rather than Cancel;
+  compact reports omitted, retained, and reduced counts; archiving or deleting the active
+  session from the menu or bulk bar clears selection, closes the context popover, and falls
+  back to the overview; a trash-list refresh failure does not turn a completed delete or
+  restore into an error.
+  Project sessions can create or remove a Git worktree from the session
   menu; worktree sessions show a worktree mark and branch in their sidebar row and keep
   their normal Active/Projects/Pinned/Folder filing. Lead sessions show a Lead mark and the
   session menu toggles Lead/Session role. The sidebar filter narrows sessions by

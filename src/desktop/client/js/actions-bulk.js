@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { findSession, upsertSession, removeSession, selectSessionState } from './state.js';
+import { findSession, upsertSession, removeSession, reconcileSelectedSession } from './state.js';
 import { visibleSidebarSessions } from './sidebar-model.js';
 import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
@@ -86,7 +86,10 @@ function bulkMutationActions(app, actions, state, api) {
       const { successes, failures } = applyBulkResults(app, outcome.results);
       pruneSelection(state, successes);
       app.renderAll();
-      if (successes.size > 0) actions.toast(`${successes.size} marked done.`);
+      if (successes.size > 0) {
+        actions.toast(`${successes.size} marked done.`);
+        actions.scheduleOverviewRefresh?.();
+      }
       reportBulkFailures(actions, failures);
     },
     async bulkArchive() {
@@ -94,9 +97,12 @@ function bulkMutationActions(app, actions, state, api) {
       if (!outcome) return;
       const { successes, failures } = applyBulkResults(app, outcome.results);
       pruneSelection(state, successes);
-      clearSelectionIfArchived(app, state, successes);
+      reconcileHiddenSelection(app);
       app.renderAll();
-      if (successes.size > 0) actions.toast(`${successes.size} archived.`);
+      if (successes.size > 0) {
+        actions.toast(`${successes.size} archived.`);
+        actions.scheduleOverviewRefresh?.();
+      }
       reportBulkFailures(actions, failures);
     },
     openBulkDeleteDialog() {
@@ -121,11 +127,14 @@ function bulkMutationActions(app, actions, state, api) {
       }
       const { successes, failures } = applyBulkResults(app, outcome.results);
       pruneSelection(state, successes);
-      clearSelectionIfArchived(app, state, successes);
+      reconcileHiddenSelection(app);
       await actions.refreshTrash().catch(() => undefined);
       state.dialogs = null;
       app.renderAll();
-      if (successes.size > 0) actions.toast(`${successes.size} deleted.`);
+      if (successes.size > 0) {
+        actions.toast(`${successes.size} deleted.`);
+        actions.scheduleOverviewRefresh?.();
+      }
       reportBulkFailures(actions, failures);
     },
   };
@@ -170,13 +179,8 @@ function pruneSelection(state, ids) {
   for (const id of ids) selected.delete(id);
 }
 
-function clearSelectionIfArchived(app, state, ids) {
-  for (const id of ids) {
-    if (state.selectedId === id) {
-      selectSessionState(null);
-      state.newSession = state.newSession?.id === id ? null : state.newSession;
-    }
-  }
+function reconcileHiddenSelection(app) {
+  reconcileSelectedSession();
   app.renderLayout?.();
 }
 
