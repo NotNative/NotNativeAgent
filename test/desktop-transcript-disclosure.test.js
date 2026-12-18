@@ -69,13 +69,31 @@ function createFakeDom(t) {
       this.listeners.set(name, handler);
     }
 
+    focus() {
+      if (globalThis.document) globalThis.document.activeElement = this;
+    }
+
+    contains(node) {
+      for (let current = node; current; current = current.parent) {
+        if (current === this) return true;
+      }
+      return false;
+    }
+
     querySelector(selector) {
       return findOne(this, (node) => matchesSelector(node, selector));
     }
+
+    querySelectorAll(selector) {
+      const found = [];
+      for (const child of this.children ?? []) collectMatches(child, selector, found);
+      return found;
+    }
   }
   function matchesSelector(node, selector) {
-    if (!node?.className) return false;
-    if (selector.startsWith('.')) return node.className.split(/\s+/u).includes(selector.slice(1));
+    if (!node) return false;
+    if (selector.startsWith('.')) return String(node.className ?? '').split(/\s+/u).includes(selector.slice(1));
+    if (selector === '[data-transcript-focus]') return typeof node.dataset?.transcriptFocus === 'string';
     return node.tagName === selector;
   }
   function findOne(root, predicate) {
@@ -86,8 +104,14 @@ function createFakeDom(t) {
     }
     return null;
   }
+  function collectMatches(node, selector, found) {
+    if (!node) return;
+    if (matchesSelector(node, selector)) found.push(node);
+    for (const child of node.children ?? []) collectMatches(child, selector, found);
+  }
   globalThis.Node = FakeNode;
   globalThis.document = {
+    activeElement: null,
     createElement: (tag) => new FakeElement(tag),
     createTextNode: (text) => new FakeText(text),
     querySelector: () => null,
@@ -319,6 +343,173 @@ test('live tool updates are deduplicated and expansion keys survive settlement',
     state.openGroups = prior.openGroups;
     state.collapsedGroups = prior.collapsedGroups;
     state.expandedCalls = prior.expandedCalls;
+    state.view = prior.view;
+  }
+});
+
+test('transcript expansion re-renders keep keyboard focus on the toggled control', (t) => {
+  const dom = createFakeDom(t);
+  const prior = {
+    selectedId: state.selectedId, newSession: state.newSession, sessionData: state.sessionData,
+    expandedTurns: state.expandedTurns, openGroups: state.openGroups,
+    collapsedGroups: state.collapsedGroups, expandedCalls: state.expandedCalls,
+    expandedDiffs: state.expandedDiffs, diffCache: state.diffCache, view: state.view,
+  };
+  try {
+    const edit = toolCall('req_edit', 'fs_edit_text', { phase: 'edit' });
+    const session = { id: 'ses_focus', title: 'Focus', status: 'idle' };
+    const data = newSessionData(session);
+    Object.assign(data, {
+      loaded: true, status: 'idle', live: null, optimisticPrompt: null, steeringEcho: [],
+      context: { pins: [] },
+      turns: [{
+        id: 'turn_focus', index: 0, state: 'closed', outcome: null, changedFiles: [],
+        prompt: { content: 'Edit the file', attachments: [], itemIndex: 0 },
+        blocks: [{ type: 'tool', call: edit }],
+        finalAnswer: { content: 'Done', itemIndex: 2 },
+      }],
+    });
+    state.selectedId = 'ses_focus';
+    state.newSession = null;
+    state.sessionData = new Map([['ses_focus', data]]);
+    state.expandedTurns = new Set();
+    state.openGroups = new Set();
+    state.collapsedGroups = new Set();
+    state.expandedCalls = new Set();
+    state.expandedDiffs = new Set();
+    state.diffCache = new Map();
+    state.view = 'chat';
+    const app = {
+      state,
+      actions: {
+        toggleTurnKey(key) {
+          if (state.expandedTurns.has(key)) state.expandedTurns.delete(key);
+          else state.expandedTurns.add(key);
+          renderTranscript(container, app);
+        },
+        toggleGroup(key, open) {
+          if (open) {
+            state.openGroups.delete(key);
+            state.collapsedGroups.add(key);
+          } else {
+            state.collapsedGroups.delete(key);
+            state.openGroups.add(key);
+          }
+          renderTranscript(container, app);
+        },
+        toggleCall(key) {
+          if (state.expandedCalls.has(key)) state.expandedCalls.delete(key);
+          else state.expandedCalls.add(key);
+          renderTranscript(container, app);
+        },
+        loadDiff() {},
+      },
+    };
+    const container = dom.createElement('div');
+    renderTranscript(container, app);
+    let fold = byClass(container, 'turn-fold')[0];
+    fold.focus();
+    fold.listeners.get('click')();
+    fold = byClass(container, 'turn-fold')[0];
+    assert.equal(fold.attributes['aria-expanded'], 'true');
+    assert.equal(document.activeElement, fold);
+    assert.equal(fold.dataset.transcriptFocus, 'fold:turn:turn_focus');
+
+    let groupHead = byClass(container, 'group-head')[0];
+    groupHead.focus();
+    groupHead.listeners.get('click')();
+    groupHead = byClass(container, 'group-head')[0];
+    assert.equal(groupHead.attributes['aria-expanded'], 'false');
+    assert.equal(document.activeElement, groupHead);
+    groupHead.listeners.get('click')();
+    groupHead = byClass(container, 'group-head')[0];
+    assert.equal(groupHead.attributes['aria-expanded'], 'true');
+    assert.equal(document.activeElement, groupHead);
+
+    let toolRow = byClass(container, 'tool-row')[0];
+    toolRow.focus();
+    toolRow.listeners.get('click')();
+    toolRow = byClass(container, 'tool-row')[0];
+    assert.equal(toolRow.attributes['aria-expanded'], 'true');
+    assert.equal(document.activeElement, toolRow);
+    assert.equal(toolRow.dataset.transcriptFocus, 'tool:turn:turn_focus:req_edit');
+  } finally {
+    state.selectedId = prior.selectedId;
+    state.newSession = prior.newSession;
+    state.sessionData = prior.sessionData;
+    state.expandedTurns = prior.expandedTurns;
+    state.openGroups = prior.openGroups;
+    state.collapsedGroups = prior.collapsedGroups;
+    state.expandedCalls = prior.expandedCalls;
+    state.expandedDiffs = prior.expandedDiffs;
+    state.diffCache = prior.diffCache;
+    state.view = prior.view;
+  }
+});
+
+test('render full diff moves keyboard focus from the removed control to the diff', (t) => {
+  const dom = createFakeDom(t);
+  const prior = {
+    selectedId: state.selectedId, newSession: state.newSession, sessionData: state.sessionData,
+    expandedTurns: state.expandedTurns, openGroups: state.openGroups,
+    collapsedGroups: state.collapsedGroups, expandedCalls: state.expandedCalls,
+    expandedDiffs: state.expandedDiffs, diffCache: state.diffCache, view: state.view,
+  };
+  try {
+    const edit = toolCall('req_edit', 'fs_edit_text', { phase: 'edit' });
+    const session = { id: 'ses_diff', title: 'Diff', status: 'idle' };
+    const data = newSessionData(session);
+    Object.assign(data, {
+      loaded: true, status: 'idle', live: null, optimisticPrompt: null, steeringEcho: [],
+      context: { pins: [] },
+      turns: [{
+        id: 'turn_diff', index: 0, state: 'closed', outcome: null, changedFiles: [],
+        prompt: { content: 'Edit the file', attachments: [], itemIndex: 0 },
+        blocks: [{ type: 'tool', call: edit }],
+        finalAnswer: { content: 'Done', itemIndex: 2 },
+      }],
+    });
+    state.selectedId = 'ses_diff';
+    state.newSession = null;
+    state.sessionData = new Map([['ses_diff', data]]);
+    state.expandedTurns = new Set(['turn:turn_diff']);
+    state.openGroups = new Set(['turn:turn_diff:group_req_edit']);
+    state.collapsedGroups = new Set();
+    state.expandedCalls = new Set(['turn:turn_diff:req_edit']);
+    state.expandedDiffs = new Set();
+    state.diffCache = new Map([['ses_diff:src/app.js', {
+      loading: false, source: 'git',
+      diff: Array.from({ length: 805 }, (_, index) => `+line ${index}`).join('\n'),
+    }]]);
+    state.view = 'chat';
+    const app = {
+      state,
+      actions: { toggleTurnKey() {}, toggleGroup() {}, toggleCall() {}, loadDiff() {} },
+    };
+    const container = dom.createElement('div');
+    app.renderTranscript = () => renderTranscript(container, app);
+    renderTranscript(container, app);
+    let expand = byClass(container, 'diff-render-all')[0];
+    assert.ok(expand);
+    assert.equal(expand.dataset.transcriptFocus, 'diff:inline:ses_diff:src/app.js');
+    expand.focus();
+    expand.listeners.get('click')();
+    assert.equal(byClass(container, 'diff-render-all').length, 0);
+    const pre = byClass(container, 'diff-pre')[0];
+    assert.ok(pre);
+    assert.equal(document.activeElement, pre);
+    assert.equal(pre.dataset.transcriptFocus, 'diff:inline:ses_diff:src/app.js');
+    assert.equal(pre.attributes.tabindex, '0');
+  } finally {
+    state.selectedId = prior.selectedId;
+    state.newSession = prior.newSession;
+    state.sessionData = prior.sessionData;
+    state.expandedTurns = prior.expandedTurns;
+    state.openGroups = prior.openGroups;
+    state.collapsedGroups = prior.collapsedGroups;
+    state.expandedCalls = prior.expandedCalls;
+    state.expandedDiffs = prior.expandedDiffs;
+    state.diffCache = prior.diffCache;
     state.view = prior.view;
   }
 });

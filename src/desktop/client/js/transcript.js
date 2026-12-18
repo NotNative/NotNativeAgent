@@ -38,6 +38,7 @@ export function renderTranscript(container, app) {
   const forceBottom = data.scrollToBottom === true;
   const nearBottom = isNearBottom(container);
   const anchor = forceBottom || nearBottom ? null : captureTranscriptAnchor(container);
+  const focusKey = captureTranscriptFocus(container);
   const nodes = [];
   data.turns.forEach((turn, index) => {
     nodes.push(renderTurn(turn, index, app, data));
@@ -50,12 +51,32 @@ export function renderTranscript(container, app) {
     nodes.push(renderUserRow(app, data, echo, true, -1));
   }
   mount(container, h('div', { class: 'transcript-list' }, nodes));
+  if (focusKey) restoreTranscriptFocus(container, focusKey);
   if (forceBottom || nearBottom) {
     data.scrollToBottom = false;
     container.scrollTop = container.scrollHeight;
   } else if (anchor) {
     restoreTranscriptAnchor(container, anchor);
   }
+}
+
+function captureTranscriptFocus(container) {
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!active || !container) return null;
+  if (typeof container.contains === 'function' && !container.contains(active)) return null;
+  const key = active.dataset?.transcriptFocus;
+  return typeof key === 'string' && key.length > 0 ? key : null;
+}
+
+export function restoreTranscriptFocus(container, focusKey) {
+  if (!container || typeof focusKey !== 'string' || focusKey.length === 0) return null;
+  const nodes = container.querySelectorAll?.('[data-transcript-focus]') ?? [];
+  for (const node of nodes) {
+    if (node?.dataset?.transcriptFocus !== focusKey) continue;
+    if (typeof node.focus === 'function') node.focus();
+    return node;
+  }
+  return null;
 }
 
 function isNearBottom(container) {
@@ -278,12 +299,14 @@ function renderWorkSection(turn, key, items, app, options) {
   if (hiddenCount > 0) {
     nodes.push(h('button', {
       class: 'link-button earlier-toggle', type: 'button',
+      dataset: { transcriptFocus: `earlier:${key}` },
       on: { click: () => app.actions.toggleTurnKey(showAllKey) },
     }, `Show ${hiddenCount} earlier work item${hiddenCount === 1 ? '' : 's'}`));
   }
   if (live && showAll && items.length > 6) {
     nodes.push(h('button', {
       class: 'link-button earlier-toggle', type: 'button',
+      dataset: { transcriptFocus: `earlier:${key}` },
       on: { click: () => app.actions.toggleTurnKey(showAllKey) },
     }, 'Show less'));
   }
@@ -309,6 +332,7 @@ function renderFold(turn, key, app, items, open) {
   const label = summary === 'Thinking' ? summary : `Worked · ${summary}`;
   return h('button', {
     class: 'turn-fold', type: 'button',
+    dataset: { transcriptFocus: `fold:${key}` },
     attrs: { 'aria-expanded': open ? 'true' : 'false', title: label },
     on: { click: () => app.actions.toggleTurnKey(key) },
   }, icon(open ? 'chevronDown' : 'chevron', 14), h('span', { class: 'fold-title' }, label));
@@ -321,7 +345,8 @@ function renderGroup(group, turnKeyValue, app, options) {
   const calls = group.items ?? [];
   const files = group.phase === 'edit' ? aggregateChangedFiles(calls) : [];
   const head = h('button', {
-    class: 'group-head', type: 'button', attrs: { 'aria-expanded': open ? 'true' : 'false' },
+    class: 'group-head', type: 'button', dataset: { transcriptFocus: `group:${groupKey}` },
+    attrs: { 'aria-expanded': open ? 'true' : 'false' },
     on: { click: () => app.actions.toggleGroup(groupKey, open) },
   },
   icon(open ? 'chevronDown' : 'chevron', 14),
@@ -351,7 +376,8 @@ function renderToolRow(call, turnKeyValue, app, data, sessionId) {
   }), { additions: 0, deletions: 0 });
   const showStats = files.length > 0 && (stats.additions > 0 || stats.deletions > 0);
   const button = h('button', {
-    class: `tool-row tone-${tone}`, type: 'button', attrs: { 'aria-expanded': expanded ? 'true' : 'false' },
+    class: `tool-row tone-${tone}`, type: 'button', dataset: { transcriptFocus: `tool:${callKey}` },
+    attrs: { 'aria-expanded': expanded ? 'true' : 'false' },
     on: {
       click: () => {
         app.actions.toggleCall(callKey, call, sessionId);
@@ -407,6 +433,7 @@ function renderInlineDiff(data, sessionId, path, app) {
       label: path,
       expanded: app.state.expandedDiffs?.has?.(diffKey) === true,
       expandLabel: `Render full diff for ${path}`,
+      focusKey: `diff:${diffKey}`,
       onExpand: () => expandRenderedDiff(app, diffKey, 'transcript'),
     }));
 }
@@ -419,6 +446,7 @@ export function renderDiffLines(diff, options = {}) {
   const visible = truncated ? lines.slice(0, limit) : lines;
   const pre = h('pre', {
     class: 'diff-pre',
+    dataset: !truncated && options.focusKey ? { transcriptFocus: options.focusKey } : {},
     attrs: { tabindex: '0', 'aria-label': options.label ?? 'Diff' },
   });
   for (const line of visible) {
@@ -434,6 +462,7 @@ export function renderDiffLines(diff, options = {}) {
     h('span', null, `Large diff · showing ${limit} of ${lines.length} lines`),
     h('button', {
       class: 'link-button diff-render-all', type: 'button',
+      dataset: options.focusKey ? { transcriptFocus: options.focusKey } : {},
       attrs: { 'aria-label': options.expandLabel ?? 'Render full diff' },
       on: { click: () => options.onExpand?.() },
     }, 'Render full diff'));
