@@ -224,7 +224,11 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   states clearly that the wait has no timeout and ends on answer/decline or when the turn
   is cancelled or invalidated. Permission choices are native buttons with a focusable
   arguments pane; questions use labelled option groups, per-question custom-answer labels,
-  Enter to submit a single-question custom answer, and Ctrl/Cmd+Enter to submit. In-flight
+  Enter to submit a single-question custom answer, and Ctrl/Cmd+Enter to submit. The card
+  header collapses and expands the request body (keeping progress/tool labels visible) and
+  returns focus to the toggle on re-render. Question selections and custom-answer drafts
+  survive live re-renders, keystroke focus and caret selection are restored, and drafts
+  clear when the request leaves the waiting queue. In-flight
   responses disable the card and ignore duplicate submissions until the request settles.
   Narrow viewports wrap queue tabs and stretch actions without horizontal overflow.
 - **Composer** — text, explicit **Steer** or **Queue** while a turn runs, cancel, `/`

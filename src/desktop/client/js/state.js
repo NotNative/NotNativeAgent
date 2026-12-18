@@ -135,7 +135,7 @@ export const state = {
     failedAttachments: new Map(), references: new Map(),
     attachmentNotice: null, skills: null,
   },
-  waitingDock: { selectedId: null, busyId: null, busyAction: null },
+  waitingDock: { selectedId: null, busyId: null, busyAction: null, collapsed: false, questionDrafts: new Map() },
   workPanel: { collapsed: new Set(), editingGoal: new Set(), focusSelector: null },
   palette: {
     open: false, query: '', index: 0, entryCount: 0,

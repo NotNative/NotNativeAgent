@@ -72,7 +72,10 @@ function createFakeDom() {
       this.textContent = '';
       this.innerHTML = '';
       this.value = '';
+      this.checked = false;
       this.disabled = false;
+      this.selectionStart = null;
+      this.selectionEnd = null;
       this.style = {
         setProperty(name, value) {
           this[name] = value;
@@ -110,11 +113,31 @@ function createFakeDom() {
     addEventListener(name, handler) {
       this.listeners.set(name, handler);
     }
+
+    contains(target) {
+      if (target === this) return true;
+      return this.children.some((child) => child === target || child.contains?.(target) === true);
+    }
+
+    querySelectorAll(selector) {
+      if (selector !== '[data-waiting-focus]') return [];
+      return findAll(this, (node) => typeof node.dataset?.waitingFocus === 'string');
+    }
+
+    focus() {
+      globalThis.document.activeElement = this;
+    }
+
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    }
   }
   const previousDocument = globalThis.document;
   const previousNode = globalThis.Node;
   globalThis.Node = FakeNode;
   globalThis.document = {
+    activeElement: null,
     createElement: (tag) => new FakeElement(tag),
     createTextNode: (text) => new FakeText(text),
   };
@@ -252,6 +275,108 @@ test('waiting dock shows one prioritized request and switches through queued req
   assert.match(textOf(fallbackCard), /fs_delete_file/u);
   assert.equal(state.waitingDock.selectedId, null);
   assert.equal(findAll(container, (node) => attr(node, 'role') === 'tab').length, 0);
+});
+
+test('waiting dock collapses, restores focus, and preserves question drafts across rerenders', (t) => {
+  const dom = createFakeDom();
+  t.after(() => dom.restore());
+  const ask = question('q_single', [{
+    header: 'Choice',
+    question: 'Which target?',
+    multiple: false,
+    custom: true,
+    options: [{ label: 'Stable', description: 'Use stable' }],
+  }]);
+  const first = permission('p1', 'fs_write');
+  const second = permission('p2', 'fs_delete_file');
+  const restore = patchState({
+    selectedId: 'ses_dock',
+    sessionData: new Map([['ses_dock', { waiting: [ask, first, second] }]]),
+    composer: { attachmentNotice: null, drafts: new Map(), attachments: new Map() },
+    waitingDock: { selectedId: null, busyId: null, busyAction: null },
+  });
+  t.after(restore);
+  const answers = [];
+  const container = dom.container();
+  const app = {
+    state,
+    actions: {
+      toast() {},
+      decidePermission() {
+        return Promise.resolve();
+      },
+      answerQuestion(...args) {
+        answers.push(args);
+        return Promise.resolve();
+      },
+      declineQuestion() {
+        return Promise.resolve();
+      },
+    },
+  };
+  app.renderWaitingDock = () => renderWaitingDock(container, app);
+  renderWaitingDock(container, app);
+  let toggle = findOne(container, (node) => hasClass(node, 'waiting-head-toggle'));
+  assert.equal(attr(toggle, 'aria-expanded'), 'true');
+  assert.equal(attr(toggle, 'aria-label'), 'Collapse waiting request');
+  assert.ok(findOne(container, (node) => node.tagName === 'pre'));
+  assert.equal(findAll(container, (node) => attr(node, 'role') === 'tab').length, 3);
+  toggle.focus();
+  toggle.listeners.get('click')();
+  toggle = findOne(container, (node) => hasClass(node, 'waiting-head-toggle'));
+  assert.equal(attr(toggle, 'aria-expanded'), 'false');
+  assert.equal(attr(toggle, 'aria-label'), 'Expand waiting request');
+  assert.equal(globalThis.document.activeElement, toggle);
+  const collapsedCard = findOne(container, (node) => hasClass(node, 'waiting-card'));
+  assert.equal(hasClass(collapsedCard, 'collapsed'), true);
+  assert.match(textOf(collapsedCard), /fs_write/u);
+  assert.match(textOf(collapsedCard), /1 of 3 waiting/u);
+  assert.equal(findOne(container, (node) => node.tagName === 'pre'), null);
+  assert.equal(findAll(container, (node) => attr(node, 'role') === 'tab').length, 0);
+  assert.equal(findOne(container, (node) => node.tagName === 'button' && textOf(node) === 'Allow once'), null);
+  toggle.focus();
+  toggle.listeners.get('click')();
+  toggle = findOne(container, (node) => hasClass(node, 'waiting-head-toggle'));
+  assert.equal(attr(toggle, 'aria-expanded'), 'true');
+  assert.equal(globalThis.document.activeElement, toggle);
+  assert.ok(findOne(container, (node) => node.tagName === 'pre'));
+
+  const tabs = findAll(container, (node) => attr(node, 'role') === 'tab');
+  tabs[2].listeners.get('click')();
+  assert.equal(hasClass(findOne(container, (node) => hasClass(node, 'waiting-card')), 'question'), true);
+  let radio = findOne(container, (node) => attr(node, 'type') === 'radio');
+  let custom = findOne(container, (node) => hasClass(node, 'question-custom'));
+  radio.listeners.get('change')({ target: { checked: true } });
+  custom.listeners.get('input')({ target: { value: '  and a note  ' } });
+  custom.focus();
+  custom.selectionStart = 4;
+  custom.selectionEnd = 8;
+  app.renderWaitingDock();
+  radio = findOne(container, (node) => attr(node, 'type') === 'radio');
+  custom = findOne(container, (node) => hasClass(node, 'question-custom'));
+  assert.equal(radio.checked, true);
+  assert.equal(custom.value, '  and a note  ');
+  assert.equal(globalThis.document.activeElement, custom);
+  assert.equal(custom.selectionStart, 4);
+  assert.equal(custom.selectionEnd, 8);
+  const enter = keyEvent('Enter');
+  custom.listeners.get('keydown')(enter);
+  assert.equal(enter.defaultPrevented, true);
+  assert.deepEqual(answers[0], ['q_single', [['Stable', 'and a note']]]);
+
+  state.waitingDock.collapsed = true;
+  app.renderWaitingDock();
+  assert.equal(hasClass(findOne(container, (node) => hasClass(node, 'waiting-card')), 'collapsed'), true);
+  state.sessionData.get('ses_dock').waiting = [];
+  app.renderWaitingDock();
+  assert.equal(container.classList.contains('empty'), true);
+  assert.equal(state.waitingDock.collapsed, false);
+  state.sessionData.get('ses_dock').waiting = [first];
+  app.renderWaitingDock();
+  const reopened = findOne(container, (node) => hasClass(node, 'waiting-head-toggle'));
+  assert.equal(attr(reopened, 'aria-expanded'), 'true');
+  assert.ok(findOne(container, (node) => node.tagName === 'pre'));
+  assert.equal(state.waitingDock.questionDrafts.has('q_single'), false);
 });
 
 test('waiting dock supports keyboard question answers, validation, and busy guards', (t) => {

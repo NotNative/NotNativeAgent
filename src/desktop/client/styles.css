@@ -608,6 +608,10 @@ a:hover { text-decoration: underline; }
 .waiting-card.notice { flex-direction: row; align-items: center; color: var(--warning); gap: 10px; }
 .waiting-main { flex: 1; }
 .waiting-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; }
+.waiting-head-toggle { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.waiting-head-toggle:hover { color: var(--text); }
+.waiting-head-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.waiting-card.collapsed { padding-top: 9px; padding-bottom: 9px; }
 .waiting-note { margin-left: auto; font-size: 11px; color: var(--text-faint); }
 .waiting-queue { display: flex; flex-wrap: wrap; gap: 5px; }
 .waiting-queue-item { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; padding: 3px 8px 3px 4px; background: transparent; color: var(--text-muted); font-size: 11px; }
