@@ -94,6 +94,7 @@ export async function restoreSession(workspace, options, input, attach) {
     // conversation never chose. Absent means "this index entry predates the
     // field", and the configured route is the only truthful answer left.
     ...(input.model ? { restoredRef: input.model } : {}),
+    ...(input.agent ? { agent: input.agent } : {}),
   });
   seedSessionHistory(workspace.registry.get(described.id), workspace);
   return described;

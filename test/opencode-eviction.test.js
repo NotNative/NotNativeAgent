@@ -72,7 +72,7 @@ test('an idle session is evicted: engine released, identity kept, still listed',
 test('a prompt after eviction re-attaches and continues the conversation', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'nna-reattach-'));
   const { runtime, request } = await durableServer(t, root);
-  const session = (await (await request('/api/session', 'POST', { title: 'Come back' })).json()).data;
+  const session = (await (await request('/api/session', 'POST', { title: 'Come back', agent: 'explore' })).json()).data;
   await request(`/api/session/${session.id}/prompt`, 'POST', { text: 'persist me' });
   await request(`/api/experimental/session/${session.id}/wait`, 'POST');
   // Evict by backdating the idle clock, then prompt again.
@@ -81,18 +81,24 @@ test('a prompt after eviction re-attaches and continues the conversation', async
   runtime.workspace.registry.remove(session.id);
   runtime.workspace.registry.attach({ ...record, createdAt: Date.now() - 10 * 60_000 });
   await evictIdleSessions(runtime.workspace.core);
-  assert.equal(runtime.workspace.registry.get(session.id).evicted, true);
+  const dormant = runtime.workspace.registry.get(session.id);
+  assert.equal(dormant.evicted, true);
+  assert.equal(dormant.agent, 'explore');
   const prompt = await request(`/api/session/${session.id}/prompt`, 'POST', { text: 'still alive' });
   assert.equal(prompt.status, 200, await prompt.text());
   await request(`/api/experimental/session/${session.id}/wait`, 'POST');
   const live = runtime.workspace.registry.get(session.id);
   assert.equal(live.evicted, undefined, 'the session re-attached live');
+  assert.equal(live.agent, 'explore');
   assert.ok(live.engine, 'a live engine exists again');
+  assert.match(live.engine.config.applicationPolicy, /read-only exploration specialist/u);
   const history = (await (await request(`/api/session/${session.id}/message`)).json()).data;
   assert.ok(history.some((message) => message.type === 'user' && message.text === 'persist me'),
     'the pre-eviction history survived');
-  assert.ok(history.some((message) => message.type === 'assistant' && message.content.some(
-    (part) => part.type === 'text' && part.text === 'after eviction')), 'the new turn answered');
+  const assistant = history.find((message) => message.type === 'assistant' && message.content.some(
+    (part) => part.type === 'text' && part.text === 'after eviction'));
+  assert.ok(assistant, 'the new turn answered');
+  assert.equal(assistant.agent, 'explore');
 });
 
 test('configureEviction validates its threshold and can disable itself', async (t) => {

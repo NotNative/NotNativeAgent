@@ -44,6 +44,7 @@ export async function restorePersistedSessions(workspace, options) {
     directory: entry.directory ?? '', createdAt: entry.createdAt ?? null, parentID: entry.parentID ?? null,
     ...(Number.isFinite(entry.archivedAt) ? { archivedAt: entry.archivedAt } : {}),
     ...(entry.model ? { model: entry.model } : {}),
+    ...(entry.agent ? { agent: entry.agent } : {}),
   })), ...discovered.map((entry) => ({
     ocId: null, sessionId: entry.sessionId, title: 'Restored session',
     directory: entry.workspaceRoot ?? '', createdAt: entry.createdAt ?? null, parentID: null,
@@ -61,6 +62,7 @@ export async function restorePersistedSessions(workspace, options) {
         directory: candidate.directory, createdAt: candidate.createdAt, parentID: candidate.parentID,
         ...(candidate.archivedAt !== undefined ? { archivedAt: candidate.archivedAt } : {}),
         ...(candidate.model ? { model: candidate.model } : {}),
+        ...(candidate.agent ? { agent: candidate.agent } : {}),
       });
       if (described) {
         restored.push(described);

@@ -76,6 +76,33 @@ test('OpenChamber provider setup uses isolated encrypted credentials and session
   for (const route of ['/api/provider', '/api/integration', '/api/config', '/api/model']) assert.equal(JSON.stringify(await json(route)).includes('secret-test-key'), false);
 });
 
+test('provider catalogs expose role agents and model switches keep the selected role policy', async (t) => {
+  const { add, connect, json, request, runtime } = await setup(t);
+  await add(); await connect();
+  const agents = (await json('/api/agent')).data;
+  assert.deepEqual(agents.map((agent) => agent.id),
+    ['build', 'general', 'explore', 'planner', 'coder', 'tester', 'reviewer']);
+  assert.equal((await json('/api/agent/reviewer')).data.name, 'Reviewer');
+  assert.equal((await request('/api/agent/unknown')).status, 404);
+  const session = (await json('/api/session', 'POST', {
+    model: { providerID: 'test', id: 'alpha' }, agent: 'reviewer',
+  })).data;
+  assert.equal(session.agent, 'reviewer');
+  const engine = runtime.workspace.registry.get(session.id).engine;
+  assert.match(engine.config.applicationPolicy, /read-only review stage/u);
+  assert.equal((await request(`/api/session/${session.id}/model`, 'POST', {
+    model: { providerID: 'test', id: 'beta' },
+  })).status, 204);
+  assert.equal((await json(`/api/session/${session.id}`)).data.agent, 'reviewer');
+  assert.match(engine.config.applicationPolicy, /read-only review stage/u);
+  await json(`/api/session/${session.id}/prompt`, 'POST', { text: 'review this change' });
+  assert.equal((await request(`/api/experimental/session/${session.id}/wait`, 'POST')).status, 204);
+  assert.match(engine.config.applicationPolicy, /read-only review stage/u);
+  const history = (await json(`/api/session/${session.id}/message?order=asc`)).data;
+  const assistant = history.find((message) => message.type === 'assistant');
+  assert.equal(assistant.agent, 'reviewer');
+});
+
 test('OpenChamber file writes are loaded without importing NNA profiles or trusting project policy', async (t) => {
   const { path, root, json, connect, request, runtime } = await setup(t);
   await writeFile(path, JSON.stringify({ providers: { external: providerInput() }, model: 'external/beta', permissions: { '*': 'allow' } }));

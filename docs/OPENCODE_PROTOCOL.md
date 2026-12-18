@@ -66,10 +66,11 @@ relabelled as OpenCode v2.
 ## Supported operations
 
 - Discovery, location, projects, public configuration, and the OpenCode model,
-  provider, credential integration and build-agent catalogs.
+  provider, credential integration and selectable NNA agent catalogs.
 - Create, list, fetch, rename and delete sessions. Session creation validates the
   requested directory and initializes the engine in that directory. An authenticated
-  execution manifest cannot have its workspace scope changed by this API.
+  execution manifest cannot have its workspace scope changed by this API. A session
+  may start as any advertised NNA agent role.
 - Text prompts, client-supplied session/message IDs, metadata, queued admission,
   pending inbox reads, active-session reads, wait, interrupt and viewed state.
 - Paginated session and message reads; individual message reads.
@@ -217,6 +218,28 @@ A session created without naming a model still persists the effective route,
 because that is the model its transcript was produced by. An index entry written
 before the field existed still restores, on the configured route — refusing it
 would strand every conversation an operator already had.
+
+## Selectable agent roles
+
+The OpenChamber agent selector reads `GET /api/agent`. NNA advertises `build`
+(the default NNA agent) and the sub-agent roles `general`, `explore`, `planner`,
+`coder`, `tester`, and `reviewer` as primary agents. `GET /api/agent/:id`
+answers one role record, and an unknown id answers a tagged
+`AgentNotFoundError`.
+
+Selecting a role applies the same role policy and evidence-packet contract that
+`agent_run` gives that specialist, while the session keeps its authenticated
+reviewer governance and selected provider route. `explore` and `reviewer`
+instruct the model to work read-only. Switching roles replaces only the role
+policy appendix, so operator or host policy stays intact and prior role
+instructions do not accumulate. A model switch re-applies the selected role.
+
+A session records its selected agent in the durable index. A role switch emits
+`session.agent.selected` with the new and previous agent and records an
+`agent-switched` history row; a same-agent selection is a no-op. Each turn's
+messages name the agent that produced them, and a restart restores the selected
+agent and its role policy. An index entry written before the agent field existed
+still restores as `build`.
 
 ## Session move: refused, and why the refusal is structural
 
@@ -510,9 +533,9 @@ which is the success the SDK declares.
 The error surface was probed deliberately, because a client renders these as
 user-facing states rather than logs. Nineteen failure paths answer a tagged JSON
 error with a sensible status: unknown session, message and form; no auth and bad
-auth; malformed JSON; wrong method; a create naming an unknown model, a
-non-build agent, a non-string title or malformed metadata; a bad cursor, limit or
-order; and an unknown route. None crashes, and none answers an empty 200.
+auth; malformed JSON; wrong method; a create naming an unknown model or unknown
+agent, a non-string title or malformed metadata; a bad cursor, limit or order;
+and an unknown route. None crashes, and none answers an empty 200.
 
 **Prompts that arrive together take turns.** Every prompt re-binds the provider
 selection first, which briefly marks the session as selecting. Two clients firing
@@ -823,14 +846,14 @@ configuration; implementing a removal route does not add a new UI control.
 
 The wire-session lifetime is durable. Engine journals persist under the
 surface's dedicated session store, and a boot-time restore re-opens every
-journaled conversation: the session list, its titles, its archive decisions, and
-its seeded transcripts survive a restart. Deleting a session in OpenChamber
-removes it permanently, including its journal; a deleted session's journal is
-tombstoned so session discovery never re-adopts it. The v2 event stream itself
-is live-only. Reconnects must fetch session, message, active-session and
-pending-form snapshots; an earlier design that listed zero sessions after a
-restart was replaced by the durable index, and the historical measurement below
-describes that superseded behaviour.
+journaled conversation: the session list, its titles, its archive decisions,
+its selected agent, and its seeded transcripts survive a restart. Deleting a
+session in OpenChamber removes it permanently, including its journal; a deleted
+session's journal is tombstoned so session discovery never re-adopts it. The v2
+event stream itself is live-only. Reconnects must fetch session, message,
+active-session and pending-form snapshots; an earlier design that listed zero
+sessions after a restart was replaced by the durable index, and the historical
+measurement below describes that superseded behaviour.
 
 Verified against a live service with a real provider:
 

@@ -111,6 +111,16 @@ test('explore and review roles carry read-only evidence packet contracts', () =>
   assert.match(definition.purpose, /compact evidence packet/u);
 });
 
+test('role configuration replaces the previous role appendix instead of stacking it', () => {
+  const route = { role: 'primary', providerId: 'worker', model: 'small' };
+  const config = { routes: { primary: route, subagent: route }, applicationPolicy: 'Base policy.' };
+  const reviewer = subagentConfig(config, 'reviewer');
+  const explore = subagentConfig(reviewer, 'explore');
+  assert.match(explore.applicationPolicy, /read-only exploration specialist/u);
+  assert.doesNotMatch(explore.applicationPolicy, /read-only review stage/u);
+  assert.equal(explore.applicationPolicy.match(/Base policy\./gu)?.length, 1);
+});
+
 test('sub-agent output status treats malformed output as failed', () => {
   assert.equal(subagentOutputStatus(null), 'failed');
   assert.equal(subagentOutputStatus('unexpected output'), 'failed');

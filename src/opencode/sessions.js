@@ -22,6 +22,8 @@ import { boundedSelection, configModelRef } from './model-reference.js';
 import { publishAttach } from './session-publish.js';
 import { withSessionScope } from './scope-pin.js';
 import { closeSession, removeSession, restoreSession } from './session-lifecycle.js';
+import { DEFAULT_AGENT_ID, isSelectableAgent, applyAgentRole } from '../agent-roles.js';
+import { manifestFromConfig } from '../provider/route-configuration.js';
 
 // Why: the opencode surface is an authenticated operator surface whose only
 // operator voice over the wire is the question reply route. It stays
@@ -85,6 +87,7 @@ function defineWorkspaceOperations(workspace, options) {
         metadata: input.runtimeDirectory ? input.metadata : undefined,
         runtimeConfig: input.runtimeConfig ?? selected?.config,
         runtimeRef: input.runtimeRef ?? selected?.reference,
+        agent: input.agent,
       });
     },
     get(ocId) {
@@ -118,9 +121,11 @@ function defineWorkspaceOperations(workspace, options) {
  *  Why a builder: these are the surface's engine policy ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â auto-review with no
  *  permission-card transport, canonical ingress only, and workspace scope fixed
  *  at creation. Keeping them in one place makes that policy readable. */
-function engineOptions({ options, workspace, sessionId, ocId, sessionDirectory, projectID, runtimeDirectory, runtimeConfig, forkIngest = null, observe }) {
+function engineOptions({ options, workspace, sessionId, ocId, sessionDirectory, projectID, runtimeDirectory, runtimeConfig, agent, forkIngest = null, observe }) {
+  const baseConfig = runtimeConfig ?? (runtimeDirectory ? Object.freeze({ ...options.config, workspaceRoot: runtimeDirectory }) : options.config);
+  const config = applyAgentRole(baseConfig, agent, options.config?.applicationPolicy ?? '');
   return {
-    config: runtimeConfig ?? (runtimeDirectory ? Object.freeze({ ...options.config, workspaceRoot: runtimeDirectory }) : options.config),
+    config,
     sessionId,
     surface: SURFACE_NAME,
     // Why: this surface is driven by OpenChamber, whose panel shows the page. It
@@ -187,7 +192,7 @@ function v2Publisher(workspace, ocId) {
   };
 }
 
-async function attachSession(workspace, options, { title, directory, ocId: requestedId, engineSessionId, createdAt, archivedAt, runtimeDirectory, metadata, runtimeConfig, runtimeRef, restoredRef, forkIngest, parentID, slugSeed }) {
+async function attachSession(workspace, options, { title, directory, ocId: requestedId, engineSessionId, createdAt, archivedAt, runtimeDirectory, metadata, runtimeConfig, runtimeRef, restoredRef, agent, forkIngest, parentID, slugSeed }) {
   const { registry, bus, wiredVersion } = workspace;
   // Why the durable id can be caller-supplied: boot-time restore re-opens the
   // journal a previous process journaled, which is the engine's own resume
@@ -197,13 +202,14 @@ async function attachSession(workspace, options, { title, directory, ocId: reque
   const sessionDirectory = directory ?? options.directory ?? '';
   const projectID = projectIdentifier(sessionDirectory);
   const createdAtMs = Number.isFinite(createdAt) ? createdAt : Date.now();
+  const selectedAgent = boundedAgent(agent);
   let wireSession = null;
   const engine = new SessionEngine(engineOptions({
-    options, workspace, sessionId, ocId, sessionDirectory, projectID, runtimeDirectory, runtimeConfig, forkIngest,
+    options, workspace, sessionId, ocId, sessionDirectory, projectID, runtimeDirectory, runtimeConfig, agent: selectedAgent, forkIngest,
     observe: (record) => wireSession?.observe(record),
   }));
   await engine.initialize({ deferMcp: true });
-  const record = sessionRecord({ ocId, engine, title, sessionDirectory, projectID, createdAtMs, parentID, archivedAt, slugSeed });
+  const record = sessionRecord({ ocId, engine, title, sessionDirectory, projectID, createdAtMs, parentID, archivedAt, slugSeed, agent: selectedAgent });
   wireSession = createWireSession({
     record, bus, version: wiredVersion,
     publishV2: v2Publisher(workspace, ocId),
@@ -231,7 +237,7 @@ async function attachSession(workspace, options, { title, directory, ocId: reque
     title, directory: sessionDirectory, modelRoute: undefined,
     ...(parentID ? { parentID } : {}) };
   const stored = registry.attach({ ...record, wireSession, timeline });
-  await publishAttach(workspace, options, { stored, sessionId, ocId, createdAtMs, parentID, metadata,
+  await publishAttach(workspace, options, { stored, sessionId, ocId, createdAtMs, parentID, metadata, agent: selectedAgent,
     // Why the resolved selection: a restore re-enters this path with no fresh
     // selection, and a create may name none at all. Persisting what the session
     // actually runs at keeps one index entry stable across boots instead of
@@ -245,7 +251,7 @@ async function attachSession(workspace, options, { title, directory, ocId: reque
  *  Why the ingress is built here: the surface's only operator voice over the wire
  *  is the question reply route, so each conversation owns an interactive ingress
  *  bound to its own engine rather than sharing one at the surface. */
-function sessionRecord({ ocId, engine, title, sessionDirectory, projectID, createdAtMs, parentID, archivedAt, slugSeed }) {
+function sessionRecord({ ocId, engine, title, sessionDirectory, projectID, createdAtMs, parentID, archivedAt, slugSeed, agent }) {
   return {
     ocId,
     engine,
@@ -255,6 +261,7 @@ function sessionRecord({ ocId, engine, title, sessionDirectory, projectID, creat
     directory: sessionDirectory,
     projectID,
     path: '',
+    agent: boundedAgent(agent),
     createdAt: createdAtMs,
     ...(parentID ? { parentID } : {}),
     ...(Number.isFinite(archivedAt) ? { archivedAt } : {}),
@@ -409,6 +416,7 @@ async function createForkedContext(workspace, options, parent, childId, forkOpti
     metadata: undefined,
     runtimeConfig: undefined,
     runtimeRef: undefined,
+    agent: parent.agent,
     forkIngest: forkOptions?.forkIngest,
     parentID: parent.ocId,
     slugSeed: forkOptions?.title ?? parent.title,
@@ -418,7 +426,7 @@ async function createForkedContext(workspace, options, parent, childId, forkOpti
   const child = workspace.registry.get(created.id);
   workspace.v2?.inherit(created.id, {
     parentID: parent.ocId,
-    messages: inheritedMessages(child?.engine?.transcript, created.id),
+    messages: inheritedMessages(child?.engine?.transcript, created.id, child?.agent),
   });
   return created;
 }
@@ -430,15 +438,16 @@ async function createForkedContext(workspace, options, parent, childId, forkOpti
  *  reply, which is what a reader expects to see carried over.
  *  @param {Array<object>} transcript the child's replayed transcript
  *  @param {string} sessionID the child session id these records belong to */
-function inheritedMessages(transcript, sessionID) {
+function inheritedMessages(transcript, sessionID, agent) {
   if (!Array.isArray(transcript)) return [];
   const records = [];
+  const recordAgent = boundedAgent(agent);
   for (const item of transcript) {
     if (item?.type !== 'message' || !['user', 'assistant'].includes(item.role)) continue;
     const text = typeof item.content === 'string' ? item.content
       : Array.isArray(item.content) ? item.content.filter((part) => part?.type === 'text').map((part) => part.text).join('') : '';
     records.push({ id: newId('msg'), sessionID, type: item.role, time: { created: item.createdAt ?? 0 },
-      ...(item.role === 'user' ? { text } : { content: [{ type: 'text', text }], agent: 'build', model: { id: 'nna', providerID: 'nna' } }) });
+      ...(item.role === 'user' ? { text } : { content: [{ type: 'text', text }], agent: recordAgent, model: { id: 'nna', providerID: 'nna' } }) });
   }
   return records;
 }
@@ -450,6 +459,16 @@ function turnOperations(workspace, options) {
       const update = { version: '1.0', type: 'configuration_update', request_id: newId('oc_config'), manifest: withSessionScope(manifest, session.engine.config) };
       const result = await session.ingress.submit(update, 'opencode-wire');
       session.wireSession.setModelRef({ providerID: model.providerID, modelID: model.id });
+      return result;
+    },
+    async selectAgent(ocId, agent) {
+      const session = requireSession(workspace, ocId);
+      const next = applyAgentRole(session.engine.config, agent, options.config?.applicationPolicy ?? '');
+      const manifest = manifestFromConfig(next);
+      const update = { version: '1.0', type: 'configuration_update', request_id: newId('oc_config'), manifest: withSessionScope(manifest, session.engine.config) };
+      const result = await session.ingress.submit(update, 'opencode-wire');
+      session.wireSession.setAgent(boundedAgent(agent));
+      workspace.registry.setAgent(ocId, boundedAgent(agent));
       return result;
     },
     admit(ocId, parts, input) {
@@ -515,6 +534,10 @@ function turnOperations(workspace, options) {
 function boundedTitle(value) {
   if (typeof value !== 'string') return 'New session';
   return value.trim().slice(0, 256) || 'New session';
+}
+
+function boundedAgent(value) {
+  return isSelectableAgent(value) ? value : DEFAULT_AGENT_ID;
 }
 
 function boundedDirectory(value) {

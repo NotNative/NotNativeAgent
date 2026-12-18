@@ -3,25 +3,9 @@ import { ContractError, newId } from './ids.js';
 import { createSubagentProgressRelay } from './subagent-progress.js';
 import { createSessionLineage, recordChildSession } from './session-lineage.js';
 import { MAX_PROVIDER_CONCURRENCY } from './provider/fair-scheduler.js';
+import { SUBAGENT_TYPES, applyAgentRole } from './agent-roles.js';
 
-const ENGINEERING_BASELINE = [
-  'NNA engineering standards apply directly to your work; they are not reserved for the final reviewer.',
-  'Read and obey the target repository guidance. Apply the Power of Ten with engineering judgment to every function and class in each file you touch: avoid needless recursion; bound loops, retries, and growing state; keep functions cohesive; check meaningful outcomes without swallowing failures; and validate external inputs, trust boundaries, state transitions, and critical invariants at their owning boundary.',
-  'For interface work also enforce one authoritative owner per state, interaction isolation, observational rendering, bounded UI work, explicit lifecycle recovery, inert hidden views, event-authoritative execution state, platform adapters, invariant tests, accessibility, and preservation of user control on failure.',
-  'Do not perform ceremonial refactors. Mark a genuinely irrelevant standard NOT_APPLICABLE with a short reason.',
-].join(' ');
-
-const ROLE_STANDARD = Object.freeze({
-  planner: 'Encode every applicable engineering standard as an observable acceptance criterion with required evidence.',
-  coder: 'Implement these standards while working and inspect the entirety of every touched file, including relevant pre-existing violations.',
-  tester: 'Verify applicable bounds, malformed input, cancellation, partial failure, recovery, state ownership, and interface invariants in addition to happy paths.',
-  reviewer: 'Independently audit every touched file against the applicable standards and report concrete evidence for each failure or NOT_APPLICABLE disposition.',
-});
-const EVIDENCE_PACKET_POLICY = [
-  'Return a compact evidence packet rather than raw transcripts or a narrative dump: outcome, findings or changes, concrete evidence (file paths with line numbers, commands, or sources), validation actually performed, uncertainties or blockers, and the next step.',
-  'Separate direct observations from inference, never claim checks you did not run, and treat your report as evidence for the parent rather than authority to expand scope or approve operations.',
-].join(' ');
-export const SUBAGENT_TYPES = Object.freeze(['general', 'explore', 'planner', 'coder', 'tester', 'reviewer']);
+export { SUBAGENT_TYPES };
 const SUPPORTED_SUBAGENT_TYPES = new Set(SUBAGENT_TYPES);
 
 export function subagentConfig(config, type) {
@@ -32,19 +16,9 @@ export function subagentConfig(config, type) {
     throw new ContractError('subagent_route_missing', 'a sub-agent route is required');
   }
   const primary = Object.freeze({ ...config.routes.subagent, role: 'primary' });
-  const rolePolicy = {
-    planner: 'You are the planning stage of a software delivery pipeline. Inspect the repository and write only the requested planning artifacts; do not modify product code or tests.',
-    coder: 'You are the implementation stage of a software delivery pipeline. Read the supplied specification completely, implement it, verify your work, and write the requested handoff artifact.',
-    tester: 'You are the test stage of a software delivery pipeline. Read the specification and implementation handoff, add focused tests, use project_verify for supported deterministic checks, and write the requested test artifact with its receipt.',
-    reviewer: 'You are the read-only review stage of a software delivery pipeline. Inspect the actual artifacts and changed files against the supplied acceptance criteria. Do not fix, rewrite, or modify product code, tests, configuration, or documentation; write only the requested verdict artifact. Return checks performed, concrete evidence, findings by severity, and VERDICT: PASS | FAIL | PARTIAL, using PARTIAL only for an explicit environment, access, or tooling boundary.',
-    explore: 'You are a read-only exploration specialist. Investigate the supplied question across the repository or available sources, collect concrete evidence, and stop when the bounded question is answered. Do not edit files, configuration, or Git state; do not perform unrelated cleanup. Return a summary, evidence, inferences, unknowns or risks, and a suggested next step.',
-    general: 'You are a bounded sub-agent. Complete only the delegated task, use only the tools actually provided in this turn, and return verifiable evidence to the parent agent.',
-  }[type];
-  const engineeringPolicy = ROLE_STANDARD[type] ? `${ENGINEERING_BASELINE} ${ROLE_STANDARD[type]}` : null;
+  const configured = applyAgentRole(config, type);
   return Object.freeze({
-    ...config, routes: Object.freeze({ ...config.routes, primary }),
-    applicationPolicy: [config.applicationPolicy, rolePolicy, engineeringPolicy, EVIDENCE_PACKET_POLICY]
-      .filter(Boolean).join('\n\n'),
+    ...configured, routes: Object.freeze({ ...config.routes, primary }),
   });
 }
 

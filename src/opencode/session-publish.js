@@ -13,9 +13,9 @@ import { appendSessionIndex } from './session-index.js';
  *  Why the index write: the wire identity is the only link between what the
  *  client sees (`ses_*`) and the journal the engine will re-open on the next
  *  boot (`session_*`). Without it a restart loses the GUI's history again. */
-export async function publishAttach(workspace, options, { stored, sessionId, ocId, createdAtMs, parentID, metadata, runtimeRef }) {
+export async function publishAttach(workspace, options, { stored, sessionId, ocId, createdAtMs, parentID, metadata, runtimeRef, agent }) {
   const { registry, wiredVersion } = workspace;
-  workspace.v2?.attach(registry.describe(stored, wiredVersion), metadata, runtimeRef);
+  workspace.v2?.attach(registry.describe(stored, wiredVersion), metadata, runtimeRef, agent ?? stored.agent);
   if (options.storeRoot) {
     // Compatibility: the model the session runs at is part of its durable
     // identity, not a per-boot default. A real OpenCode keeps `model` (and its
@@ -23,6 +23,7 @@ export async function publishAttach(workspace, options, { stored, sessionId, ocI
     // reopened on whatever route the surface was configured with, which is a
     // model the conversation never ran on.
     const entry = { ocId, sessionId, title: stored.title, directory: stored.directory, createdAt: createdAtMs,
+      agent: agent ?? stored.agent ?? 'build',
       ...(parentID ? { parentID } : {}),
       ...(Number.isFinite(stored.archivedAt) ? { archivedAt: stored.archivedAt } : {}),
       ...(runtimeRef ? { model: runtimeRef } : {}) };

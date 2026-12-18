@@ -73,6 +73,14 @@ export class OpenCodeSessionRegistry {
     if (record) this.#sessions.set(ocId, Object.freeze({ ...record, updatedAt: Date.now() }));
     return record ?? null;
   }
+
+  setAgent(ocId, agent) {
+    const record = this.#sessions.get(ocId);
+    if (!record) return null;
+    const updated = Object.freeze({ ...record, agent, updatedAt: Date.now() });
+    this.#sessions.set(ocId, updated);
+    return updated;
+  }
 }
 
 export function projectIdentifier(directory) {

@@ -35,6 +35,7 @@ export function createWireSession({ record, bus, info, version, publishV2 = null
     version,
     snapshot: snapshotValue(record.directory ?? ''),
     modelRef: { providerID: 'nna', modelID: 'nna' },
+    agent: record.agent ?? 'build',
     ledger: [],
     bus,
     info,
@@ -57,6 +58,9 @@ export function createWireSession({ record, bus, info, version, publishV2 = null
   return {
     setModelRef(next) {
       applyModelRef(state, next);
+    },
+    setAgent(next) {
+      if (typeof next === 'string' && next) state.agent = next;
     },
     observe(record) {
       observeEngineRecord(state, record);
@@ -450,7 +454,7 @@ function emitTurnStarted(state, entry) {
 
 function createEntry(state, text) {
   return {
-    requestId: newId('oc_prompt'), text,
+    requestId: newId('oc_prompt'), text, agent: state.agent ?? 'build',
     userMessageId: newId('msg'), userPartId: newId('prt'),
     assistantId: newId('msg'), stepStartId: newId('prt'), textPartId: newId('prt'), stepFinishId: newId('prt'),
     createdAt: Date.now(), assistantCreated: null, assistantCompleted: null,

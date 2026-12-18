@@ -3,6 +3,7 @@ import { sendJson, sendNoContent } from './protocol.js';
 import { apiError, invalid } from './v2-contract.js';
 import { defaultReference } from './provider-settings.js';
 import { COMPATIBLE_PACKAGE } from './provider-document.js';
+import { openCodeAgents } from './agent-catalog.js';
 
 export async function providerCatalog(settings, path, directory) {
   const { document, providers, secrets } = await settings.snapshot();
@@ -13,12 +14,15 @@ export async function providerCatalog(settings, path, directory) {
       .map((secret) => ({ type: 'credential', id: secret.id, label: secret.metadata.label, method: 'key' })),
     ...provider.env.filter((name) => settings.environment[name]).map((name) => ({ type: 'env', name }))] }));
   const models = providers.flatMap((provider) => Object.entries(provider.models).map(([id, model]) => modelInfo(provider, id, model)));
-  if (path === '/api/agent' || path === '/api/agent/build') {
+  if (path === '/api/agent' || path.startsWith('/api/agent/')) {
     const desired = models.some((model) => model.enabled) ? defaultReference(document, providers) : undefined;
     const reference = models.some((model) => model.enabled && model.id === desired?.id && model.providerID === desired?.providerID) ? desired : undefined;
-    const agent = { id: 'build', name: 'NNA', mode: 'primary', hidden: false, ...(reference ? { model: reference } : {}),
-      request: { settings: {}, headers: {}, body: {} }, permissions: [], description: 'NNA agent with authenticated reviewer governance' };
-    return { location, data: path === '/api/agent' ? [agent] : agent };
+    const agents = openCodeAgents(reference);
+    if (path === '/api/agent') return { location, data: agents };
+    const agentID = path.slice('/api/agent/'.length);
+    const agent = agents.find((item) => item.id === agentID);
+    if (!agent) throw apiError(404, 'AgentNotFoundError', 'Agent was not found', { agentID });
+    return { location, data: agent };
   }
   if (path === '/api/model') return { location, data: models };
   if (path === '/api/model/default') {

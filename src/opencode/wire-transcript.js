@@ -97,7 +97,7 @@ export function currentInfo(state) {
 export function userInfo(state, entry) {
   return {
     id: entry.userMessageId, role: 'user', sessionID: state.sessionID,
-    time: { created: entry.createdAt }, agent: 'build',
+    time: { created: entry.createdAt }, agent: entry.agent ?? state.agent ?? 'build',
     model: { providerID: state.modelRef.providerID, modelID: state.modelRef.modelID },
   };
 }
@@ -113,8 +113,9 @@ export function assistantInfo(state, entry, extra = {}) {
   // settled entry can also be reached through paths that never ran a turn
   // (a held briefing, a restored turn), so the floor is enforced here too.
   const created = Math.max(entry.assistantCreated ?? 0, (entry.createdAt ?? 0) + 1);
+  const agent = entry.agent ?? state.agent ?? 'build';
   return {
-    id: entry.assistantId, parentID: entry.userMessageId, role: 'assistant', mode: 'build', agent: 'build',
+    id: entry.assistantId, parentID: entry.userMessageId, role: 'assistant', mode: agent, agent,
     path: { cwd: state.directory, root: state.directory }, cost: 0,
     tokens: complete ? (entry.tokens ?? ZERO_TOKENS) : ZERO_TOKENS,
     modelID: state.modelRef.modelID, providerID: state.modelRef.providerID,
@@ -227,6 +228,7 @@ export function seededEntry(state, turn) {
     createdAt: userCreated,
     assistantCreated,
     assistantCompleted,
+    agent: state.agent ?? 'build',
     textStart: userCreated,
     textEnded: assistantCompleted,
     deltaStart: null, closedAt: assistantCompleted,

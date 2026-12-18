@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { newId } from '../ids.js';
+import { isSelectableAgent } from '../agent-roles.js';
 
 export function apiError(status, tag, message, fields = {}) {
   return Object.assign(new Error(message), { httpStatus: status, body: { _tag: tag, message, ...fields } });
@@ -38,7 +39,7 @@ export function modelReference(config) {
 }
 
 export function validateSelection(input, model) {
-  if (input.agent != null && input.agent !== 'build') throw invalid('This surface supports the build agent only');
+  if (input.agent != null && !isSelectableAgent(input.agent)) throw invalid('This surface supports configured NNA agents only');
   if (input.model != null) {
     // Compatibility: `variant` names a thinking level the catalog advertises, so
     // it is an accepted field. It is honoured only with provider settings, where

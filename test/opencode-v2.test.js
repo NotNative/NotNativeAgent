@@ -473,21 +473,26 @@ test('a revert on an ephemeral session is refused rather than faked', { timeout:
   assert.equal((await denied.json())._tag, 'UnknownError');
 });
 
-test('the agent catalog contains exactly the build agent every send names', async (t) => {
+test('the agent catalog exposes the build agent and selectable NNA roles', async (t) => {
   // Why: before a send, the client looks the requested agent up in this catalog
   // and throws AgentUnavailableError when the catalog is non-empty and lacks it.
-  // Advertising an extra agent would therefore be harmless, but advertising a
-  // different id than the one sessions and prompts use would block every send.
+  // Advertising a name the surface cannot actually run is a lie.
   const { json, request } = await fixtureServer(t);
   const agents = (await json('/api/agent')).data;
   assert.equal(Array.isArray(agents), true);
-  assert.deepEqual(agents.map((agent) => agent.id), ['build']);
-  assert.equal(agents[0].mode, 'primary');
-  assert.equal(agents[0].hidden, false);
-  contract('Agent.Info', agents[0]);
-  // The single-agent route answers the same record.
-  const single = (await json('/api/agent/build')).data;
-  assert.equal(single.id, 'build');
+  assert.deepEqual(agents.map((agent) => agent.id),
+    ['build', 'general', 'explore', 'planner', 'coder', 'tester', 'reviewer']);
+  for (const agent of agents) {
+    assert.equal(agent.mode, 'primary');
+    assert.equal(agent.hidden, false);
+    assert.equal(typeof agent.description, 'string');
+    contract('Agent.Info', agent);
+  }
+  // The single-agent route answers the same record for every role.
+  const single = (await json('/api/agent/explore')).data;
+  assert.equal(single.id, 'explore');
+  assert.equal(single.name, 'Explore');
+  assert.equal((await json('/api/agent/build')).data.id, 'build');
   // An unknown agent is a refusal, not an empty record.
   assert.equal((await request('/api/agent/other')).status, 404);
 });
@@ -1208,6 +1213,52 @@ test('v2 records a model switch as history a client can read back', { timeout: 2
   assert.equal(onlySwitches.length, 1);
 });
 
+test('v2 selects a role at creation and switch, applies its policy, and records history', { timeout: 20_000 }, async (t) => {
+  const { json, request, runtime } = await fixtureServer(t);
+  const session = (await json('/api/session', 'POST', { agent: 'explore' })).data;
+  assert.equal(session.agent, 'explore');
+  const explorePolicy = runtime.workspace.registry.get(session.id).engine.config.applicationPolicy;
+  assert.match(explorePolicy, /read-only exploration specialist/u);
+  assert.doesNotMatch(explorePolicy, /implementation stage/u);
+  const defaultSession = (await json('/api/session', 'POST', {})).data;
+  assert.equal(defaultSession.agent, 'build');
+  assert.doesNotMatch(runtime.workspace.registry.get(defaultSession.id).engine.config.applicationPolicy,
+    /read-only exploration specialist/u);
+
+  const streamed = await collectEvents(t, runtime, 'session.agent.selected', async () => {
+    assert.equal((await request(`/api/session/${session.id}/agent`, 'POST', { agent: 'reviewer' })).status, 204);
+    // A same-agent selection is a no-op with no extra history row.
+    assert.equal((await request(`/api/session/${session.id}/agent`, 'POST', { agent: 'reviewer' })).status, 204);
+  });
+  const selected = streamed.find((event) => event.type === 'session.agent.selected');
+  assert.deepEqual(selected.data, { sessionID: session.id, agent: 'reviewer', previous: 'explore' });
+  assert.equal(selected.durable.aggregateID, session.id);
+  assert.equal(selected.durable.version, 1);
+  assert.equal((await json(`/api/session/${session.id}`)).data.agent, 'reviewer');
+  const reviewerPolicy = runtime.workspace.registry.get(session.id).engine.config.applicationPolicy;
+  assert.match(reviewerPolicy, /read-only review stage/u);
+  assert.doesNotMatch(reviewerPolicy, /read-only exploration specialist/u);
+  const messages = (await json(`/api/session/${session.id}/message?order=asc`)).data;
+  const switches = messages.filter((message) => message.type === 'agent-switched');
+  assert.equal(switches.length, 1);
+  assert.equal(switches[0].agent, 'reviewer');
+  assert.equal(switches[0].previous, 'explore');
+  assert.match(switches[0].id, /^msg_/u);
+  assert.equal((await json(`/api/session/${session.id}/message?type=agent-switched`)).data.length, 1);
+
+  await json(`/api/session/${session.id}/prompt`, 'POST', { text: 'audit this' });
+  assert.equal((await request(`/api/experimental/session/${session.id}/wait`, 'POST')).status, 204);
+  const history = (await json(`/api/session/${session.id}/message?order=asc`)).data;
+  const assistant = history.find((message) => message.type === 'assistant');
+  assert.equal(assistant.agent, 'reviewer');
+  // Switching back to build removes the role appendix instead of stacking policies.
+  assert.equal((await request(`/api/session/${session.id}/agent`, 'POST', { agent: 'build' })).status, 204);
+  assert.doesNotMatch(runtime.workspace.registry.get(session.id).engine.config.applicationPolicy,
+    /read-only review stage/u);
+  assert.equal((await request(`/api/session/${session.id}/agent`, 'POST', { agent: 'unknown' })).status, 400);
+  assert.equal((await json(`/api/session/${session.id}`)).data.agent, 'build');
+});
+
 test('v2 synthetic admission continues a turn behind the same guards as a prompt', { timeout: 20_000 }, async (t) => {
   const { json, request } = await fixtureServer(t);
   const session = (await json('/api/session', 'POST', {})).data;
@@ -1448,10 +1499,9 @@ test('v2 rejected selections, invalid directories, and partial updates do not ch
   assert.equal((await request('/api/session', 'POST', { location: { directory: join(root, 'missing') } })).status, 400);
   assert.equal((await request(`/api/session/${session.id}/model`, 'POST', { model: { id: 'other', providerID: 'test' } })).status, 400);
   assert.equal((await request(`/api/session/${session.id}/agent`, 'POST', { agent: 'plan' })).status, 400);
-  // Compatibility: gold records `agent-switched` and `location-switched` history
-  // rows. Neither switch can occur here — this surface serves exactly one agent
-  // and fixes the workspace at creation — so an honest history has no such row,
-  // including after the no-op same-agent selection the client may still send.
+  // Compatibility: gold records `agent-switched` history rows. A no-op same-agent
+  // selection records none, and an unknown agent is refused before it changes state.
+  assert.equal((await json(`/api/session/${session.id}`)).data.agent, 'build');
   assert.equal((await request(`/api/session/${session.id}/agent`, 'POST', { agent: 'build' })).status, 204);
   assert.equal((await request(`/api/session/${session.id}`, 'PATCH', { title: 'Changed', metadata: 12 })).status, 400);
   assert.equal((await json(`/api/session/${session.id}`)).data.title, 'Original');

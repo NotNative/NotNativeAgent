@@ -181,26 +181,53 @@ test('a model switch is durable across a restart', { timeout: 30_000 }, async (t
   assert.equal(restored.model.variant, 'high');
 });
 
-test('an index entry with no model restores on the configured route', { timeout: 30_000 }, async (t) => {
+test('a selected role agent is durable across a restart', { timeout: 30_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nna-restore-agent-'));
+  const first = await durableServer(t, root);
+  const session = (await (await first.request('/api/session', 'POST', {
+    title: 'Reviewer role', agent: 'reviewer',
+  })).json()).data;
+  assert.equal(session.agent, 'reviewer');
+  assert.equal((await first.request(`/api/session/${session.id}/agent`, 'POST', { agent: 'explore' })).status, 204);
+  await first.runtime.stop();
+  const index = await readSessionIndex(join(root, 's'));
+  assert.equal(index.find((entry) => entry.ocId === session.id).agent, 'explore');
+
+  const second = await durableServer(t, root);
+  const restored = (await (await second.request(`/api/session/${session.id}`)).json()).data;
+  assert.equal(restored.agent, 'explore');
+  const engine = second.runtime.workspace.registry.get(session.id).engine;
+  assert.match(engine.config.applicationPolicy, /read-only exploration specialist/u);
+  assert.doesNotMatch(engine.config.applicationPolicy, /read-only review stage/u);
+  const prompt = await second.request(`/api/session/${session.id}/prompt`, 'POST', { text: 'find evidence' });
+  assert.equal(prompt.status, 200, await prompt.text());
+  await second.request(`/api/experimental/session/${session.id}/wait`, 'POST');
+  const history = (await (await second.request(`/api/session/${session.id}/message?order=asc`)).json()).data;
+  const assistants = history.filter((message) => message.type === 'assistant');
+  assert.equal(assistants.at(-1).agent, 'explore');
+});
+
+test('an index entry with no model or agent restores with defaults', { timeout: 30_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'nna-restore-legacy-'));
   const first = await durableServer(t, root);
   const session = (await (await first.request('/api/session', 'POST', { title: 'Pre-model' })).json()).data;
   await first.request(`/api/session/${session.id}/prompt`, 'POST', { text: 'older entry' });
   await first.request(`/api/experimental/session/${session.id}/wait`, 'POST');
   await first.runtime.stop();
-  // Why strip the field: an index written by a build before the model was
-  // recorded must still restore. Refusing it, or reporting an undefined model,
-  // would strand every conversation an operator already had.
+  // Why strip the fields: an index written by a build before the model and agent
+  // were recorded must still restore. Refusing it, or reporting an undefined
+  // field, would strand every conversation an operator already had.
   const indexPath = join(root, 's', 'opencode-sessions.ndjson');
   const lines = (await readFile(indexPath, 'utf8')).split('\n').filter(Boolean);
   await writeFile(indexPath, `${lines.map((line) => {
-    const record = JSON.parse(line); delete record.model; return JSON.stringify(record);
+    const record = JSON.parse(line); delete record.model; delete record.agent; return JSON.stringify(record);
   }).join('\n')}\n`);
 
   const second = await durableServer(t, root);
   const restored = (await (await second.request(`/api/session/${session.id}`)).json()).data;
   assert.equal(restored.model.id, 'fixture-model', JSON.stringify(restored.model));
   assert.equal(restored.model.providerID, 'test');
+  assert.equal(restored.agent, 'build');
 });
 
 test('conversations on one surface share one admission scheduler', { timeout: 30_000 }, async (t) => {

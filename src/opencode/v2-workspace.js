@@ -14,6 +14,7 @@ import { physicalWireAllowance } from '../reliability/context-budget.js';
 import { archiveMutationRefusal, archiveList, isArchived, archiveMessages } from './legacy-archive.js';
 import { updateSessionIndex } from './session-index.js';
 import { boundedSelection } from './model-reference.js';
+import { DEFAULT_AGENT_ID, applyAgentRole, isSelectableAgent } from '../agent-roles.js';
 
 /** The typed refusal for a live-state lookup that missed: archived ids answer
  *  the read-only conflict; everything else is an ordinary missing session. */
@@ -49,8 +50,8 @@ export function createV2Workspace(operations, options) {
   const context = { states, creating, events, model, requireState, operations, options };
   const api = {
     events, model, states, requireState, ensureLive,
-    attach(info, metadata, reference) {
-      attachState(states, info, reference ?? model, events, options.wiredVersion, metadata);
+    attach(info, metadata, reference, agent) {
+      attachState(states, info, reference ?? model, events, options.wiredVersion, metadata, agent);
     },
     inherit(id, inherited) {
       inheritState(requireState(id), inherited);
@@ -98,6 +99,9 @@ export function createV2Workspace(operations, options) {
     ...compactApi(requireState, operations),
     select(id, reference) {
       return selectModel(context, requireState(id), reference);
+    },
+    selectAgent(id, agent) {
+      return selectAgent(context, requireState(id), agent);
     },
     async interrupt(id) {
       return interruptSession(requireState(id), operations, events);
@@ -182,16 +186,18 @@ async function createSession(context, body, directory) {
   try {
     const selected = options.providerSettings ? await options.providerSettings.runtimeConfig(options.config, body.model, location) : null;
     const info = await operations.create({ ocId: id, title: body.title, directory: location, runtimeDirectory: location, metadata: body.metadata,
-      runtimeConfig: selected?.config, runtimeRef: selected?.reference });
+      runtimeConfig: selected?.config, runtimeRef: selected?.reference, agent: body.agent ?? DEFAULT_AGENT_ID });
     return requireState(info.id).info;
   } finally {
     creating.delete(id);
   }
 }
 
-function attachState(states, info, model, events, version, metadata) {
+function attachState(states, info, model, events, version, metadata, agentInput) {
+  const agent = isSelectableAgent(agentInput) ? agentInput
+    : isSelectableAgent(info.agent) ? info.agent : DEFAULT_AGENT_ID;
   const state = { info: { id: info.id, projectID: info.projectID, title: info.title,
-    agent: 'build', model, location: { directory: info.directory }, cost: 0, tokens: tokenUsage(), time: { ...info.time },
+    agent, model, location: { directory: info.directory }, cost: 0, tokens: tokenUsage(), time: { ...info.time },
     ...(metadata == null ? {} : { metadata }) },
   // Why the flag from the stamp: the list filter reads `state.archived`, and a
   // boot-restored session carries its archive decision in `time.archived`.
@@ -199,7 +205,7 @@ function attachState(states, info, model, events, version, metadata) {
   sequence: 0, running: false, messages: new Map(), inputs: new Map(), inbox: new Map(), forms: new Map(), pending: new Set(), cancelled: new Set() };
   states.set(info.id, state);
   events.emit(state, 'session.created', { sessionID: info.id, projectID: info.projectID, location: state.info.location,
-    slug: info.slug, title: info.title, agent: 'build', model, version, ...(metadata == null ? {} : { metadata }) });
+    slug: info.slug, title: info.title, agent, model, version, ...(metadata == null ? {} : { metadata }) });
 }
 
 /** Enter replayed turns into a restored session's projection; the body lives
@@ -402,7 +408,9 @@ async function selectModel(context, state, reference, requireCredential = false)
     if (state.closing) throw apiError(409, 'ConflictError', 'Session is closing');
     const selected = await context.options.providerSettings.runtimeConfig(context.options.config, reference, state.info.location.directory);
     refuseMissingCredential(selected, requireCredential);
-    await context.operations.configure(state.info.id, manifestFromConfig(selected.config), selected.reference);
+    const configured = applyAgentRole(selected.config, state.info.agent ?? DEFAULT_AGENT_ID,
+      context.options.config?.applicationPolicy ?? '');
+    await context.operations.configure(state.info.id, manifestFromConfig(configured), selected.reference);
     const previous = state.info.model;
     // Why the variant travels on the reference: the level the operator chose has
     // to survive onto the session record, or the next prompt silently falls back
@@ -447,6 +455,36 @@ function refuseMissingCredential(selected, requireCredential) {
 function recordModelSwitch(state, model, previous) {
   const record = { id: newId('msg'), sessionID: state.info.id, type: 'model-switched',
     model, ...(previous ? { previous } : {}), time: { created: Date.now() } };
+  state.records ??= [];
+  state.records.push(record);
+}
+
+async function selectAgent(context, state, agent) {
+  if (!isSelectableAgent(agent)) throw invalid('This surface supports configured NNA agents only');
+  if (state.closing) throw apiError(409, 'ConflictError', 'Session is closing');
+  if (state.selecting) throw apiError(409, 'ConflictError', 'Wait for the session to finish selecting');
+  const previous = state.info.agent ?? DEFAULT_AGENT_ID;
+  if (agent === previous) return;
+  state.selecting = true;
+  try {
+    await context.operations.selectAgent(state.info.id, agent);
+    state.info.agent = agent;
+    state.info.time.updated = Date.now();
+    if (context.options.storeRoot) {
+      await updateSessionIndex(context.options.storeRoot, state.info.id, { agent })
+        .catch((error) => context.options.logger?.record({ type: 'opencode_session_index_failed',
+          ocId: state.info.id, code: error.code ?? 'index_write_failed' }));
+    }
+    recordAgentSwitch(state, agent, previous);
+    context.events.emit(state, 'session.agent.selected', { sessionID: state.info.id, agent, previous });
+  } finally {
+    state.selecting = false;
+  }
+}
+
+function recordAgentSwitch(state, agent, previous) {
+  const record = { id: newId('msg'), sessionID: state.info.id, type: 'agent-switched',
+    agent, previous, time: { created: Date.now() } };
   state.records ??= [];
   state.records.push(record);
 }

@@ -63,7 +63,7 @@ export async function evictIdleSessions(workspace) {
     workspace.registry.attach({
       ocId: record.ocId, title: record.title, directory: record.directory,
       createdAt: record.createdAt, updatedAt: record.updatedAt, parentID: record.parentID,
-      projectID: record.projectID, slug: record.slug, evicted: true,
+      projectID: record.projectID, slug: record.slug, agent: record.agent ?? 'build', evicted: true,
       engine: null, ingress: null, wireSession: null,
     });
     state.evicted.push({ ocId: record.ocId, at: now });
@@ -96,6 +96,8 @@ export async function reattachEvictedSession(workspace, options, ocId) {
     ocId: entry.ocId, engineSessionId: entry.sessionId, title: entry.title ?? 'Restored session',
     directory: entry.directory ?? '', createdAt: entry.createdAt ?? null, parentID: entry.parentID ?? null,
     ...(Number.isFinite(entry.archivedAt) ? { archivedAt: entry.archivedAt } : {}),
+    ...(entry.model ? { model: entry.model } : {}),
+    ...(entry.agent ? { agent: entry.agent } : {}),
   });
   return described;
 }

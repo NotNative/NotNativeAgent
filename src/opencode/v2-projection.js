@@ -78,12 +78,13 @@ function observeMessage(state, info, events) {
     // Why non-enumerable: the message object is serialized straight to a client that
     // validates against a closed schema, so the ordering bookkeeping must live beside
     // the payload rather than inside it.
-    const message = { id: info.id, type: 'assistant', agent: 'build', model: state.info.model,
+    const agent = info.agent ?? state.info.agent ?? 'build';
+    const message = { id: info.id, type: 'assistant', agent, model: state.info.model,
       time: { created: info.time.created ?? Date.now() }, content: [] };
     Object.defineProperty(message, 'textEntries', { value: new Map(), enumerable: false });
     state.messages.set(info.id, message);
     events.emit(state, 'session.step.started', { sessionID: state.info.id, assistantMessageID: info.id,
-      agent: 'build', model: state.info.model, started: info.time.created ?? Date.now() });
+      agent, model: state.info.model, started: info.time.created ?? Date.now() });
     const inbox = state.inbox.get(info.parentID);
     if (inbox) {
       state.inbox.delete(info.parentID);

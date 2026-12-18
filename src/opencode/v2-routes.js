@@ -275,6 +275,7 @@ async function sessionPost(ctx, state, action) {
     const input = objectInput(await body(ctx), [action]);
     if (input[action] == null) throw invalid(`${action} is required`);
     if (action === 'model' && options.providerSettings) await api.select(id, input.model);
+    else if (action === 'agent') await api.selectAgent(id, input.agent);
     else validateSelection(input, state.info.model);
     return sendNoContent(res);
   }

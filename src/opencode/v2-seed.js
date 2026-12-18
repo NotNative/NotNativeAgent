@@ -45,7 +45,7 @@ export function seedProjectionState(state, turns) {
     ].sort((left, right) => left.order - right.order)
       .map(({ order, ...part }) => part);
     const assistant = {
-      id: `msg_${turn.assistantKey}`, sessionID: state.info.id, type: 'assistant', agent: 'build', model: state.info.model,
+      id: `msg_${turn.assistantKey}`, sessionID: state.info.id, type: 'assistant', agent: state.info.agent ?? 'build', model: state.info.model,
       time: { created: assistantCreated, completed }, content: parts,
       finish: turn.finish ?? 'stop', tokens: turn.tokens ?? tokenUsage(), cost: 0,
     };

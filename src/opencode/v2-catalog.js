@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { projectIdentifier } from './registry.js';
 import { apiError, invalid, textInput } from './v2-contract.js';
+import { openCodeAgents } from './agent-catalog.js';
 
 export function requestDirectory(target, req, fallback) {
   let header = req.headers['x-opencode-directory'];
@@ -24,12 +25,13 @@ export async function catalogResponse(path, directory, api, config) {
   if (path === '/api/location') return locationInfo(directory);
   if (path === '/api/model') return { location, data: [model] };
   if (path === '/api/model/default') return { location, data: model };
-  if (path === '/api/agent' || path === '/api/agent/build') {
-    const agent = { id: 'build', name: 'NNA', mode: 'primary', hidden: false, model: api.model,
-      request: { settings: {}, headers: {}, body: {} }, permissions: [], description: 'NNA agent with authenticated reviewer governance' };
-    return { location, data: path === '/api/agent' ? [agent] : agent };
+  if (path === '/api/agent') return { location, data: openCodeAgents(api.model) };
+  if (path.startsWith('/api/agent/')) {
+    const agentID = path.slice('/api/agent/'.length);
+    const agent = openCodeAgents(api.model).find((item) => item.id === agentID);
+    if (!agent) throw apiError(404, 'AgentNotFoundError', 'Agent was not found', { agentID });
+    return { location, data: agent };
   }
-  if (path.startsWith('/api/agent/')) throw apiError(404, 'AgentNotFoundError', 'Agent was not found', { agentID: path.slice('/api/agent/'.length) });
   if (path === '/api/provider') return { location, data: [{ id: api.model.providerID, name: api.model.providerID, activation: 'enabled', package: 'nna' }] };
   if (path === '/api/project') return projects(api, directory);
   if (path === '/api/permission/saved') return { data: [] };
