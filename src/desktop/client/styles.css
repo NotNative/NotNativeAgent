@@ -824,7 +824,7 @@ a:hover { text-decoration: underline; }
 }
 .file-row:hover, .change-row:hover, .search-row:hover { background: var(--surface-2); }
 .file-row.dir { color: var(--text); font-weight: 550; }
-.file-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .change-row.active { background: var(--primary-soft); }
 .change-main {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0;
@@ -881,6 +881,9 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
 .file-viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px; gap: 6px; overflow: hidden; }
 .file-viewer-meta { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .file-viewer-path { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-save-status:empty { display: none; }
+.file-save-error:empty { display: none; }
+.file-save-error { padding: 0; font-size: 11.5px; }
 .file-meta-line { margin: 0; font-size: 10.5px; color: var(--text-faint); }
 .file-editor {
   flex: 1; min-height: 0; width: 100%; resize: none; border: 1px solid var(--border); border-radius: 8px;

@@ -13,6 +13,20 @@ const STORAGE = {
 
 const storedSidebarCollapse = readSidebarCollapseState();
 
+export function resetFilePanelState(right = state.right, options = {}) {
+  right.openFile = null;
+  right.editContent = '';
+  right.editDirty = false;
+  right.fileError = null;
+  right.fileSaving = false;
+  right.fileSaveError = null;
+  right.fileSaved = false;
+  if (options.bumpRequests === true) {
+    right.fileRequestId = (right.fileRequestId ?? 0) + 1;
+    right.fileSearchRequestId = (right.fileSearchRequestId ?? 0) + 1;
+  }
+}
+
 export const state = {
   info: null,
   preferences: {
@@ -52,7 +66,14 @@ export const state = {
     changes: null,
     terminals: null,
     openFile: null,
+    editContent: '',
+    editDirty: false,
     fileError: null,
+    fileRequestId: 0,
+    fileSearchRequestId: 0,
+    fileSaving: false,
+    fileSaveError: null,
+    fileSaved: false,
     diff: null,
     turnReview: null,
     search: '',

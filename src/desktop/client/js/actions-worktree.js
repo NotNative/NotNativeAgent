@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { findSession, upsertSession } from './state.js';
+import { findSession, resetFilePanelState, upsertSession } from './state.js';
 import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
 export function installWorktreeActions(app, actions) {
@@ -78,7 +78,7 @@ export function installWorktreeActions(app, actions) {
 function clearWorkspaceCaches(state, sessionId) {
   if (state.selectedId !== sessionId) return;
   state.right.files = null;
-  state.right.openFile = null;
+  resetFilePanelState(state.right, { bumpRequests: true });
   state.right.changes = null;
   state.right.diff = null;
   state.right.sourceControl = null;

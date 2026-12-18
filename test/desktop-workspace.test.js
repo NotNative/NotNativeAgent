@@ -69,6 +69,12 @@ test('workspace file endpoints list, read, edit, search, preview images, and rej
   const search = await fx.api('GET', `/api/sessions/${id}/files?search=needle`);
   assert.equal(search.value.results[0].path, 'README.md');
   assert.equal(search.value.results[0].line, 2);
+  const pathSearch = await fx.api('GET', `/api/sessions/${id}/files?search=app`);
+  const fileMatch = pathSearch.value.results.find((result) => result.kind === 'path' && result.path === 'src/app.js');
+  assert.equal(fileMatch.type, 'file');
+  const folderSearch = await fx.api('GET', `/api/sessions/${id}/files?search=sr`);
+  const folderMatch = folderSearch.value.results.find((result) => result.kind === 'path' && result.path === 'src');
+  assert.equal(folderMatch.type, 'dir');
   const traversal = await fx.api('GET', `/api/sessions/${id}/file?path=${encodeURIComponent('../../outside.txt')}`);
   assert.equal(traversal.status, 400);
   assert.equal(traversal.value.error.code, 'desktop_path_invalid');

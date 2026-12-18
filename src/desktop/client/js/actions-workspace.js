@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { saveRightState } from './state.js';
+import { resetFilePanelState, saveRightState } from './state.js';
 
 export function installPanelActions(app, actions) {
   const { state, api } = app;
@@ -41,55 +41,132 @@ export function installPanelActions(app, actions) {
 }
 
 export function installFileActions(app, actions) {
+  installFileBrowseActions(app, actions);
+  installFileEditorActions(app, actions);
+}
+
+function installFileBrowseActions(app, actions) {
   const { state, api } = app;
   Object.assign(actions, {
     async browseFiles(path) {
       if (!state.selectedId) return;
+      const sessionId = state.selectedId;
+      const requestId = nextFileRequest(state);
       try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/files?path=${encodeURIComponent(path)}`);
+        const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/files?path=${encodeURIComponent(path)}`);
+        if (!isCurrentFileRequest(state, sessionId, requestId)) return;
+        resetFilePanelState(state.right);
         state.right.files = result;
-        state.right.openFile = null;
         state.right.searchResults = null;
-        state.right.fileError = null;
         app.renderRightPanel();
       } catch (error) {
+        if (!isCurrentFileRequest(state, sessionId, requestId)) return;
+        resetFilePanelState(state.right);
         state.right.fileError = error.message || error.code;
         app.renderRightPanel();
       }
     },
     async refreshFiles() {
-      if (state.right.openFile) await actions.openFile(state.right.openFile.path);
-      else await actions.browseFiles(state.right.files?.path ?? '');
+      if (state.right.openFile) {
+        if (state.right.editDirty && !state.right.fileSaving) {
+          actions.toast?.('Unsaved changes kept. Save before refreshing.', 'info');
+          return;
+        }
+        await actions.openFile(state.right.openFile.path);
+        return;
+      }
+      await actions.browseFiles(state.right.files?.path ?? '');
     },
     async openFile(path) {
       if (!state.selectedId) return;
+      const sessionId = state.selectedId;
+      const requestId = nextFileRequest(state);
       try {
-        const file = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/file?path=${encodeURIComponent(path)}`);
+        const file = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/file?path=${encodeURIComponent(path)}`);
+        if (!isCurrentFileRequest(state, sessionId, requestId)) return;
+        resetFilePanelState(state.right);
         state.right.openFile = file;
         state.right.editContent = file.content ?? '';
-        state.right.editDirty = false;
         state.right.searchResults = null;
-        state.right.fileError = null;
         app.renderRightPanel();
       } catch (error) {
+        if (!isCurrentFileRequest(state, sessionId, requestId)) return;
+        resetFilePanelState(state.right);
+        state.right.searchResults = null;
+        state.right.fileError = error.message || error.code;
         actions.toast(error.message || error.code, 'error');
+        app.renderRightPanel();
       }
     },
     closeFile() {
-      state.right.openFile = null;
-      state.right.editDirty = false;
+      resetFilePanelState(state.right, { bumpRequests: true });
       app.renderRightPanel();
     },
-    async saveFile(path, content) {
+    async openSearchResult(result) {
+      if (!result || typeof result.path !== 'string') return;
+      if (result.kind === 'content' || result.type !== 'dir') {
+        await actions.openFile(result.path);
+        return;
+      }
+      await actions.browseFiles(result.path);
+    },
+    async searchFiles(query) {
       if (!state.selectedId) return;
+      const sessionId = state.selectedId;
+      const requestId = (state.right.fileSearchRequestId ?? 0) + 1;
+      state.right.fileSearchRequestId = requestId;
+      if (!query.trim()) {
+        state.right.searchResults = null;
+        app.renderRightPanel();
+        return;
+      }
+      state.right.searchResults = { loading: true, query: query.trim() };
+      app.renderRightPanel();
       try {
-        await api.put(`/api/sessions/${encodeURIComponent(state.selectedId)}/file`, { path, content });
+        const result = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/files?search=${encodeURIComponent(query.trim())}`);
+        if (state.selectedId !== sessionId || state.right.fileSearchRequestId !== requestId) return;
+        state.right.searchResults = result;
+        app.renderRightPanel();
+      } catch (error) {
+        if (state.selectedId !== sessionId || state.right.fileSearchRequestId !== requestId) return;
+        state.right.searchResults = { query: query.trim(), results: [], error: error.message || error.code };
+        app.renderRightPanel();
+      }
+    },
+  });
+}
+
+function installFileEditorActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    async saveFile(path, content) {
+      if (!state.selectedId || state.right.fileSaving) return;
+      const sessionId = state.selectedId;
+      state.right.fileSaving = true;
+      state.right.fileSaveError = null;
+      state.right.fileSaved = false;
+      app.renderRightPanel();
+      try {
+        const result = await api.put(`/api/sessions/${encodeURIComponent(sessionId)}/file`, { path, content });
+        if (state.selectedId !== sessionId || state.right.openFile?.path !== path) return;
+        state.right.fileSaving = false;
+        state.right.fileSaveError = null;
+        state.right.fileSaved = true;
         state.right.editContent = content;
         state.right.editDirty = false;
-        await actions.openFile(path);
-        actions.toast('File saved.');
+        state.right.openFile = {
+          ...state.right.openFile,
+          content,
+          size: result?.size ?? state.right.openFile.size,
+        };
+        app.renderRightPanel();
         if (state.right.tab === 'changes') await actions.refreshChanges();
       } catch (error) {
+        if (state.selectedId !== sessionId || state.right.openFile?.path !== path) return;
+        state.right.fileSaving = false;
+        state.right.fileSaveError = error.message || error.code;
+        state.right.fileSaved = false;
+        app.renderRightPanel();
         actions.toast(error.message || error.code, 'error');
       }
     },
@@ -110,25 +187,17 @@ export function installFileActions(app, actions) {
         actions.toast(error.message || error.code, 'error');
       }
     },
-    async searchFiles(query) {
-      if (!state.selectedId) return;
-      if (!query.trim()) {
-        state.right.searchResults = null;
-        app.renderRightPanel();
-        return;
-      }
-      state.right.searchResults = { loading: true, query: query.trim() };
-      app.renderRightPanel();
-      try {
-        const result = await api.get(`/api/sessions/${encodeURIComponent(state.selectedId)}/files?search=${encodeURIComponent(query.trim())}`);
-        state.right.searchResults = result;
-        app.renderRightPanel();
-      } catch (error) {
-        state.right.searchResults = { query: query.trim(), results: [], error: error.message || error.code };
-        app.renderRightPanel();
-      }
-    },
   });
+}
+
+function nextFileRequest(state) {
+  const requestId = (state.right.fileRequestId ?? 0) + 1;
+  state.right.fileRequestId = requestId;
+  return requestId;
+}
+
+function isCurrentFileRequest(state, sessionId, requestId) {
+  return state.selectedId === sessionId && state.right.fileRequestId === requestId;
 }
 
 export function installDiffActions(app, actions) {

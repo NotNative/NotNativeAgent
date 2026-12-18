@@ -199,7 +199,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   selection across re-renders, sync the Send control after picker insertion, and treat IME
   composition (including `keyCode 229`) as non-sending; a rejected or failed send keeps the
   draft and re-enables Send.
-- **Right panel** — **Files** (browse, search, read/edit-save, image preview, new file),
+- **Right panel** — **Files** (browse, path-safe inline errors, empty folders, search
+  results opening folders or files, read/edit-save with immediate Modified, Saving, Saved,
+  and inline error feedback, Ctrl/Cmd+S save, in-place save metadata without reloading the
+  editor, duplicate-save guard, image preview, binary state, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent
   log, NNA-recorded file changes, turn review surface with local reviewed marks, and a

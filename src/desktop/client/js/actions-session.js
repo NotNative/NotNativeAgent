@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, saveRightState } from './state.js';
+import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, resetFilePanelState, saveRightState } from './state.js';
 import { attachmentDescriptors, attachmentDisplay, pathFromArgs } from './action-helpers.js';
 import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
@@ -17,7 +17,7 @@ export function installSessionNavigationActions(app, actions) {
       }
       state.sidebar.mobileOpen = false;
       state.right.files = null;
-      state.right.openFile = null;
+      resetFilePanelState(state.right, { bumpRequests: true });
       state.right.changes = null;
       state.right.diff = null;
       state.right.turnReview = null;

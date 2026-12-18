@@ -125,11 +125,11 @@ export class WorkspaceFiles {
         const relativePath = directory ? `${directory}/${entry.name}` : entry.name;
         if (entry.isDirectory()) {
           pending.push(relativePath);
-          if (entry.name.toLowerCase().includes(needle)) results.push({ path: relativePath, kind: 'path' });
+          if (entry.name.toLowerCase().includes(needle)) results.push({ path: relativePath, kind: 'path', type: 'dir' });
           continue;
         }
         if (!entry.isFile()) continue;
-        if (entry.name.toLowerCase().includes(needle)) results.push({ path: relativePath, kind: 'path' });
+        if (entry.name.toLowerCase().includes(needle)) results.push({ path: relativePath, kind: 'path', type: 'file' });
         if (results.length >= MAX_SEARCH_RESULTS) break;
         const match = await searchFile(join(realRoot, directory, entry.name), relativePath, needle);
         if (match) results.push(match);

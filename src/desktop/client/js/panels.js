@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { h, icon, mount, formatNumber } from './dom.js';
+import { h, icon, mount } from './dom.js';
+import { renderFiles } from './files-panel.js';
 import { renderDiffLines } from './transcript.js';
 import { actionStatusLabel } from './actions-project-actions.js';
 import { renderBrowserPanel } from './browser-panel.js';
@@ -70,131 +71,6 @@ function handlePanelTabKeydown(app, index, event) {
   const root = app.refs?.rightPanel ?? document.getElementById?.('right-panel');
   root?.querySelector?.(`[data-panel-tab="${item.id}"]`)?.focus?.();
   return true;
-}
-
-function renderFiles(app) {
-  const { state } = app;
-  const files = state.right.files;
-  const openFile = state.right.openFile;
-  const searchBox = h('input', {
-    class: 'input panel-search', type: 'search', placeholder: 'Search files and content…', attrs: { 'aria-label': 'Search workspace files' },
-    on: {
-      keydown: (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          void app.actions.searchFiles(event.target.value);
-        }
-      },
-    },
-  });
-  const toolbar = h('div', { class: 'panel-toolbar' },
-    h('div', { class: 'panel-search-row' }, searchBox, h('button', {
-      class: 'icon-button', type: 'button', title: 'Search', attrs: { 'aria-label': 'Search workspace' },
-      on: { click: () => {
-        void app.actions.searchFiles(searchBox.value);
-      } },
-    }, icon('search', 15))),
-    toolbarRow(app, files?.path ?? '', openFile, state));
-  if (state.right.searchResults) {
-    return h('div', { class: 'files-panel' }, toolbar, renderSearchResults(app, state.right.searchResults));
-  }
-  if (openFile) return h('div', { class: 'files-panel' }, toolbar, renderOpenFile(app, openFile, state));
-  if (!files) return h('div', { class: 'files-panel' }, toolbar, h('div', { class: 'panel-empty' }, 'Loading files…'));
-  if (state.right.fileError) {
-    return h('div', { class: 'files-panel' }, toolbar, h('div', { class: 'panel-empty error' }, state.right.fileError));
-  }
-  const entries = files.entries ?? [];
-  const list = entries.length === 0
-    ? h('div', { class: 'panel-empty' }, 'This folder is empty.')
-    : h('div', { class: 'file-list' }, entries.map((entry) => h('button', {
-      class: `file-row ${entry.type}`, type: 'button',
-      on: {
-        click: () => {
-          if (entry.type === 'dir') void app.actions.browseFiles(entry.path);
-          else void app.actions.openFile(entry.path);
-        },
-      },
-    }, icon(entry.type === 'dir' ? 'folder' : 'file', 15), h('span', { class: 'file-row-name' }, entry.name))));
-  return h('div', { class: 'files-panel' }, toolbar, list);
-}
-
-function toolbarRow(app, path, openFile, state) {
-  const parent = openFile ? parentPath(openFile.path) : parentPath(path);
-  return h('div', { class: 'file-breadcrumb-row' },
-    h('button', {
-      class: 'icon-button', type: 'button', title: 'Up one folder', attrs: { 'aria-label': 'Up one folder' },
-      on: { click: () => {
-        void app.actions.browseFiles(parent);
-      } },
-    }, icon('chevron', 15)),
-    h('span', { class: 'breadcrumb-path', title: path }, openFile ? openFile.path : (path || 'Workspace root')),
-    h('button', {
-      class: 'icon-button', type: 'button', title: 'Refresh files', attrs: { 'aria-label': 'Refresh files' },
-      on: { click: () => {
-        void app.actions.refreshFiles();
-      } },
-    }, icon('refresh', 15)),
-    h('button', {
-      class: 'icon-button', type: 'button', title: 'New file', attrs: { 'aria-label': 'New file' },
-      on: { click: () => app.actions.promptNewFile() },
-    }, icon('plus', 15)));
-}
-
-function renderSearchResults(app, payload) {
-  if (payload.loading) return h('div', { class: 'panel-empty' }, 'Searching…');
-  if (payload.error) return h('div', { class: 'panel-empty error' }, payload.error);
-  const results = payload.results ?? [];
-  if (results.length === 0) return h('div', { class: 'panel-empty' }, `No matches for “${payload.query}”.`);
-  return h('div', { class: 'search-results' },
-    h('div', { class: 'panel-subhead' }, `${results.length} match${results.length === 1 ? '' : 'es'}${payload.truncated ? ' (bounded)' : ''}`),
-    results.map((result) => h('button', {
-      class: 'search-row', type: 'button',
-      on: {
-        click: () => {
-          if (result.kind === 'content') void app.actions.openFile(result.path);
-          else void app.actions.browseFiles(result.path).catch(() => app.actions.openFile(result.path));
-        },
-      },
-    }, icon('file', 14),
-    h('span', { class: 'search-row-body' },
-      h('span', { class: 'search-row-path' }, result.path),
-      result.kind === 'content' ? h('span', { class: 'search-row-preview' }, `L${result.line}: ${result.preview}`) : null))));
-}
-
-function renderOpenFile(app, file, state) {
-  if (file.kind === 'image') {
-    return h('div', { class: 'file-viewer' },
-      h('div', { class: 'file-viewer-meta' }, h('span', null, `${file.path} · ${formatNumber(file.size)} bytes`),
-        h('button', { class: 'button ghost small', type: 'button', on: { click: () => app.actions.closeFile() } }, 'Back')),
-      h('div', { class: 'image-preview' }, h('img', { src: `data:${file.mime};base64,${file.base64}`, alt: file.path })));
-  }
-  if (file.kind === 'binary') {
-    return h('div', { class: 'file-viewer' },
-      h('div', { class: 'file-viewer-meta' }, h('span', null, `${file.path} · binary · ${formatNumber(file.size)} bytes`),
-        h('button', { class: 'button ghost small', type: 'button', on: { click: () => app.actions.closeFile() } }, 'Back')),
-      h('div', { class: 'panel-empty' }, 'Binary preview is not available.'));
-  }
-  const textarea = h('textarea', {
-    class: 'file-editor', spellcheck: false, attrs: { 'aria-label': `Edit ${file.path}` },
-    on: { input: (event) => {
-      state.right.editContent = event.target.value;
-      state.right.editDirty = true;
-    } },
-  });
-  textarea.value = state.right.editContent ?? file.content ?? '';
-  return h('div', { class: 'file-viewer' },
-    h('div', { class: 'file-viewer-meta' },
-      h('button', { class: 'button ghost small', type: 'button', on: { click: () => app.actions.closeFile() } }, 'Back'),
-      h('span', { class: 'file-viewer-path', title: file.path }, file.path),
-      state.right.editDirty ? h('span', { class: 'badge' }, 'Modified') : null,
-      h('button', {
-        class: 'button primary small', type: 'button',
-        on: { click: () => {
-          void app.actions.saveFile(file.path, textarea.value);
-        } },
-      }, 'Save')),
-    h('pre', { class: 'file-meta-line' }, `${formatNumber(file.size)} bytes · ${file.mime}`),
-    textarea);
 }
 
 export function renderChanges(app) {
@@ -663,11 +539,4 @@ function statusClass(status, conflicted = false) {
   if (status.includes('A')) return 'added';
   if (status.includes('R')) return 'renamed';
   return 'modified';
-}
-
-function parentPath(path) {
-  if (!path) return '';
-  const parts = path.split('/').filter(Boolean);
-  parts.pop();
-  return parts.join('/');
 }
