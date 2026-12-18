@@ -190,10 +190,12 @@ test('landing focuses the prompt on open and preserves control focus and selecti
     textarea.selectionStart = 1;
     textarea.selectionEnd = 4;
     textarea.selectionDirection = 'backward';
+    textarea.scrollTop = 42;
     renderNewSession(root, appFixture());
     textarea = findByFocusKey(root, 'input');
     assert.equal(document.activeElement, textarea);
     assert.deepEqual(textarea.selection, [1, 4, 'backward']);
+    assert.equal(textarea.scrollTop, 42);
 
     for (const key of ['destination', 'model', 'posture', 'role', 'goal', 'discard', 'attach', 'goal-toggle', 'send']) {
       const current = findByFocusKey(root, key);

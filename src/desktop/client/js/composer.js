@@ -4,7 +4,7 @@ import { profileFields } from './state.js';
 import { createComposerPicker } from './composer-picker.js';
 import { expandSnippets } from './snippets.js';
 import { composerAttachmentHandlers, composerList } from './composer-attachments.js';
-import { matchesShortcut } from './shortcuts.js';
+import { matchesSendShortcut } from './shortcuts.js';
 
 export const POSTURE_LABELS = new Map([
   ['prompt', 'Prompt'],
@@ -19,11 +19,7 @@ export function renderComposer(root, app) {
   const data = state.sessionData.get(sessionId);
   const session = data?.session ?? state.sessions.find((item) => item.id === sessionId);
   if (!session) return;
-  const active = document.activeElement;
-  const restoreFocus = active?.dataset?.role === 'composer-input';
-  const selectionStart = restoreFocus ? active.selectionStart : null;
-  const selectionEnd = restoreFocus ? active.selectionEnd : null;
-  const selectionDirection = restoreFocus ? active.selectionDirection : null;
+  const focus = captureComposerFocus();
   const draft = state.composer.drafts.get(sessionId) ?? '';
   const attachments = composerList(state, 'attachments', sessionId);
   const failures = composerList(state, 'failedAttachments', sessionId);
@@ -35,10 +31,17 @@ export function renderComposer(root, app) {
   const slashMenu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
   const transfer = composerAttachmentHandlers(app, sessionId, () => renderComposer(root, app));
   let picker = null;
+  let composing = false;
   const textarea = h('textarea', {
     class: 'composer-input', rows: 1, placeholder,
-    dataset: { role: 'composer-input' }, attrs: { 'aria-label': 'Message composer' },
+    dataset: { role: 'composer-input', composerFocus: 'input' }, attrs: { 'aria-label': 'Message composer' },
     on: {
+      compositionstart: () => {
+        composing = true;
+      },
+      compositionend: () => {
+        composing = false;
+      },
       input: (event) => {
         state.composer.drafts.set(sessionId, event.target.value);
         autoGrow(event.target);
@@ -46,8 +49,9 @@ export function renderComposer(root, app) {
         updateSendState(sendButton, textarea, running, mode);
       },
       keydown: (event) => {
+        if (composing) return;
         if (picker?.keydown(event) === true) return;
-        if (matchesShortcut('send', event, app.state.preferences)) {
+        if (matchesSendShortcut(event, app.state.preferences)) {
           event.preventDefault();
           void submitComposer(app, sessionId, textarea, sendButton);
         }
@@ -72,6 +76,7 @@ export function renderComposer(root, app) {
   const fileInput = composerFileInput(app, sessionId, root);
   const sendButton = h('button', {
     class: 'button primary send-button', type: 'button', attrs: { 'aria-label': sendLabel(running, mode) },
+    dataset: { composerFocus: 'send' },
     on: { click: () => {
       void submitComposer(app, sessionId, textarea, sendButton);
     } },
@@ -79,6 +84,7 @@ export function renderComposer(root, app) {
   const modeToggle = action === 'send' ? null : renderModeToggle(app, root, sessionId, action);
   const cancelButton = running ? h('button', {
     class: 'button ghost cancel-button', type: 'button', attrs: { 'aria-label': 'Cancel turn' },
+    dataset: { composerFocus: 'cancel' },
     on: { click: () => {
       void app.actions.interrupt(sessionId);
     } },
@@ -99,13 +105,53 @@ export function renderComposer(root, app) {
   fileInput));
   autoGrow(textarea);
   updateSendState(sendButton, textarea, running, mode);
-  if (restoreFocus) {
-    textarea.focus();
-    if (selectionStart !== null && typeof textarea.setSelectionRange === 'function') {
-      const end = selectionEnd ?? selectionStart;
-      textarea.setSelectionRange(selectionStart, end, selectionDirection ?? 'none');
-    }
+  if (focus) applyComposerFocus(root, textarea, focus);
+}
+
+function captureComposerFocus() {
+  const active = globalThis.document?.activeElement ?? null;
+  const key = active?.dataset?.composerFocus;
+  if (!key) return null;
+  const focus = { key };
+  if (key !== 'input') return focus;
+  focus.selectionStart = active.selectionStart ?? null;
+  focus.selectionEnd = active.selectionEnd ?? null;
+  focus.selectionDirection = active.selectionDirection ?? null;
+  focus.scrollTop = Number.isFinite(active.scrollTop) ? active.scrollTop : null;
+  return focus;
+}
+
+function findComposerFocusTarget(container, key) {
+  const stack = [container];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (node.dataset?.composerFocus === key) return node;
+    if (node.children?.length > 0) stack.push(...Array.from(node.children));
   }
+  return null;
+}
+
+function applyComposerFocus(root, textarea, focus) {
+  if (focus.key === 'input') {
+    restoreComposerInputFocus(textarea, focus);
+    return;
+  }
+  const target = findComposerFocusTarget(root, focus.key);
+  if (target && target.disabled !== true) {
+    target.focus?.();
+    return;
+  }
+  textarea.focus();
+}
+
+function restoreComposerInputFocus(textarea, focus) {
+  textarea.focus();
+  if (focus.selectionStart !== null && typeof textarea.setSelectionRange === 'function') {
+    const end = focus.selectionEnd ?? focus.selectionStart;
+    textarea.setSelectionRange(focus.selectionStart, end, focus.selectionDirection ?? 'none');
+  }
+  if (typeof focus.scrollTop === 'number') textarea.scrollTop = focus.scrollTop;
 }
 
 function composerAttachmentNodes(root, app, sessionId, { attachments, references, failures }) {
@@ -135,11 +181,12 @@ function renderComposerFooter(app, session, sessionId, fileInput, modeToggle, ca
   });
   const postureSelect = renderPostureSelect(session.reviewPosture, (value) => {
     void app.actions.setPosture(sessionId, value);
-  });
+  }, undefined, 'posture');
   return h('div', { class: 'composer-footer' },
     h('div', { class: 'composer-tools' },
       h('button', {
         class: 'icon-button', type: 'button', title: 'Attach files', attrs: { 'aria-label': 'Attach files' },
+        dataset: { composerFocus: 'attach' },
         on: { click: () => fileInput.click() },
       }, icon('paperclip', 16)),
       modelSelect,
@@ -205,7 +252,8 @@ function composerPlaceholder(action) {
 function renderModeToggle(app, root, sessionId, action) {
   const option = (value, label, title) => h('button', {
     class: `composer-mode-option ${action === value ? 'active' : ''}`, type: 'button',
-    title, attrs: { 'aria-pressed': action === value ? 'true' : 'false' },
+    title, dataset: { composerFocus: `mode-${value}` },
+    attrs: { 'aria-pressed': action === value ? 'true' : 'false' },
     on: {
       click: () => {
         app.state.composer.modes.set(sessionId, value);
@@ -235,6 +283,7 @@ function renderQueueDock(items, app, sessionId) {
           : null),
       h('button', {
         class: 'icon-button queue-remove', type: 'button',
+        dataset: { composerFocus: `queue-remove-${item.id}` },
         attrs: { 'aria-label': `Remove queued message ${index + 1}`, title: 'Remove queued message' },
         on: {
           click: () => {
@@ -250,6 +299,7 @@ function renderQueueDock(items, app, sessionId) {
       h('span', { class: 'queue-hint' }, 'Sends after this turn finishes'),
       items.length > 1 ? h('button', {
         class: 'link-button queue-clear', type: 'button',
+        dataset: { composerFocus: 'queue-clear' },
         on: {
           click: () => {
             void app.actions.clearQueued(sessionId);
@@ -284,6 +334,7 @@ function renderModelSelect(app, session, onChange) {
   }
   const select = h('select', {
     class: 'composer-select model-select', attrs: { 'aria-label': 'Provider and model' },
+    dataset: { composerFocus: 'model' },
     on: {
       change: (event) => {
         const value = event.target.value;
@@ -300,9 +351,10 @@ function renderModelSelect(app, session, onChange) {
   return select;
 }
 
-export function renderPostureSelect(value, onChange, className = 'composer-select posture-select') {
+export function renderPostureSelect(value, onChange, className = 'composer-select posture-select', focusKey = null) {
   const select = h('select', {
     class: className, attrs: { 'aria-label': 'Review posture' },
+    dataset: focusKey ? { composerFocus: focusKey } : {},
     on: { change: (event) => onChange(event.target.value) },
   }, [...POSTURE_LABELS.entries()].map(([posture, label]) => h('option', { value: posture }, label)));
   select.value = value || 'auto-review';

@@ -183,6 +183,16 @@ export function matchesShortcut(actionId, event, preferences) {
   return chordMatchesEvent(shortcuts[actionId], event);
 }
 
+// Why: OC sends on Ctrl/Cmd+Enter even with the default Enter binding; Shift+Enter and Alt+Enter still insert newlines.
+export function matchesSendShortcut(event, preferences) {
+  if (!event || isComposingKeyEvent(event)) return false;
+  if (matchesShortcut('send', event, preferences)) return true;
+  const key = String(event.key ?? '').toLowerCase();
+  if (key !== 'enter') return false;
+  if (event.ctrlKey !== true && event.metaKey !== true) return false;
+  return event.shiftKey !== true;
+}
+
 export function matchGlobalShortcut(event, preferences) {
   if (!event || isComposingKeyEvent(event)) return null;
   const shortcuts = effectiveShortcuts(preferences);

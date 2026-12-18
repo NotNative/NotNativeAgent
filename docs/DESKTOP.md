@@ -169,9 +169,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   `desktop/preferences.json` as normalized chord overrides (`mod`, `shift`, `alt`, and a
   letter, number, or `enter` for Send); unknown actions, invalid chords, and conflicting
   assignments are rejected. Recording captures the next chord and suspends global shortcuts
-  until saved or cancelled. Send defaults to `Enter` while `Shift+Enter` inserts a newline;
-  composer pickers and IME composition keep precedence. Sidebar and palette shortcut hints
-  reflect the active bindings.
+  until saved or cancelled. Send defaults to `Enter`, `Shift+Enter`/`Alt+Enter` insert a
+  newline, and `Ctrl+Enter`/`Cmd+Enter` always sends; composer pickers and IME composition
+  keep precedence. Sidebar and palette shortcut hints reflect the active bindings.
 - **Keyboard focus and motion** — interactive controls keep a visible `:focus-visible`
   outline, including the command palette input and the Files editor. The Settings
   Appearance **Reduce motion** preference and `prefers-reduced-motion` stop animations
@@ -244,10 +244,13 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   service, sends after the current turn settles, and keeps steering distinct. If a queued
   dispatch fails, the item stays visible with a bounded error and retries with backoff;
   after five failed attempts it is marked failed until removed. Both chat and new-session
-  composers auto-grow within bounded height, preserve per-session drafts, focus, and
-  selection across re-renders, sync the Send control after picker insertion, and treat IME
-  composition (including `keyCode 229`) as non-sending; a rejected or failed send keeps the
-  draft and re-enables Send.
+  composers auto-grow within bounded height, preserve per-session drafts, focus, selection,
+  and textarea scroll position across re-renders, sync the Send control after picker
+  insertion, send on Ctrl/Cmd+Enter as well as the configured Send chord, and treat IME
+  composition (composition events and `keyCode 229`) as non-sending; chat composer controls
+  (input, attach, model, posture, send, cancel, mode, queue actions) also restore focus
+  across re-renders with a fallback to the input. A rejected or failed send keeps the draft
+  and re-enables Send.
 - **Right panel** — **Files** (browse, path-safe inline errors, empty folders, search
   results opening folders or files, read/edit-save with immediate Modified, Saving, Saved,
   and inline error feedback, Ctrl/Cmd+S save, in-place save metadata without reloading the

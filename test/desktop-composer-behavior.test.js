@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  eventToChord, isComposingKeyEvent, matchGlobalShortcut, matchesShortcut,
+  eventToChord, isComposingKeyEvent, matchGlobalShortcut, matchesSendShortcut, matchesShortcut,
 } from '../src/desktop/client/js/shortcuts.js';
 import { createComposerPicker } from '../src/desktop/client/js/composer-picker.js';
 import { autoGrow, renderComposer } from '../src/desktop/client/js/composer.js';
@@ -163,6 +163,13 @@ test('IME keyCode 229 is treated as composition across shortcuts and picker navi
   assert.equal(isComposingKeyEvent(keyEvent('Enter')), false);
   assert.equal(isComposingKeyEvent(null), false);
   assert.equal(matchesShortcut('send', keyEvent('Enter', { keyCode: 229 }), {}), false);
+  assert.equal(matchesSendShortcut(keyEvent('Enter', { keyCode: 229 }), {}), false);
+  assert.equal(matchesSendShortcut(keyEvent('Enter'), {}), true);
+  assert.equal(matchesSendShortcut(keyEvent('Enter', { shiftKey: true }), {}), false);
+  assert.equal(matchesSendShortcut(keyEvent('Enter', { altKey: true }), {}), false);
+  assert.equal(matchesSendShortcut(keyEvent('Enter', { ctrlKey: true }), {}), true);
+  assert.equal(matchesSendShortcut(keyEvent('Enter', { metaKey: true }), {}), true);
+  assert.equal(matchesSendShortcut(keyEvent('Enter', { ctrlKey: true, shiftKey: true }), {}), false);
   assert.equal(eventToChord(keyEvent('Enter', { keyCode: 229 }), 'send'), null);
   assert.equal(matchGlobalShortcut(keyEvent('n', { keyCode: 229, ctrlKey: true }), {}), null);
 
@@ -258,6 +265,12 @@ test('composer textareas auto-grow with bounds and sync send state after picker 
     assert.equal(sends.length, 0);
     textarea.listeners.get('keydown')(keyEvent('Enter', { keyCode: 229 }));
     textarea.listeners.get('keydown')(keyEvent('Enter', { shiftKey: true }));
+    textarea.listeners.get('compositionstart')({});
+    const composingEnter = keyEvent('Enter');
+    textarea.listeners.get('keydown')(composingEnter);
+    assert.equal(sends.length, 0);
+    assert.equal(composingEnter.defaultPrevented, false);
+    textarea.listeners.get('compositionend')({});
     assert.equal(sends.length, 0);
     textarea.listeners.get('keydown')(keyEvent('Enter'));
     assert.equal(sends.length, 1);
@@ -313,12 +326,14 @@ test('chat composer preserves draft, focus, and selection across rerenders and g
     textarea.selectionStart = 2;
     textarea.selectionEnd = 5;
     textarea.selectionDirection = 'backward';
+    textarea.scrollTop = 37;
     textarea.focus();
     renderComposer(root, app);
     textarea = findAll(root, (node) => hasClass(node, 'composer-input'))[0];
     assert.equal(textarea.value, 'hello world');
     assert.equal(textarea.focused, 1);
     assert.deepEqual(textarea.selection, [2, 5, 'backward']);
+    assert.equal(textarea.scrollTop, 37);
     assert.equal(state.composer.drafts.get('ses_chat'), 'hello world');
 
     textarea.listeners.get('keydown')(keyEvent('Enter', { keyCode: 229 }));
@@ -343,6 +358,94 @@ test('chat composer preserves draft, focus, and selection across rerenders and g
     assert.equal(state.composer.drafts.get('ses_chat'), '#checklist ');
     assert.equal(sendButton.disabled, false);
     assert.equal(textarea.style.height, '130px');
+  } finally {
+    dom.restore();
+    state.selectedId = prior.selectedId;
+    state.sessions = prior.sessions;
+    state.sessionData = prior.sessionData;
+    state.composer = prior.composer;
+    state.snippets = prior.snippets;
+    state.preferences = prior.preferences;
+    state.providers = prior.providers;
+  }
+});
+
+test('chat composer restores control focus, ignores composing Enter, and sends on Ctrl/Cmd+Enter', async () => {
+  const dom = createFakeDom();
+  const prior = {
+    selectedId: state.selectedId, sessions: state.sessions, sessionData: state.sessionData,
+    composer: state.composer, snippets: state.snippets, preferences: state.preferences,
+    providers: state.providers,
+  };
+  try {
+    const session = {
+      id: 'ses_chat', title: 'Chat', destination: { kind: 'chats' }, status: 'idle',
+      reviewPosture: 'auto-review', model: null,
+    };
+    state.selectedId = 'ses_chat';
+    state.sessions = [session];
+    state.sessionData = new Map([['ses_chat', { session, status: 'idle', queue: [] }]]);
+    state.preferences = { shortcuts: {} };
+    state.providers = { profiles: [], primary: { providerId: null, model: null }, providerless: true };
+    state.snippets = [];
+    state.composer = {
+      drafts: new Map([['ses_chat', 'hello']]), attachments: new Map([['ses_chat', []]]),
+      modes: new Map(), failedAttachments: new Map(), references: new Map(),
+      attachmentNotice: null, skills: [],
+    };
+    const sent = [];
+    const app = {
+      state,
+      actions: {
+        sendPrompt: async (sessionId, content) => { sent.push([sessionId, content]); },
+        preparePromptContent: async (_id, content) => content,
+        setModel: async () => {},
+        setPosture: async () => {},
+        toast() {},
+      },
+    };
+    const root = document.createElement('div');
+    renderComposer(root, app);
+    for (const [selector, key] of [
+      ['.model-select', 'model'], ['.posture-select', 'posture'], ['.send-button', 'send'],
+    ]) {
+      const previous = findAll(root, (node) => hasClass(node, selector.slice(1)))[0];
+      assert.ok(previous, `missing composer control ${key}`);
+      previous.focus();
+      renderComposer(root, app);
+      const next = findAll(root, (node) => hasClass(node, selector.slice(1)))[0];
+      assert.equal(document.activeElement, next, `focus lost on ${key} rerender`);
+      assert.equal(next.focused, 1);
+    }
+
+    let textarea = findAll(root, (node) => hasClass(node, 'composer-input'))[0];
+    textarea.focus();
+    textarea.listeners.get('compositionstart')({});
+    const composingEnter = keyEvent('Enter');
+    textarea.listeners.get('keydown')(composingEnter);
+    await Promise.resolve();
+    assert.equal(sent.length, 0);
+    assert.equal(composingEnter.defaultPrevented, false);
+    textarea.listeners.get('compositionend')({});
+
+    textarea.listeners.get('keydown')(keyEvent('Enter', { shiftKey: true }));
+    textarea.listeners.get('keydown')(keyEvent('Enter', { altKey: true }));
+    await Promise.resolve();
+    assert.equal(sent.length, 0);
+    const ctrlEnter = keyEvent('Enter', { ctrlKey: true });
+    textarea.listeners.get('keydown')(ctrlEnter);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(ctrlEnter.defaultPrevented, true);
+    assert.deepEqual(sent, [['ses_chat', 'hello']]);
+
+    renderComposer(root, app);
+    textarea = findAll(root, (node) => hasClass(node, 'composer-input'))[0];
+    assert.equal(document.activeElement, textarea);
+    textarea.listeners.get('keydown')(keyEvent('Enter', { metaKey: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(sent.length, 2);
   } finally {
     dom.restore();
     state.selectedId = prior.selectedId;

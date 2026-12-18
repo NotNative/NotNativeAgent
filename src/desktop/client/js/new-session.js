@@ -5,7 +5,7 @@ import { sessionWorktreeLabel } from './sidebar-model.js';
 import { POSTURE_LABELS, autoGrow } from './composer.js';
 import { createComposerPicker } from './composer-picker.js';
 import { composerAttachmentHandlers, composerList } from './composer-attachments.js';
-import { matchesShortcut } from './shortcuts.js';
+import { matchesSendShortcut } from './shortcuts.js';
 
 const LANDING_INPUT_MAX_HEIGHT = 320;
 const LANDING_GOAL_MAX_LENGTH = 2048;
@@ -24,6 +24,7 @@ function captureLandingFocus() {
     selectionStart: active.selectionStart ?? null,
     selectionEnd: active.selectionEnd ?? null,
     selectionDirection: active.selectionDirection ?? null,
+    scrollTop: Number.isFinite(active.scrollTop) ? active.scrollTop : null,
   };
 }
 
@@ -42,9 +43,11 @@ function applyLandingFocus(container, focus) {
   }
   if (!target) return;
   target.focus?.();
-  if (focus.selectionStart === null || typeof target.setSelectionRange !== 'function') return;
-  const end = focus.selectionEnd ?? target.value.length;
-  target.setSelectionRange(focus.selectionStart, end, focus.selectionDirection ?? 'none');
+  if (focus.selectionStart !== null && typeof target.setSelectionRange === 'function') {
+    const end = focus.selectionEnd ?? target.value.length;
+    target.setSelectionRange(focus.selectionStart, end, focus.selectionDirection ?? 'none');
+  }
+  if (typeof focus.scrollTop === 'number') target.scrollTop = focus.scrollTop;
 }
 
 export function renderNewSession(container, app) {
@@ -204,18 +207,26 @@ function landingFooter(container, app, draft, goalOpen, fileInput, modelSelect, 
 function createLandingComposerInput(app, state, draft, container, transfer, onTextChange) {
   const menu = h('div', { class: 'slash-menu', dataset: { open: 'false' } });
   let picker = null;
+  let composing = false;
   const textarea = h('textarea', {
     class: 'landing-input', rows: 3, placeholder: 'Describe the outcome you want…',
     dataset: { role: 'landing-input', landingFocus: 'input' }, attrs: { 'aria-label': 'New session prompt' },
     on: {
+      compositionstart: () => {
+        composing = true;
+      },
+      compositionend: () => {
+        composing = false;
+      },
       input: (event) => {
         state.composer.drafts.set(draft.id, event.target.value);
         picker?.update();
         onTextChange(event.target.value, event.target);
       },
       keydown: (event) => {
+        if (composing) return;
         if (picker?.keydown(event) === true) return;
-        if (matchesShortcut('send', event, app.state.preferences)) {
+        if (matchesSendShortcut(event, app.state.preferences)) {
           event.preventDefault();
           void app.actions.sendNewSession();
         }
