@@ -85,6 +85,8 @@ export class DesktopTerminalManager {
       buffer: '',
       status: 'running',
       exitCode: null,
+      exitSignal: null,
+      error: null,
       cols,
       rows,
       sequence: 0,
@@ -199,6 +201,8 @@ export class DesktopTerminalManager {
       executable: terminal.executable,
       status: terminal.status,
       exitCode: terminal.exitCode,
+      exitSignal: terminal.exitSignal ?? null,
+      error: terminal.error ? { ...terminal.error } : null,
       cols: terminal.cols,
       rows: terminal.rows,
       sequence: terminal.sequence,
@@ -246,6 +250,9 @@ export class DesktopTerminalManager {
     terminal.exited = true;
     terminal.status = 'failed';
     terminal.exitCode = null;
+    terminal.exitSignal = null;
+    const failure = boundedTerminalError(error);
+    terminal.error = failure;
     this.eventBus.publish('terminal.exit', {
       sessionId: terminal.sessionId,
       terminalId: terminal.id,
@@ -253,10 +260,7 @@ export class DesktopTerminalManager {
       signal: null,
       status: terminal.status,
       sequence: this.#advance(terminal),
-      error: {
-        code: error?.code ?? 'terminal_spawn_failed',
-        message: error?.message ?? 'terminal failed to start',
-      },
+      error: { ...failure },
     });
   }
 
@@ -265,11 +269,12 @@ export class DesktopTerminalManager {
     terminal.exited = true;
     if (terminal.status === 'running') terminal.status = 'exited';
     terminal.exitCode = Number.isInteger(code) ? code : null;
+    terminal.exitSignal = boundedSignal(signal);
     this.eventBus.publish('terminal.exit', {
       sessionId: terminal.sessionId,
       terminalId: terminal.id,
       code: terminal.exitCode,
-      signal: signal ?? null,
+      signal: terminal.exitSignal,
       status: terminal.status,
       sequence: this.#advance(terminal),
     });
@@ -336,6 +341,26 @@ function publicShellDescriptor(shell) {
     executable: shell.executable ?? null,
     available: shell.available === true,
   };
+}
+
+function boundedSignal(signal) {
+  if (typeof signal === 'string' && signal.length > 0) return signal.slice(0, 40);
+  if (Number.isInteger(signal)) return signal;
+  return null;
+}
+
+function boundedTerminalError(error) {
+  return {
+    code: boundedText(error?.code, 'terminal_spawn_failed', 80),
+    message: boundedText(error?.message, 'terminal failed to start', 500),
+  };
+}
+
+function boundedText(value, fallback, maximum) {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return fallback;
+  return trimmed.slice(0, maximum);
 }
 
 function isBoundedDimension(value, maximum) {

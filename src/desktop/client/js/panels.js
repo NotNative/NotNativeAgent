@@ -7,6 +7,11 @@ import { renderBrowserPanel } from './browser-panel.js';
 import { renderSourceControlCard } from './source-control.js';
 import { activeTurnReview, renderTurnReview } from './turn-review.js';
 import { nextTabIndex } from './header-controls.js';
+import {
+  captureTerminalPanelState, renderTerminal, restoreTerminalPanelState, terminalStatusLabel,
+} from './terminal-panel.js';
+
+export { renderTerminal, terminalStatusLabel };
 
 const TABS = [
   { id: 'files', label: 'Files', icon: 'file' },
@@ -23,6 +28,7 @@ export function renderRightPanel(root, app) {
     return;
   }
   const tab = state.right.tab;
+  const terminalView = tab === 'terminal' ? captureTerminalPanelState(root) : null;
   const header = h('div', { class: 'panel-tabs', attrs: { role: 'tablist', 'aria-label': 'Workspace panel' } },
     TABS.map((item, index) => {
       const active = tab === item.id;
@@ -60,6 +66,7 @@ export function renderRightPanel(root, app) {
     class: 'panel-body', id: 'panel-body',
     attrs: { role: 'tabpanel', 'aria-labelledby': `panel-tab-${tab}` },
   }, body));
+  if (terminalView) restoreTerminalPanelState(root, state, terminalView);
 }
 
 function handlePanelTabKeydown(app, index, event) {
@@ -433,139 +440,6 @@ function renderDevServers(app) {
       h('span', { class: 'dev-server-detail' }, server.title || (server.statusCode ? `HTTP ${server.statusCode}` : 'No HTTP response')))))));
   if (servers.truncated) nodes.push(h('div', { class: 'panel-empty' }, 'Additional ports were omitted at the list bound.'));
   return h('div', { class: 'dev-servers' }, nodes);
-}
-
-export function terminalStatusLabel(terminal) {
-  if (!terminal) return 'no terminal';
-  if (terminal.status === 'exited') return `exit ${terminal.exitCode ?? '?'}`;
-  if (terminal.status === 'stopped') return 'stopped';
-  if (terminal.status === 'failed') return 'failed';
-  if (terminal.status === 'running') return 'running';
-  return terminal.status || 'idle';
-}
-
-export function renderTerminal(app) {
-  const { state } = app;
-  const terminals = state.right.terminals ?? [];
-  const activeId = state.terminal.activeId;
-  const active = terminals.find((item) => item.id === activeId);
-  const output = h('pre', { class: 'terminal-output', attrs: { 'aria-live': 'polite' } });
-  output.textContent = state.terminal.output || '';
-  const input = terminalInput(app, active);
-  const toolbar = renderTerminalToolbar(app, active);
-  const tabs = renderTerminalTabs(app, terminals, activeId);
-  const renameRow = active && state.terminal.renamingId === active.id ? renderTerminalRename(app, active) : null;
-  const body = active
-    ? h('div', { class: 'terminal-body' }, output, h('div', { class: 'terminal-input-row' },
-      h('span', { class: 'terminal-prompt' }, '›'), input))
-    : h('div', { class: 'panel-empty' }, 'Start a shell console in this workspace. Multiple tabs, shell selection, and bounded output run through child_process in the session directory.');
-  return h('div', { class: 'terminal-panel' }, toolbar, tabs, renameRow, body);
-}
-
-function terminalInput(app, active) {
-  const running = active?.status === 'running';
-  const placeholder = !active ? 'Start a terminal first' : running ? 'Type a command and press Enter…' : 'Terminal is not running';
-  return h('input', {
-    class: 'input terminal-input', type: 'text', placeholder,
-    disabled: !running, attrs: { 'aria-label': 'Terminal input' },
-    on: {
-      keydown: (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        void app.actions.terminalInput(event.target.value).then(() => {
-          event.target.value = '';
-        });
-      },
-    },
-  });
-}
-
-function renderTerminalToolbar(app, active) {
-  const { state } = app;
-  const available = (state.terminal.shells ?? []).filter((shell) => shell.id === 'auto' || shell.available === true);
-  const shellSelect = h('select', {
-    class: 'input terminal-shell-select', attrs: { 'aria-label': 'Terminal shell for new tabs' },
-    on: { change: (event) => app.actions.setTerminalShell(event.target.value) },
-  }, (available.length > 0 ? available : [{ id: 'auto', name: 'Auto' }]).map((shell) => h('option', {
-    value: shell.id,
-    selected: shell.id === state.terminal.shell ? true : null,
-  }, shell.name || shell.id)));
-  const actions = active ? [
-    h('button', {
-      class: 'button ghost small', type: 'button', title: 'Rename terminal tab',
-      on: { click: () => app.actions.beginRenameTerminal(active.id) },
-    }, 'Rename'),
-    h('button', {
-      class: 'button ghost small', type: 'button', title: 'Clear terminal output',
-      on: { click: () => void app.actions.clearTerminal(active.id) },
-    }, 'Clear'),
-    h('button', {
-      class: 'button ghost small', type: 'button', title: 'Copy terminal output',
-      on: { click: () => void app.actions.copyTerminalOutput() },
-    }, 'Copy'),
-    h('button', {
-      class: 'button ghost small', type: 'button', disabled: active.status !== 'running', title: 'Stop terminal process',
-      on: { click: () => void app.actions.stopTerminal(active.id) },
-    }, icon('stop', 12), 'Stop'),
-    h('button', {
-      class: 'button ghost small', type: 'button', title: 'Close terminal tab and stop its process',
-      on: { click: () => void app.actions.closeTerminal(active.id) },
-    }, icon('x', 12), 'Close'),
-  ] : [];
-  return h('div', { class: 'terminal-toolbar' },
-    h('div', { class: 'terminal-toolbar-row' },
-      shellSelect,
-      h('button', {
-        class: 'button secondary small', type: 'button',
-        on: { click: () => void app.actions.createTerminal() },
-      }, icon('plus', 13), 'New terminal'),
-      h('span', { class: `badge subtle terminal-status terminal-status-${active?.status ?? 'none'}` },
-        terminalStatusLabel(active))),
-    actions.length > 0 ? h('div', { class: 'terminal-toolbar-actions' }, actions) : null);
-}
-
-function renderTerminalTabs(app, terminals, activeId) {
-  if (terminals.length === 0) return null;
-  return h('div', { class: 'terminal-list', attrs: { role: 'tablist', 'aria-label': 'Terminal tabs' } },
-    terminals.map((terminal) => h('button', {
-      class: `terminal-pill ${terminal.id === activeId ? 'active' : ''}`, type: 'button',
-      attrs: {
-        role: 'tab',
-        'aria-selected': terminal.id === activeId ? 'true' : 'false',
-        title: `${terminal.title || 'Terminal'} · ${terminal.shell || 'auto'} · ${terminalStatusLabel(terminal)}`,
-      },
-      on: { click: () => void app.actions.selectTerminal(terminal.id) },
-    }, h('span', { class: 'terminal-tab-title' }, terminal.title || 'Terminal'),
-    h('span', { class: `terminal-tab-state ${terminal.status}` }, terminalStatusLabel(terminal)))));
-}
-
-function renderTerminalRename(app, active) {
-  const input = h('input', {
-    class: 'input terminal-rename-input', type: 'text', value: app.state.terminal.renameDraft ?? active.title ?? '',
-    placeholder: 'Terminal title', attrs: { 'aria-label': 'Terminal title', maxlength: 80 },
-    on: {
-      keydown: (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          void app.actions.renameTerminal(active.id, event.target.value);
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          app.actions.cancelRenameTerminal();
-        }
-      },
-      input: (event) => app.actions.setTerminalRenameDraft(event.target.value),
-    },
-  });
-  return h('div', { class: 'terminal-rename-row' },
-    input,
-    h('button', {
-      class: 'button secondary small', type: 'button',
-      on: { click: () => void app.actions.renameTerminal(active.id, input.value) },
-    }, 'Save'),
-    h('button', {
-      class: 'button ghost small', type: 'button',
-      on: { click: () => app.actions.cancelRenameTerminal() },
-    }, 'Cancel'));
 }
 
 function statusClass(status, conflicted = false) {

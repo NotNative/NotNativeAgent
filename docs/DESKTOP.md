@@ -213,7 +213,13 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   dev-server list with readiness), **Terminal** (streaming `child_process` shell
   console with multiple tabs per session, detected shell-family selection persisted in
   browser storage, inline tab rename, clear, copy, stop, close, bounded sequenced output
-  frames, and recorded `cols`/`rows` resize metadata; PTY is deferred), and **Browser**
+  frames, and recorded `cols`/`rows` resize metadata; PTY is deferred. The input focuses
+  on terminal open, tab switch, and new terminal; half-typed input and panel focus survive
+  terminal re-renders; Enter ignores IME composition; output is a focusable labelled log
+  that follows new output only while at the bottom, preserves a scrolled-up position
+  across output and re-renders, and scrolls to the bottom on tab switch or clear; exited,
+  stopped, and failed terminals show an inline status or error note and hide the prompt),
+  and **Browser**
   (a per-session local preview with address bar, Go, Reload, Clear, a sandboxed iframe,
   and an always-present Open in new tab link fallback). Preview addresses allow `https`
   anywhere or `http` only on loopback hosts (`localhost`, `*.localhost`, `127.0.0.1`,
@@ -496,8 +502,10 @@ All state stays under `~/.nna` (or `NNA_HOME`):
   "<family>", "title": "..." }`; an explicit unavailable family is rejected instead of
   substituting another shell. Rename takes a trimmed 1–80 character printable title;
   resize takes integer `cols` 1–1000 and `rows` 1–500; `DELETE .../terminals/:id` closes
-  the tab and stops its process; `POST .../clear` empties the scrollback; output events
-  carry bounded frames (at most 8192 characters) with monotonic per-terminal `sequence`.
+  the tab and stops its process; `POST .../clear` empties the scrollback; terminal
+  descriptors include `exitCode`, `exitSignal`, and a bounded `error` (`code`/`message`)
+  for spawn failures; output events carry bounded frames (at most 8192 characters) with
+  monotonic per-terminal `sequence`.
   Stage and unstage take `{ "paths": ["<workspace path>"] }` (1 to 200
   literal paths); commit takes `{ "message": "..." }` (up to 4000 characters). All three
   are authenticated, bounded POST requests scoped to the session workspace and project

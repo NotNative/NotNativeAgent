@@ -263,6 +263,13 @@ function applyTerminalExit(app, event) {
   if (terminal) {
     terminal.status = event.status ?? (event.error || (event.code === null && !event.signal) ? 'failed' : 'exited');
     terminal.exitCode = event.code ?? null;
+    terminal.exitSignal = event.signal ?? null;
+    terminal.error = event.error && typeof event.error === 'object'
+      ? {
+        code: typeof event.error.code === 'string' ? event.error.code : null,
+        message: typeof event.error.message === 'string' ? event.error.message : '',
+      }
+      : null;
     if (Number.isFinite(event.sequence)) terminal.sequence = Math.max(terminal.sequence ?? 0, event.sequence);
   }
   if (state.right.tab === 'terminal') app.renderRightPanel();
@@ -288,6 +295,7 @@ function applyTerminalCleared(app, event) {
   if (terminal && Number.isFinite(event.sequence)) terminal.sequence = Math.max(terminal.sequence ?? 0, event.sequence);
   if (state.terminal.activeId === event.terminalId) {
     state.terminal.output = '';
+    state.terminal.scrollToBottom = true;
     if (Number.isFinite(event.sequence)) state.terminal.lastSequence = Math.max(state.terminal.lastSequence, event.sequence);
   }
   if (state.right.tab === 'terminal') app.renderRightPanel();
@@ -307,11 +315,13 @@ function applyTerminalClosed(app, event) {
   }
   const next = remaining[Math.min(Math.max(index, 0), remaining.length - 1)] ?? null;
   if (next) {
-    void app.actions.selectTerminal(next.id);
+    void app.actions.selectTerminal(next.id, { focus: false });
     return;
   }
   state.terminal.activeId = null;
   state.terminal.output = '';
+  state.terminal.inputDraft = '';
+  state.terminal.scrollToBottom = false;
   state.terminal.lastSequence = 0;
   saveTerminalActive(state.selectedId, '');
   if (state.right.tab === 'terminal') app.renderRightPanel();

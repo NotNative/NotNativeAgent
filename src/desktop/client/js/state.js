@@ -99,6 +99,8 @@ export const state = {
   terminal: {
     activeId: null,
     output: '',
+    inputDraft: '',
+    scrollToBottom: false,
     status: 'idle',
     shells: [],
     shellsLoaded: false,

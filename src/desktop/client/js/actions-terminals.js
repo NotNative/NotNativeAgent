@@ -2,6 +2,7 @@
 import {
   readTerminalActive, saveTerminalActive, saveTerminalShell,
 } from './state.js';
+import { isTerminalAtBottom } from './terminal-panel.js';
 
 const MAX_TERMINAL_OUTPUT = 200_000;
 
@@ -30,6 +31,8 @@ function installTerminalQueries(app, actions) {
         } else {
           state.terminal.activeId = null;
           state.terminal.output = '';
+          state.terminal.inputDraft = '';
+          state.terminal.scrollToBottom = false;
           state.terminal.lastSequence = 0;
           app.renderRightPanel();
         }
@@ -62,6 +65,9 @@ function installTerminalQueries(app, actions) {
       saveTerminalShell(state.terminal.shell);
       if (state.right.tab === 'terminal') app.renderRightPanel();
     },
+    focusTerminalInput() {
+      return focusTerminalControl('input');
+    },
   });
 }
 
@@ -77,20 +83,25 @@ function installTerminalTabs(app, actions) {
         upsertTerminalItem(state, result.terminal);
         state.terminal.activeId = result.terminal.id;
         state.terminal.output = '';
+        state.terminal.inputDraft = '';
+        state.terminal.scrollToBottom = true;
         state.terminal.lastSequence = result.terminal.sequence ?? 0;
         state.terminal.renamingId = null;
         state.terminal.renameDraft = '';
         saveTerminalActive(state.selectedId, result.terminal.id);
         app.renderRightPanel();
+        focusTerminalControl('input');
         return result.terminal;
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
         return null;
       }
     },
-    async selectTerminal(terminalId) {
+    async selectTerminal(terminalId, options = {}) {
       if (!state.selectedId) return;
       state.terminal.activeId = terminalId;
+      state.terminal.inputDraft = '';
+      state.terminal.scrollToBottom = true;
       state.terminal.renamingId = null;
       state.terminal.renameDraft = '';
       saveTerminalActive(state.selectedId, terminalId);
@@ -104,7 +115,7 @@ function installTerminalTabs(app, actions) {
         state.terminal.lastSequence = 0;
       }
       app.renderRightPanel();
-      scrollTerminalOutput();
+      if (options.focus !== false) focusTerminalControl('input');
     },
     async stopTerminal(terminalId = state.terminal.activeId) {
       if (!state.selectedId || !terminalId) return;
@@ -140,6 +151,8 @@ function installTerminalCloseAction(app, actions) {
         } else {
           state.terminal.activeId = null;
           state.terminal.output = '';
+          state.terminal.inputDraft = '';
+          state.terminal.scrollToBottom = false;
           state.terminal.lastSequence = 0;
           saveTerminalActive(state.selectedId, '');
           app.renderRightPanel();
@@ -181,6 +194,7 @@ function installTerminalMetadata(app, actions) {
       state.terminal.renamingId = terminal.id;
       state.terminal.renameDraft = terminal.title ?? '';
       app.renderRightPanel();
+      focusTerminalControl('rename-input', { select: true });
     },
     setTerminalRenameDraft(value) {
       state.terminal.renameDraft = typeof value === 'string' ? value : '';
@@ -246,14 +260,18 @@ function installTerminalOutput(app, actions) {
   const { state, api } = app;
   Object.assign(actions, {
     async terminalInput(line) {
-      if (!state.selectedId || !state.terminal.activeId) return;
-      if (!line.trim() && line.length === 0) return;
+      if (!state.selectedId || !state.terminal.activeId) return false;
+      if (typeof line !== 'string') return false;
+      if (line.length === 0) return true;
       try {
         await api.post(terminalSessionPath(state, `/${encodeURIComponent(state.terminal.activeId)}/input`), {
           data: `${line}\n`,
         });
+        state.terminal.inputDraft = '';
+        return true;
       } catch (error) {
         actions.toast(error.message || error.code, 'error');
+        return false;
       }
     },
     appendTerminalOutput(event) {
@@ -263,12 +281,14 @@ function installTerminalOutput(app, actions) {
         state.terminal.lastSequence = event.sequence;
       }
       const data = typeof event.data === 'string' ? event.data : '';
+      const output = typeof document !== 'undefined' ? document.querySelector?.('.terminal-output') ?? null : null;
+      const follow = state.terminal.scrollToBottom === true || !output || isTerminalAtBottom(output);
+      const previousTop = Number.isFinite(output?.scrollTop) ? output.scrollTop : 0;
       state.terminal.output = `${state.terminal.output}${data}`.slice(-MAX_TERMINAL_OUTPUT);
-      const output = document.querySelector('.terminal-output');
-      if (output) {
-        output.textContent = state.terminal.output;
-        output.scrollTop = output.scrollHeight;
-      }
+      if (!output) return;
+      output.textContent = state.terminal.output;
+      const bottom = Number.isFinite(output.scrollHeight) ? output.scrollHeight : 0;
+      output.scrollTop = follow ? bottom : previousTop;
     },
   });
 }
@@ -293,9 +313,14 @@ function upsertTerminalItem(state, terminal) {
     : [...list, descriptor];
 }
 
-function scrollTerminalOutput() {
-  const output = document.querySelector('.terminal-output');
-  if (output) output.scrollTop = output.scrollHeight;
+function focusTerminalControl(key, options = {}) {
+  if (typeof document === 'undefined') return false;
+  const selector = `[data-terminal-focus="${key}"]`;
+  const target = document.querySelector?.(selector) ?? null;
+  if (!target || target.disabled === true) return false;
+  target.focus?.();
+  if (options.select === true) target.select?.();
+  return true;
 }
 
 async function writeClipboard(text) {

@@ -923,6 +923,11 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
   border: 1px solid var(--border); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5;
   white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere;
 }
+.terminal-output:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.terminal-exit-note { display: flex; align-items: flex-start; gap: 6px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted); font-size: 11.5px; line-height: 1.4; flex: 0 0 auto; }
+.terminal-exit-note.success { background: var(--success-soft); color: var(--success); border-color: transparent; }
+.terminal-exit-note.error { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.terminal-exit-text { min-width: 0; overflow-wrap: anywhere; }
 .terminal-input-row { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .terminal-prompt { font-family: var(--font-mono); color: var(--primary); font-weight: 700; }
 .terminal-input { flex: 1; font-family: var(--font-mono); font-size: 12px; }

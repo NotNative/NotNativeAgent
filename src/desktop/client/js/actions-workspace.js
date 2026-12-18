@@ -20,6 +20,7 @@ export function installPanelActions(app, actions) {
       saveRightState();
       app.renderRightPanel();
       await actions.loadRightTab();
+      if (state.right.tab === 'terminal') actions.focusTerminalInput?.();
     },
     async loadRightTab() {
       if (!state.selectedId || state.newSession) return;
