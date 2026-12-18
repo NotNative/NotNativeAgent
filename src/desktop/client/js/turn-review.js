@@ -199,7 +199,7 @@ export function renderTurnReview(app) {
   const parsed = parseUnifiedDiff(diff?.diff ?? '');
   const hunkIndex = clampHunkIndex(review.hunkIndex, parsed.hunks.length);
   nodes.push(renderDiffToolbar(app, currentFile, diff, parsed, hunkIndex, reviewed.has(currentFile.path)));
-  nodes.push(renderDiffBody(app, diff, parsed, hunkIndex));
+  nodes.push(renderDiffBody(app, diff, parsed, hunkIndex, currentFile.path));
   return h('div', { class: 'turn-review', attrs: { role: 'region', 'aria-label': 'Turn changed-files review' } }, nodes);
 }
 
@@ -210,6 +210,7 @@ function renderReviewHeader(app, summary) {
       `${summary.reviewedCount} of ${summary.total} reviewed`),
     h('button', {
       class: 'icon-button', type: 'button', title: 'Close turn review',
+      dataset: { changesFocus: 'turn-review-close' },
       attrs: { 'aria-label': 'Close turn review' },
       on: { click: () => app.actions.closeTurnReview() },
     }, icon('x', 14)));
@@ -224,30 +225,37 @@ function renderFileNavigator(app, files, activeIndex, nextUnreviewed) {
     h('div', { class: 'turn-review-nav-group' },
       h('button', {
         class: 'button ghost small', type: 'button', disabled: previousDisabled,
+        dataset: { changesFocus: 'turn-review-prev' },
         attrs: { 'aria-label': 'Previous changed file' },
         on: { click: () => void app.actions.stepTurnReviewFile(-1) },
       }, icon('chevron', 12), 'Previous'),
       h('span', { class: 'turn-review-position' }, files.length > 0 ? `${Math.max(activeIndex, 0) + 1} / ${files.length}` : '0 / 0'),
       h('button', {
         class: 'button ghost small', type: 'button', disabled: nextDisabled,
+        dataset: { changesFocus: 'turn-review-next' },
         attrs: { 'aria-label': 'Next changed file' },
         on: { click: () => void app.actions.stepTurnReviewFile(1) },
       }, 'Next', icon('chevron', 12))),
     h('button', {
       class: 'button ghost small', type: 'button', disabled: !nextUnreviewed,
+      dataset: { changesFocus: 'turn-review-next-unreviewed' },
       attrs: { 'aria-label': 'Next unreviewed file' },
       on: { click: () => void app.actions.openNextUnreviewedTurnFile() },
     }, nextUnreviewed ? 'Next unreviewed' : 'All reviewed'));
 }
 
 function renderReviewFileList(app, files, activePath, reviewed) {
-  return h('div', { class: 'turn-review-files', attrs: { role: 'list', 'aria-label': 'Turn changed files' } },
+  return h('div', {
+    class: 'turn-review-files', dataset: { changesList: 'turn-review-files' },
+    attrs: { role: 'list', 'aria-label': 'Turn changed files' },
+  },
     files.map((file) => {
       const isReviewed = reviewed.has(file.path);
       const active = file.path === activePath;
       return h('button', {
         class: `turn-review-file ${active ? 'active' : ''} ${isReviewed ? 'reviewed' : ''}`.trim(),
         type: 'button',
+        dataset: { changesFocus: `turn-review-file:${file.path}` },
         attrs: {
           role: 'listitem',
           'aria-label': `Review ${file.path}`,
@@ -276,18 +284,21 @@ function renderDiffToolbar(app, file, diff, parsed, hunkIndex, reviewed) {
     h('div', { class: 'turn-review-hunk-nav' },
       h('button', {
         class: 'button ghost small', type: 'button', disabled: !canPrevHunk,
+        dataset: { changesFocus: `turn-review-hunk-prev:${file.path}` },
         attrs: { 'aria-label': 'Previous hunk' },
         on: { click: () => void app.actions.stepTurnReviewHunk(-1) },
       }, 'Prev hunk'),
       h('span', { class: 'turn-review-hunk-position' }, `Hunk ${hunkCount > 0 ? hunkIndex + 1 : 0} of ${hunkCount}`),
       h('button', {
         class: 'button ghost small', type: 'button', disabled: !canNextHunk,
+        dataset: { changesFocus: `turn-review-hunk-next:${file.path}` },
         attrs: { 'aria-label': 'Next hunk' },
         on: { click: () => void app.actions.stepTurnReviewHunk(1) },
       }, 'Next hunk')),
     h('button', {
       class: `button small ${reviewed ? 'secondary' : 'primary'} turn-review-mark`,
       type: 'button',
+      dataset: { changesFocus: `turn-review-mark:${file.path}` },
       attrs: {
         'aria-label': reviewed ? `Mark ${file.path} unreviewed` : `Mark ${file.path} reviewed`,
         'aria-pressed': reviewed ? 'true' : 'false',
@@ -296,19 +307,19 @@ function renderDiffToolbar(app, file, diff, parsed, hunkIndex, reviewed) {
     }, icon(reviewed ? 'undo' : 'check', 12), reviewed ? 'Reviewed' : 'Mark reviewed'));
 }
 
-function renderDiffBody(app, diff, parsed, hunkIndex) {
+function renderDiffBody(app, diff, parsed, hunkIndex, path) {
   if (!diff || diff.loading) {
     return h('div', { class: 'panel-empty' }, h('span', { class: 'spinner small' }), 'Loading diff…');
   }
   if (diff.error) {
-    return h('div', { class: 'turn-review-diff-body' },
+    return h('div', { class: 'turn-review-diff-body', dataset: { changesList: 'turn-review-diff' } },
       h('div', { class: 'panel-empty error', attrs: { role: 'alert' } }, `Diff unavailable: ${diff.error}`),
-      renderRetryDiff(app));
+      renderRetryDiff(app, path));
   }
   if (!diff.diff) {
-    return h('div', { class: 'turn-review-diff-body' },
+    return h('div', { class: 'turn-review-diff-body', dataset: { changesList: 'turn-review-diff' } },
       h('div', { class: 'panel-empty' }, reviewDiffMessage(diff)),
-      renderRetryDiff(app));
+      renderRetryDiff(app, path));
   }
   const nodes = [];
   if (parsed.headerLines.length > 0) nodes.push(renderLineBlock(parsed.headerLines));
@@ -323,12 +334,16 @@ function renderDiffBody(app, diff, parsed, hunkIndex) {
       attrs: { 'aria-current': active ? 'true' : null },
     }, h('pre', { class: 'diff-pre' }, hunk.lines.map((line) => h('div', { class: diffLineClass(line) }, line || ' ')))));
   });
-  return h('div', { class: 'turn-review-diff-body review-diff' }, nodes);
+  return h('div', {
+    class: 'turn-review-diff-body review-diff',
+    dataset: { changesList: 'turn-review-diff' },
+  }, nodes);
 }
 
-function renderRetryDiff(app) {
+function renderRetryDiff(app, path) {
   return h('button', {
     class: 'button secondary small turn-review-retry', type: 'button',
+    dataset: { changesFocus: `turn-review-retry:${path ?? ''}` },
     attrs: { 'aria-label': 'Retry turn review diff' },
     on: { click: () => void app.actions.reloadTurnReviewDiff() },
   }, icon('refresh', 12), 'Retry diff');

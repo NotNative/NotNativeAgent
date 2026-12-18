@@ -273,7 +273,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   binary state, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent
-  log, NNA-recorded file changes, turn review surface with local reviewed marks, and a
+  log, NNA-recorded file changes, turn review surface with local reviewed marks, preserved
+  Git, recorded, and turn-review list scroll positions plus keyboard focus and commit-input
+  selection across re-renders with safe fallbacks when a control changes state, and a
   read-only Source control card with branch,
   upstream ahead/behind sync, sanitized remotes, and a linked GitHub pull request summary
   when a GitHub remote is present), **Actions** (project-scoped saved commands with

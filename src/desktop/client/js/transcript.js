@@ -444,9 +444,12 @@ export function renderDiffLines(diff, options = {}) {
     ? options.lineLimit : LARGE_DIFF_LINE_LIMIT;
   const truncated = options.expanded !== true && lines.length > limit;
   const visible = truncated ? lines.slice(0, limit) : lines;
+  const preDataset = {};
+  if (!truncated && options.focusKey) preDataset.transcriptFocus = options.focusKey;
+  if (!truncated && options.changesFocus) preDataset.changesFocus = options.changesFocus;
   const pre = h('pre', {
     class: 'diff-pre',
-    dataset: !truncated && options.focusKey ? { transcriptFocus: options.focusKey } : {},
+    dataset: preDataset,
     attrs: { tabindex: '0', 'aria-label': options.label ?? 'Diff' },
   });
   for (const line of visible) {
@@ -458,11 +461,14 @@ export function renderDiffLines(diff, options = {}) {
     pre.appendChild(h('div', { class: cls }, line || ' '));
   }
   if (!truncated) return pre;
+  const expandDataset = {};
+  if (options.focusKey) expandDataset.transcriptFocus = options.focusKey;
+  if (options.changesExpandFocus) expandDataset.changesFocus = options.changesExpandFocus;
   const note = h('div', { class: 'diff-large-note' },
     h('span', null, `Large diff · showing ${limit} of ${lines.length} lines`),
     h('button', {
       class: 'link-button diff-render-all', type: 'button',
-      dataset: options.focusKey ? { transcriptFocus: options.focusKey } : {},
+      dataset: expandDataset,
       attrs: { 'aria-label': options.expandLabel ?? 'Render full diff' },
       on: { click: () => options.onExpand?.() },
     }, 'Render full diff'));
