@@ -3,6 +3,7 @@ export const THEME_FORMAT = 'nna-theme';
 export const THEME_FORMAT_VERSION = 1;
 export const THEME_MAX_IMPORT_LENGTH = 65_536;
 export const THEME_BASES = Object.freeze(['light', 'dark', 'system']);
+export const THEME_CYCLE_ORDER = Object.freeze(['system', 'light', 'dark']);
 
 export const THEME_TOKENS = Object.freeze([
   { key: 'bg', cssVar: '--bg', label: 'Background' },
@@ -22,6 +23,7 @@ export const THEME_TOKENS = Object.freeze([
   { key: 'primaryContrast', cssVar: '--primary-contrast', label: 'Primary contrast' },
   { key: 'danger', cssVar: '--danger', label: 'Danger' },
   { key: 'dangerSoft', cssVar: '--danger-soft', label: 'Danger soft' },
+  { key: 'dangerContrast', cssVar: '--danger-contrast', label: 'Danger contrast' },
   { key: 'warning', cssVar: '--warning', label: 'Warning' },
   { key: 'warningSoft', cssVar: '--warning-soft', label: 'Warning soft' },
   { key: 'success', cssVar: '--success', label: 'Success' },
@@ -121,6 +123,40 @@ export function activeCustomTheme(preferences, themes) {
   const id = preferences?.customThemeId ?? null;
   if (!id || !Array.isArray(themes)) return null;
   return themes.find((theme) => theme?.id === id) ?? null;
+}
+
+export function nextBuiltInTheme(theme) {
+  const index = THEME_CYCLE_ORDER.indexOf(theme);
+  return THEME_CYCLE_ORDER[(index + 1) % THEME_CYCLE_ORDER.length];
+}
+
+function builtInThemeLabel(theme, dark) {
+  if (theme === 'dark') return 'Dark';
+  if (theme === 'light') return 'Light';
+  return `System · ${dark ? 'Dark' : 'Light'}`;
+}
+
+export function themeControlState(preferences, themes, resolvedDark) {
+  const theme = activeCustomTheme(preferences, themes);
+  const requested = preferences?.theme;
+  const builtIn = THEME_CYCLE_ORDER.includes(requested) ? requested : 'system';
+  const dark = builtIn === 'dark' || (builtIn === 'system' && resolvedDark === true);
+  const nextTheme = nextBuiltInTheme(builtIn);
+  const nextLabel = nextTheme[0].toUpperCase() + nextTheme.slice(1);
+  if (theme) {
+    const label = String(theme.name || 'Custom theme');
+    return {
+      icon: 'palette', label, nextTheme,
+      title: `Theme: ${label} · click to cycle`,
+      ariaLabel: `Theme: ${label}. Cycle to ${nextLabel}.`,
+    };
+  }
+  const label = builtInThemeLabel(builtIn, dark);
+  return {
+    icon: dark ? 'moon' : 'sun', label, nextTheme,
+    title: `Theme: ${label} · click to cycle`,
+    ariaLabel: `Theme: ${label}. Cycle to ${nextLabel}.`,
+  };
 }
 
 export function applyTheme(root, preferences, themes, prefersDark) {

@@ -282,12 +282,16 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   Customize for name, icon, and color), service status and MCP readout with an Open
   diagnostics action. Custom themes use the NNA-owned `nna-theme` version 1 JSON format:
   a bounded name/description, a `base` of `light`, `dark`, or `system`, and a non-empty
-  `values` map from the fixed set of 25 color token keys to strict hex colors (`#rgb`,
+  `values` map from the fixed set of 26 color token keys to strict hex colors (`#rgb`,
   `#rgba`, `#rrggbb`, or `#rrggbbaa`). Selected theme values apply as CSS custom properties
   above the base theme; omitted tokens inherit from the base and a missing or deleted
   selected theme falls back to the built-in System/Light/Dark preference. Exported files
   are plain JSON with `format: "nna-theme"`, `version: 1`; no arbitrary CSS or theme code
-  is accepted.
+  is accepted. Built-in light and dark tokens keep text, status, diff, and danger-button
+  contrast readable; `dangerContrast` sets danger button text for custom themes. Compact
+  density tightens sidebar rows, transcript rhythm, composer, panel rows, menus, and
+  dialogs in addition to the topbar. The sidebar theme control shows the resolved system
+  light/dark appearance and next cycle target.
 - **Diagnostics and health** — open with `Ctrl/Cmd+Shift+L`, the command palette
   **Diagnostics and health** entry, the overview Diagnostics button, or Settings → Status
   & MCP. The dialog shows a bounded health summary, health issues, checks for the loopback

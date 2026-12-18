@@ -15,7 +15,7 @@ export const THEME_LIMITS = Object.freeze({
 export const THEME_TOKEN_KEYS = Object.freeze([
   'bg', 'bgElevated', 'surface', 'surface2', 'surface3', 'sidebar', 'border',
   'borderStrong', 'text', 'textMuted', 'textFaint', 'primary', 'primaryHover',
-  'primarySoft', 'primaryContrast', 'danger', 'dangerSoft', 'warning', 'warningSoft',
+  'primarySoft', 'primaryContrast', 'danger', 'dangerSoft', 'dangerContrast', 'warning', 'warningSoft',
   'success', 'successSoft', 'info', 'infoSoft', 'codeBg', 'codeText',
 ]);
 const TOKEN_KEY_SET = new Set(THEME_TOKEN_KEYS);

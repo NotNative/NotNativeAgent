@@ -41,7 +41,7 @@ const menuController = createMenuController({ root: () => app.refs.menuRoot });
 app.applyPreferences = () => {
   const prefs = state.preferences;
   const media = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches === true;
-  applyTheme(document.documentElement, prefs, state.themes, media);
+  state.resolvedThemeDark = applyTheme(document.documentElement, prefs, state.themes, media).dark;
   document.documentElement.dataset.density = prefs.density || 'comfortable';
   document.documentElement.classList.toggle('reduce-motion', prefs.reduceMotion === true);
 };
@@ -667,7 +667,7 @@ function installGlobalListeners() {
     if (state.contextPopoverOpen) app.renderPopover();
   });
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
-  media?.addEventListener?.('change', () => app.applyPreferences());
+  media?.addEventListener?.('change', () => (app.applyPreferences(), app.renderSidebar()));
 }
 
 async function init() {

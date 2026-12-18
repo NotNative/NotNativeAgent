@@ -2,6 +2,7 @@
 import {
   emptyProviderForm, providerFormBody, providerFormFromProfile, validateProviderForm,
 } from './provider-form.js';
+import { nextBuiltInTheme } from './themes.js';
 
 function providerUi(state) {
   const ui = state.settingsUi ??= {};
@@ -50,8 +51,7 @@ export function installSettingsNavigationActions(app, actions) {
       }
     },
     async cycleTheme() {
-      const order = ['system', 'light', 'dark'];
-      const next = order[(order.indexOf(state.preferences.theme) + 1) % order.length];
+      const next = nextBuiltInTheme(state.preferences.theme);
       await actions.updatePreferences({ theme: next, customThemeId: null });
       actions.toast(`Theme: ${next}.`);
     },

@@ -6,6 +6,7 @@ import { attentionLabel } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
 import { effectiveShortcuts, formatChord } from './shortcuts.js';
 import { folderAppliesToSession, folderProjectId } from './folders-model.js';
+import { themeControlState } from './themes.js';
 import {
   folderDropPlacement, readDragData, resolveFolderDrop, resolveFolderRootDrop, writeDragData,
 } from './sidebar-dnd.js';
@@ -90,6 +91,7 @@ function renderSidebarFooter(state, app) {
   const connectionLabel = state.connection === 'connected'
     ? 'Service connected'
     : state.connection === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  const themeControl = themeControlState(state.preferences, state.themes, state.resolvedThemeDark);
   return h('div', { class: 'sidebar-footer' },
     h('div', { class: `connection-row ${state.connection}` },
       h('span', { class: 'connection-dot' }), h('span', null, connectionLabel)),
@@ -115,13 +117,14 @@ function renderSidebarFooter(state, app) {
         },
       }, icon('clock', 15), h('span', null, 'Scheduled')),
       h('button', {
-        class: 'footer-button footer-theme', type: 'button', title: 'Cycle theme',
+        class: 'footer-button footer-theme', type: 'button', title: themeControl.title,
+        attrs: { 'aria-label': themeControl.ariaLabel },
         on: {
           click: () => {
             void app.actions.cycleTheme();
           },
         },
-      }, icon(activeThemeIcon(state), 15), h('span', null, themeLabel(state)))));
+      }, icon(themeControl.icon, 15), h('span', null, themeControl.label))));
 }
 
 function restoreSidebarScroll(root, scrollTop) {
@@ -657,19 +660,4 @@ function sessionDragHandlers(session, app) {
       event.currentTarget.classList.remove('dragging');
     },
   };
-}
-
-function activeThemeIcon(state) {
-  const themes = state.themes ?? [];
-  const custom = themes.find((theme) => theme.id === state.preferences.customThemeId);
-  if (custom) return 'palette';
-  return state.preferences.theme === 'dark' ? 'moon' : 'sun';
-}
-
-function themeLabel(state) {
-  const themes = state.themes ?? [];
-  const custom = themes.find((theme) => theme.id === state.preferences.customThemeId);
-  if (custom) return custom.name;
-  const theme = state.preferences.theme;
-  return theme === 'system' ? 'System' : theme === 'dark' ? 'Dark' : 'Light';
 }

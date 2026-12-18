@@ -33,6 +33,7 @@ export const state = {
     theme: 'system', customThemeId: null, density: 'comfortable', reduceMotion: false,
     browserNotifications: false, shortcuts: {},
   },
+  resolvedThemeDark: false,
   presenceError: null,
   projects: [],
   folders: [],
