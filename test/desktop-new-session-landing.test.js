@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderNewSession } from '../src/desktop/client/js/new-session.js';
 import { installNewSessionActions } from '../src/desktop/client/js/actions-core.js';
+import { initialDialogFocusTarget } from '../src/desktop/client/js/dialog-behavior.js';
 import { state } from '../src/desktop/client/js/state.js';
 
 function hasClass(node, name) {
@@ -210,6 +211,53 @@ test('landing focuses the prompt on open and preserves control focus and selecti
   }
 });
 
+test('goal toggle collapses a typed goal, keeps it for send, and restores it on reopen', () => {
+  const dom = createFakeDom();
+  const calls = [];
+  const restore = patchState({
+    projects: [],
+    providers: { profiles: [], primary: { providerId: null, model: null }, providerless: true },
+    preferences: { shortcuts: {} },
+    snippets: [],
+    composer: composerState(''),
+    newSession: draftFixture({ goalOpen: true, goal: '' }),
+  });
+  try {
+    const root = dom.element();
+    renderNewSession(root, appFixture({ requestDiscardDraft: () => calls.push('discard') }));
+    let goal = findByFocusKey(root, 'goal');
+    assert.ok(goal);
+    goal.value = 'Ship the release';
+    goal.listeners.get('input')({ target: goal });
+    assert.equal(state.newSession.goal, 'Ship the release');
+
+    let toggle = findByFocusKey(root, 'goal-toggle');
+    toggle.focus();
+    toggle.listeners.get('click')();
+    assert.equal(state.newSession.goalOpen, false);
+    assert.equal(findByFocusKey(root, 'goal'), null);
+    toggle = findByFocusKey(root, 'goal-toggle');
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+    assert.equal(toggle.attributes.title, 'Edit durable goal');
+    assert.equal(state.newSession.goal, 'Ship the release');
+    assert.equal(document.activeElement, toggle);
+
+    toggle.focus();
+    toggle.listeners.get('click')();
+    goal = findByFocusKey(root, 'goal');
+    assert.ok(goal);
+    assert.equal(state.newSession.goalOpen, true);
+    assert.equal(goal.value, 'Ship the release');
+    assert.equal(findByFocusKey(root, 'goal-toggle').attributes.title, 'Hide durable goal');
+
+    findByFocusKey(root, 'discard').listeners.get('click')();
+    assert.deepEqual(calls, ['discard']);
+  } finally {
+    restore();
+    dom.restore();
+  }
+});
+
 test('landing disables send and controls during draft work and bounds goal input', () => {
   const dom = createFakeDom();
   const restore = patchState({
@@ -330,6 +378,101 @@ test('draft updates guard concurrent changes and re-render server state on failu
     assert.equal(calls.toasts.at(-1).message, 'project missing');
     assert.equal(calls.toasts.at(-1).tone, 'error');
     assert.ok(calls.renders > rendersBefore, 'failed draft update must re-render server state');
+  } finally {
+    restore();
+  }
+});
+
+test('discard draft confirms non-empty drafts, focuses Cancel, and recovers from confirm failure', async () => {
+  const calls = { deletes: [], toasts: [], renders: 0, dialogs: 0, trash: 0 };
+  let rejectDelete = false;
+  let autoResolve = false;
+  let resolveDelete;
+  const restore = patchState({
+    projects: [],
+    providers: { profiles: [], primary: { providerId: null, model: null }, providerless: true },
+    preferences: { shortcuts: {} },
+    snippets: [],
+    selectedId: 'ses_draft',
+    sessions: [{ id: 'ses_draft', title: 'New chat', draft: true, destination: { kind: 'chats' } }],
+    composer: composerState('Draft text'),
+    newSession: draftFixture(),
+  });
+  try {
+    const app = {
+      state,
+      api: {
+        delete(path) {
+          calls.deletes.push(path);
+          if (rejectDelete) return Promise.reject(new Error('delete failed'));
+          if (autoResolve) return Promise.resolve({});
+          return new Promise((resolve) => {
+            resolveDelete = () => resolve({});
+          });
+        },
+      },
+      actions: { toast: (message, tone) => calls.toasts.push({ message, tone }) },
+      renderAll() {
+        calls.renders += 1;
+      },
+      renderDialogs() {
+        calls.dialogs += 1;
+      },
+    };
+    const actions = {
+      refreshTrash: async () => {
+        calls.trash += 1;
+      },
+      toast: (message, tone) => calls.toasts.push({ message, tone }),
+    };
+    installNewSessionActions(app, actions);
+
+    const cancel = {};
+    const confirm = {};
+    const overlay = {
+      querySelector: (selector) => (selector === '.dialog-footer .button.ghost' ? cancel : confirm),
+    };
+    assert.equal(initialDialogFocusTarget(overlay, { type: 'discardDraft' }), cancel);
+
+    actions.requestDiscardDraft();
+    assert.deepEqual(state.dialogs, { type: 'discardDraft', draftId: 'ses_draft', busy: false });
+    assert.equal(calls.dialogs, 1);
+    assert.equal(calls.deletes.length, 0);
+
+    const pending = actions.confirmDiscardDraft();
+    assert.equal(state.dialogs.busy, true);
+    await actions.confirmDiscardDraft();
+    assert.equal(calls.deletes.length, 1);
+    resolveDelete();
+    await pending;
+    assert.equal(state.newSession, null);
+    assert.equal(state.dialogs, null);
+    assert.equal(calls.trash, 1);
+    assert.deepEqual(calls.deletes, ['/api/sessions/ses_draft']);
+
+    state.sessions = [{ id: 'ses_draft', title: 'New chat', draft: true, destination: { kind: 'chats' } }];
+    state.newSession = draftFixture();
+    state.composer = composerState('Keep me');
+    rejectDelete = true;
+    actions.requestDiscardDraft();
+    assert.equal(state.dialogs.type, 'discardDraft');
+    await actions.confirmDiscardDraft();
+    assert.equal(state.newSession.id, 'ses_draft');
+    assert.equal(state.dialogs.type, 'discardDraft');
+    assert.equal(state.dialogs.busy, false);
+    assert.equal(calls.toasts.at(-1).message, 'delete failed');
+    assert.equal(calls.toasts.at(-1).tone, 'error');
+
+    state.sessions = [{ id: 'ses_draft', title: 'New chat', draft: true, destination: { kind: 'chats' } }];
+    state.newSession = draftFixture();
+    state.composer = composerState('');
+    state.dialogs = null;
+    rejectDelete = false;
+    autoResolve = true;
+    await actions.requestDiscardDraft();
+    assert.equal(state.dialogs, null);
+    assert.equal(state.newSession, null);
+    assert.equal(calls.deletes.length, 3);
   } finally {
     restore();
   }

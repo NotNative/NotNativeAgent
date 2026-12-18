@@ -30,6 +30,7 @@ export function renderDialogs(root, app) {
   else if (dialog.type === 'deleteSession') content = renderDeleteSession(app, dialog);
   else if (dialog.type === 'bulkDeleteSessions') content = renderBulkDeleteSessions(app, dialog);
   else if (dialog.type === 'revertMessage') content = renderRevertMessageDialog(app, dialog);
+  else if (dialog.type === 'discardDraft') content = renderDiscardDraft(app, dialog);
   else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
   else if (dialog.type === 'folder') content = renderFolderDialog(app, dialog);
   else if (dialog.type === 'moveFolder') content = renderMoveFolderDialog(app, dialog);
@@ -524,5 +525,22 @@ function renderDeleteSession(app, dialog) {
         void app.actions.deleteSession(dialog.sessionId);
       } },
     }, icon('trash', 14), 'Delete session'),
+  ], { onClose: () => app.actions.closeDialog(), busy });
+}
+
+function renderDiscardDraft(app, dialog) {
+  const busy = dialog.busy === true;
+  return dialogShell('Discard draft?', h('div', { class: 'confirm-body' },
+    icon('trash', 22),
+    h('p', null, 'The draft prompt, goal, attachments, and references will be removed permanently.'),
+    h('p', { class: 'muted' }, 'Unlike deleting a session, a discarded draft is not kept in Recently deleted.')), [
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button danger', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
+      on: { click: () => {
+        void app.actions.confirmDiscardDraft();
+      } },
+    }, icon('trash', 14), 'Discard draft'),
   ], { onClose: () => app.actions.closeDialog(), busy });
 }

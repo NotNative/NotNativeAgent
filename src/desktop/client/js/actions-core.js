@@ -106,6 +106,14 @@ function draftUpdateBlocked(draft) {
   return draft.updating === true || draft.sending === true || draft.discarding === true;
 }
 
+function draftHasDiscardableContent(state, draft) {
+  if ((state.composer.drafts.get(draft.id) ?? '').trim()) return true;
+  if ((state.composer.attachments.get(draft.id)?.length ?? 0) > 0) return true;
+  if ((state.composer.references?.get?.(draft.id)?.length ?? 0) > 0) return true;
+  if ((state.composer.failedAttachments?.get?.(draft.id)?.length ?? 0) > 0) return true;
+  return (draft.goal ?? '').trim().length > 0;
+}
+
 export function installNewSessionActions(app, actions) {
   const { state, api } = app;
   async function applyDraftUpdate(draft, request) {
@@ -155,25 +163,6 @@ export function installNewSessionActions(app, actions) {
         actions.toast(error.message || error.code, 'error');
       }
     },
-    async discardDraft() {
-      const draft = state.newSession;
-      if (!draft || draft.discarding === true || draft.sending === true) return;
-      draft.discarding = true;
-      app.renderAll();
-      try {
-        await api.delete(`/api/sessions/${encodeURIComponent(draft.id)}`);
-        removeSession(draft.id);
-        clearDraftComposerState(state, draft.id);
-        state.newSession = null;
-        selectSessionState(null);
-        await actions.refreshTrash();
-        app.renderAll();
-      } catch (error) {
-        draft.discarding = false;
-        actions.toast(error.message || error.code, 'error');
-        app.renderAll();
-      }
-    },
     async setDraftDestination(value) {
       const draft = state.newSession;
       if (!draft) return;
@@ -199,6 +188,55 @@ export function installNewSessionActions(app, actions) {
       const draft = state.newSession;
       if (!draft) return;
       await applyDraftUpdate(draft, () => api.patch(`/api/sessions/${encodeURIComponent(draft.id)}`, changes));
+    },
+  });
+  installDraftDiscardActions(app, actions);
+}
+
+export function installDraftDiscardActions(app, actions) {
+  const { state, api } = app;
+  Object.assign(actions, {
+    requestDiscardDraft() {
+      const draft = state.newSession;
+      if (!draft || draft.discarding === true || draft.sending === true || draft.updating === true) return undefined;
+      if (!draftHasDiscardableContent(state, draft)) return actions.discardDraft();
+      state.dialogs = { type: 'discardDraft', draftId: draft.id, busy: false };
+      app.renderDialogs();
+      return undefined;
+    },
+    async confirmDiscardDraft() {
+      const dialog = state.dialogs?.type === 'discardDraft' ? state.dialogs : null;
+      if (!dialog || dialog.busy === true) return;
+      dialog.busy = true;
+      app.renderDialogs();
+      const discarded = await actions.discardDraft();
+      if (discarded === true) {
+        if (state.dialogs === dialog) state.dialogs = null;
+      } else if (state.dialogs === dialog) {
+        dialog.busy = false;
+      }
+      app.renderAll();
+    },
+    async discardDraft() {
+      const draft = state.newSession;
+      if (!draft || draft.discarding === true || draft.sending === true || draft.updating === true) return false;
+      draft.discarding = true;
+      app.renderAll();
+      try {
+        await api.delete(`/api/sessions/${encodeURIComponent(draft.id)}`);
+        removeSession(draft.id);
+        clearDraftComposerState(state, draft.id);
+        state.newSession = null;
+        selectSessionState(null);
+        await actions.refreshTrash();
+        app.renderAll();
+        return true;
+      } catch (error) {
+        draft.discarding = false;
+        actions.toast(error.message || error.code, 'error');
+        app.renderAll();
+        return false;
+      }
     },
   });
 }

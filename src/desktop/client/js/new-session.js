@@ -92,7 +92,7 @@ export function renderNewSession(container, app) {
     void app.actions.setDraftPosture(value);
   });
   postureSelect.disabled = locked;
-  const goalOpen = draft.goalOpen === true || Boolean(draft.goal);
+  const goalOpen = draft.goalOpen === true;
   const goalInput = goalOpen ? h('input', {
     class: 'input goal-input', type: 'text', placeholder: 'What does done look like? (durable goal)',
     attrs: { 'aria-label': 'Durable goal', maxlength: String(LANDING_GOAL_MAX_LENGTH) },
@@ -115,7 +115,8 @@ export function renderNewSession(container, app) {
         class: 'link-button', type: 'button', disabled: locked,
         attrs: { 'aria-label': 'Discard draft' }, dataset: { landingFocus: 'discard' },
         on: { click: () => {
-          void app.actions.discardDraft();
+          if (typeof app.actions.requestDiscardDraft === 'function') void app.actions.requestDiscardDraft();
+          else void app.actions.discardDraft();
         } },
       }, 'Discard draft')),
     h('h1', { class: 'landing-title' }, 'What should we work on?'),
@@ -182,6 +183,8 @@ function landingDestination(app, state, session, destinationSelect, roleSelect) 
 
 function landingFooter(container, app, draft, goalOpen, fileInput, modelSelect, postureSelect, sendButton) {
   const locked = draftControlsLocked(draft);
+  const hasGoal = (draft.goal ?? '').trim().length > 0;
+  const goalTitle = goalOpen ? 'Hide durable goal' : hasGoal ? 'Edit durable goal' : 'Add durable goal';
   return h('div', { class: 'landing-footer' },
     h('div', { class: 'composer-tools' },
       h('button', {
@@ -190,7 +193,7 @@ function landingFooter(container, app, draft, goalOpen, fileInput, modelSelect, 
         on: { click: () => fileInput.click() },
       }, icon('paperclip', 16)),
       h('button', {
-        class: `tool-toggle ${goalOpen ? 'active' : ''}`, type: 'button', title: 'Durable goal',
+        class: `tool-toggle ${goalOpen || hasGoal ? 'active' : ''}`, type: 'button', title: goalTitle,
         disabled: locked, dataset: { landingFocus: 'goal-toggle' },
         attrs: { 'aria-expanded': goalOpen ? 'true' : 'false' },
         on: { click: () => {

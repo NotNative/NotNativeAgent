@@ -182,10 +182,13 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   references, provider/model, review posture (Prompt, Auto-review, or Unattended), and an
   optional durable goal (at most 2048 characters). The draft stays in the sidebar and its
   destination can change until the first prompt is sent. The landing focuses the prompt
-  when it opens and keeps focus and prompt selection across re-renders. Draft controls
+  when it opens and keeps focus and prompt selection across re-renders. The Goal toggle
+  collapses and reopens the goal editor while keeping a typed goal for send. Draft controls
   disable while a draft update, send, or discard is in flight; a failed draft update
-  restores the server state and shows the error. Discard prevents duplicate requests,
-  clears the draft composer state, and reports failures without losing the draft. A
+  restores the server state and shows the error. Discarding a draft with prompt, goal,
+  attachments, or references asks for confirmation first (empty drafts discard immediately);
+  discard prevents duplicate requests, clears the draft composer state, and reports
+  failures without losing the draft. A
   trusted project draft can create a Git worktree before sending; the draft then shows its
   worktree branch and keeps that workspace fixed. A lead session receives lead guidance
   and the governed `lead_delegate` tool for child-session delegation.

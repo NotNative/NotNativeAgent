@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 const CONFIRM_DIALOG_TYPES = new Set([
   'deleteSession', 'bulkDeleteSessions', 'deleteFolder', 'removeWorktree', 'revertMessage',
+  'discardDraft',
 ]);
 
 const renderStates = new WeakMap();
@@ -9,7 +10,7 @@ export function dialogIdentity(dialog) {
   if (!dialog || typeof dialog !== 'object') return '';
   const parts = [
     dialog.type, dialog.mode, dialog.sessionId, dialog.folderId,
-    dialog.projectId, dialog.itemIndex, dialog.boundaryId,
+    dialog.projectId, dialog.itemIndex, dialog.boundaryId, dialog.draftId,
   ];
   return parts.filter((part) => part !== undefined && part !== null).join(':');
 }
