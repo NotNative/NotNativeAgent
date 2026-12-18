@@ -891,6 +891,7 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
   line-height: 1.55; padding: 10px; outline: none; tab-size: 2; white-space: pre;
 }
 .file-editor:focus { border-color: var(--primary); }
+.file-editor:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .image-preview { flex: 1; min-height: 0; display: grid; place-items: center; padding: 10px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; overflow: auto; }
 .image-preview img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; }
 .search-row-body { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -1172,6 +1173,7 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
   color: var(--text); font-size: 14.5px; padding: 2px 0;
 }
 .palette-input::placeholder { color: var(--text-faint); }
+.palette-input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-radius: 4px; }
 .palette-kbd {
   display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 6px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2);
@@ -1218,9 +1220,15 @@ button.palette-kbd:hover { color: var(--text); border-color: var(--border-strong
 .spinner.tiny { width: 10px; height: 10px; border-width: 1.5px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important; transition-delay: 0ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important; transition-delay: 0ms !important;
+  }
 }
 
 /* Responsive */

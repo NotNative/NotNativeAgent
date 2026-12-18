@@ -2,6 +2,7 @@
 import { h, icon, mount } from './dom.js';
 import { buildPaletteEntries } from './palette-model.js';
 import { paletteCommands } from './actions-palette.js';
+import { isComposingKeyEvent } from './shortcuts.js';
 
 export function renderPalette(app) {
   const root = app.refs?.paletteRoot;
@@ -53,7 +54,7 @@ function buildPaletteView(app) {
   const status = h('div', { class: 'palette-status', attrs: { role: 'status', 'aria-live': 'polite' } });
   const footer = h('div', { class: 'palette-footer' },
     status,
-    h('span', { class: 'palette-footer-hint' }, '↑↓ navigate · Enter open · Esc close'));
+    h('span', { class: 'palette-footer-hint' }, '↑↓ navigate · Home/End jump · Enter open · Esc close'));
   const card = h('div', {
     class: 'palette-card', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Command palette' },
   }, searchRow, list, footer);
@@ -97,7 +98,10 @@ function renderEntryList(view, app, entries) {
     const selected = index === palette.index;
     nodes.push(h('button', {
       class: `palette-item ${selected ? 'selected' : ''}`, type: 'button',
-      attrs: { role: 'option', id: `palette-option-${index}`, 'aria-selected': selected ? 'true' : 'false' },
+      attrs: {
+        role: 'option', id: `palette-option-${index}`, 'aria-selected': selected ? 'true' : 'false',
+        tabindex: '-1',
+      },
       dataset: { index },
       on: {
         mousemove: () => {
@@ -166,7 +170,8 @@ function entryContent(entry, app) {
   ];
 }
 
-function handlePaletteKeydown(app, event) {
+export function handlePaletteKeydown(app, event) {
+  if (isComposingKeyEvent(event)) return;
   if (event.key === 'ArrowDown') {
     event.preventDefault();
     app.actions.movePaletteSelection(1);
@@ -175,6 +180,13 @@ function handlePaletteKeydown(app, event) {
   if (event.key === 'ArrowUp') {
     event.preventDefault();
     app.actions.movePaletteSelection(-1);
+    return;
+  }
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    const count = app.state.palette.entryCount;
+    if (count <= 0) return;
+    app.actions.selectPaletteIndex(event.key === 'Home' ? 0 : count - 1);
     return;
   }
   if (event.key === 'Enter') {

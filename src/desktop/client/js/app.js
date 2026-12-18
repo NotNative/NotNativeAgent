@@ -12,7 +12,7 @@ import { renderComposer } from './composer.js';
 import { renderNewSession } from './new-session.js';
 import { renderRightPanel } from './panels.js';
 import { renderDialogs } from './dialogs.js';
-import { trapDialogFocus } from './dialog-behavior.js';
+import { trapTopModalFocus } from './dialog-behavior.js';
 import { toastRole } from './toast-behavior.js';
 import { renderTrajectory, renderContext, renderContextPopover } from './views.js';
 import { renderOverview } from './overview.js';
@@ -633,9 +633,9 @@ function installGlobalListeners() {
         return;
       }
     }
-    if (state.dialogs && event.key === 'Tab' && !isComposingKeyEvent(event) && !event.defaultPrevented) {
-      const card = app.refs.dialogRoot?.querySelector?.('.dialog-card') ?? null;
-      if (card) trapDialogFocus(event, card);
+    if (event.key === 'Tab' && !isComposingKeyEvent(event) && !event.defaultPrevented) {
+      const paletteCard = state.palette.open ? app.refs.paletteRoot?.querySelector?.('.palette-card') ?? null : null;
+      trapTopModalFocus(event, { paletteCard, dialogCard: state.dialogs ? app.refs.dialogRoot?.querySelector?.('.dialog-card') ?? null : null });
     }
     if (event.key === 'Escape' && !isComposingKeyEvent(event)) {
       const escapeAction = resolveEscapeAction({

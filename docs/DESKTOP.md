@@ -132,8 +132,11 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   bounded to four visible items, use alert semantics and a longer timeout for errors, and
   pause their auto-dismiss timer while hovered or keyboard-focused.
 - **Command palette** — `Ctrl/Cmd+K` (configurable) opens a single searchable list of common
-  actions, sessions, and message hits. Arrow keys move the selection, Enter runs or opens
-  the item, and Escape closes it. Message hits show a bounded snippet and open the session
+  actions, sessions, and message hits. Arrow keys move the selection, Home/End jump to the
+  first or last result, Enter runs or opens the item, and Escape closes it. Results use
+  `aria-activedescendant` and stay out of the Tab order so focus cycles between the search
+  input and Close, including when the palette opens above a dialog. Message hits show a
+  bounded snippet and open the session
   at the matching turn. Session search uses the local client snapshot first and then the
   service search result; message search is debounced and bounded.
 - **Keyboard shortcuts** — `?` outside a text field, the sidebar **Shortcuts** button,
@@ -146,6 +149,11 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   until saved or cancelled. Send defaults to `Enter` while `Shift+Enter` inserts a newline;
   composer pickers and IME composition keep precedence. Sidebar and palette shortcut hints
   reflect the active bindings.
+- **Keyboard focus and motion** — interactive controls keep a visible `:focus-visible`
+  outline, including the command palette input and the Files editor. The Settings
+  Appearance **Reduce motion** preference and `prefers-reduced-motion` stop animations
+  after one iteration, zero transition delays, and shorten animation and transition
+  durations.
 - **New session** — creates a durable draft before the first message. Choose destination
   (`Chats` or a trusted project), role (`Session` or `Lead`), attachments and `@` file
   references, provider/model, review posture (Prompt, Auto-review, or Unattended), and an

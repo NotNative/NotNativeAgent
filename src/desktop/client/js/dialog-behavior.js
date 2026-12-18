@@ -188,6 +188,15 @@ export function trapDialogFocus(event, card) {
   return false;
 }
 
+// Why: the command palette can open above a dialog. Tab must stay in the topmost
+// modal card so keyboard focus never escapes behind the dimmed layer.
+export function trapTopModalFocus(event, options = {}) {
+  if (!event || event.key !== 'Tab') return false;
+  if (options.paletteCard) return trapDialogFocus(event, options.paletteCard);
+  if (options.dialogCard) return trapDialogFocus(event, options.dialogCard);
+  return false;
+}
+
 export function startDialogBusy(app, dialog) {
   if (dialog?.busy === true) return false;
   if (dialog) {

@@ -126,6 +126,13 @@ function installPaletteExecutionActions(app, actions) {
       current.index = (current.index + delta + count) % count;
       app.renderPalette();
     },
+    selectPaletteIndex(index) {
+      const current = palette();
+      const count = current.entryCount;
+      if (!current.open || count <= 0 || !Number.isInteger(index)) return;
+      current.index = Math.min(Math.max(0, index), count - 1);
+      app.renderPalette();
+    },
     runPaletteEntry(entry) {
       if (!entry) return;
       actions.closeCommandPalette();
