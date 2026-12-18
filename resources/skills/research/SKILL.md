@@ -1,6 +1,6 @@
 ---
 id: research
-version: 1
+version: 2
 description: Conduct deep, source-diverse research through discovery, evidence extraction, contradiction testing, targeted follow-up, and independently reviewed synthesis
 invocation: both
 requires_tools: [web_search, web_fetch, web_browse, agent_run, fs_read, fs_write_text, fs_directory]
@@ -33,7 +33,7 @@ Use `web_search` for source discovery. Create distinct searches for relevant sou
 
 Search summaries are leads, not evidence. Use `web_fetch` to read the underlying sources. Follow consequential citations and links when they can materially affect the conclusion. Do not treat duplicated reporting of one original claim as independent confirmation.
 
-When the question can be cleanly partitioned, run bounded `general` sub-agents concurrently by subquestion or source class. Give each a compact question, freshness requirement, and evidence format. Concurrency follows NNA's discovered sub-agent capacity.
+When the question can be cleanly partitioned, run bounded `explore` sub-agents concurrently by subquestion or source class. Give each a compact question, scope and non-goals, freshness requirement, and evidence format. Concurrency follows NNA's discovered sub-agent capacity.
 
 ## 3. Build an evidence ledger
 

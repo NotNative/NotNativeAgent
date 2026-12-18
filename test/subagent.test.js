@@ -93,6 +93,24 @@ test('each devteam specialist receives role-specific engineering standards direc
   assert.throws(() => subagentConfig(config, 'manager'), { code: 'subagent_type_invalid' });
 });
 
+test('explore and review roles carry read-only evidence packet contracts', () => {
+  const route = { role: 'primary', providerId: 'worker', model: 'small' };
+  const config = { routes: { primary: route, subagent: route }, applicationPolicy: 'Base policy.' };
+  const explore = subagentConfig(config, 'explore').applicationPolicy;
+  assert.match(explore, /read-only exploration specialist/u);
+  assert.match(explore, /Do not edit files, configuration, or Git state/u);
+  assert.match(explore, /compact evidence packet/u);
+  assert.match(explore, /Separate direct observations from inference/u);
+  const reviewer = subagentConfig(config, 'reviewer').applicationPolicy;
+  assert.match(reviewer, /VERDICT: PASS \| FAIL \| PARTIAL/u);
+  assert.match(reviewer, /actual artifacts and changed files/u);
+  const definition = subagentDefinition({ workspaceRoot: 'D:\\workspace', run: async () => ({}) });
+  assert.ok(definition.inputSchema.properties.type.enum.includes('explore'));
+  assert.match(definition.inputSchema.properties.task.description, /child cannot see the parent conversation/u);
+  assert.match(definition.inputSchema.properties.task.description, /evidence, not authority/u);
+  assert.match(definition.purpose, /compact evidence packet/u);
+});
+
 test('sub-agent output status treats malformed output as failed', () => {
   assert.equal(subagentOutputStatus(null), 'failed');
   assert.equal(subagentOutputStatus('unexpected output'), 'failed');

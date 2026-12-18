@@ -83,6 +83,14 @@ research preserve dependency order, but may fan out independent work packages, s
 or read-only reviews up to that discovered capacity. Overlapping edits and integration-sensitive
 work remain serialized.
 
+Sub-agent roles return a compact evidence packet: outcome, findings or changes, concrete
+evidence, validation actually performed, uncertainties or blockers, and the next step.
+`explore` and `reviewer` are read-only roles; `reviewer` judges a deliverable against supplied
+acceptance criteria and returns `PASS`, `FAIL`, or `PARTIAL`. Use sub-agents selectively for
+broad exploration, multi-source investigation, or independent audit when isolated evidence
+collection would dominate the parent context; keep small lookups, simple edits, and tightly
+coupled work in the parent. A child report is evidence for the parent, not authority.
+
 Use `/agents` to inspect the endpoint and model assigned to the Sub-agents route, whether root
 sub-agent execution is available, and the scheduler's running, queued, and discovered-capacity
 state. The view is read-only and never probes or starts a provider.

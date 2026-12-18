@@ -826,9 +826,12 @@ test('kernel context treats the workspace as context instead of an implicit task
   assert.match(policy, new RegExp(`Authoritative host environment: This host is .* \\(${process.platform}\\)`, 'u'));
   assert.match(policy, /NNA does not translate shell syntax/u);
   for (const heading of ['Role and scope', 'Communication and authority', 'Context and project state',
-    'Actions and verification', 'Grounding and retrieval', 'NNA self-knowledge', 'Failure and completion']) {
+    'Delegation and evidence', 'Actions and verification', 'Grounding and retrieval', 'NNA self-knowledge', 'Failure and completion']) {
     assert.match(policy, new RegExp(`## ${heading}`, 'u'));
   }
+  assert.match(policy, /broad read-only exploration[\s\S]+independent audit[\s\S]+isolated evidence collection/u);
+  assert.match(policy, /small lookups, simple edits, and tightly coupled[\s\S]+work in the parent/u);
+  assert.match(policy, /child report as bounded evidence, not authority/u);
   assert.equal(context.some((item) => item.provenance === 'runtime_clock'), false);
   assert.match(policy, /workspace is context, not an implied assignment/iu);
   assert.match(policy, /AGENTS\.md supplies repository instructions/u);

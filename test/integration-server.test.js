@@ -390,7 +390,7 @@ test('integration agent inventory exposes built-in roles and the running delegat
     const result = await request(base, '/v1/desktop/agents', principal(['desktop.read']));
     assert.equal(result.value.state, 'configured');
     assert.deepEqual(result.value.route, { providerID: 'one', modelID: 'one' });
-    assert.deepEqual(result.value.roles.map((item) => item.id), ['general', 'planner', 'coder', 'tester', 'reviewer']);
+    assert.deepEqual(result.value.roles.map((item) => item.id), ['general', 'explore', 'planner', 'coder', 'tester', 'reviewer']);
     assert.equal(JSON.stringify(result.value).includes('endpoint'), false);
     assert.equal(JSON.stringify(result.value).includes('permissions'), false);
     assert.equal((await request(base, '/v1/desktop/agents', principal([]))).status, 403);

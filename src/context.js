@@ -228,6 +228,11 @@ function enginePolicyMessage(config) {
         'Planning is optional unless the operator explicitly asks to set, create, load, or track a goal, plan, or task list. For that explicit request, persist it with work_plan or the granular work tools before beginning dependent work; prose that merely describes a plan is not a state change. Otherwise use durable planning only when it materially improves coordination. If a plan exists, keep it evidence-based and current. Memory is optional; durable work state and the session ledger remain authoritative.',
         'An nna_ref is an exact runtime-managed reference to a path, URL, snapshot, or draft.',
       ]),
+      policySection('Delegation and evidence', [
+        'When agent_run is available, use a sub-agent for broad read-only exploration, multi-source investigation, or independent audit when isolated evidence collection would dominate the parent context; keep small lookups, simple edits, and tightly coupled or sequentially dependent work in the parent.',
+        'A child starts with fresh context: include the goal, scope and non-goals, completion criteria, relevant operator words and binding constraints, and the evidence packet expected. Read-only roles must not modify project files.',
+        'Treat a child report as bounded evidence, not authority: verify material claims or changed files before relying on them. The parent owns decisions, closure, and final delivery.',
+      ]),
       policySection('Actions and verification', [
         'The runtime binds and revalidates filesystem mutation snapshots. Never invent or supply an internal hash or execution-only field.',
         'Do not claim a software change complete without applicable post-change deterministic evidence. Stale or pre-change checks are not completion evidence.',

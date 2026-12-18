@@ -22,7 +22,7 @@ export function createSessionLineage(engine, childSessionId, agentType, launch =
 export function validateSessionLineage(value, childSessionId) {
   if (value === null || value === undefined) return null;
   if (value.schema !== SESSION_LINEAGE_SCHEMA || value.child_session_id !== childSessionId
-    || value.parent_session_id === childSessionId || !['general', 'planner', 'coder', 'tester', 'reviewer'].includes(value.agent_type)) {
+    || value.parent_session_id === childSessionId || !['general', 'explore', 'planner', 'coder', 'tester', 'reviewer'].includes(value.agent_type)) {
     throw new ContractError('session_history_invalid', 'session lineage is invalid');
   }
   for (const key of ['child_session_id', 'parent_session_id', 'agent_run_id']) requireExternalId(value[key], key);

@@ -15,14 +15,14 @@ const ACCOUNTING_FIELDS = new Set(['schema', 'attempts', 'measured_attempts', 'e
 export function subagentDefinition(control) {
   return {
     name: 'agent_run', version: 1,
-    purpose: 'Run one bounded foreground sub-agent with the configured Sub-agents provider route and return its terminal result.',
+    purpose: 'Run one bounded foreground specialist in a fresh child context for broad read-only exploration, independent audit, or scoped implementation, returning a compact evidence packet to the parent.',
     sideEffect: 'reversible', scope: 'subagent', parallelGroup: 'subagent', cancellation: true, timeoutMs: 3_600_000,
     maxOutputBytes: 2_097_152,
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['type', 'task'],
       properties: {
-        type: { type: 'string', enum: [...AGENT_TYPES], description: 'Required specialist role for the bounded foreground sub-agent.' },
-        task: { type: 'string', minLength: 1, maxLength: MAX_TASK_CHARACTERS, description: 'Required self-contained assignment, including relevant scope, constraints, and desired result.' },
+        type: { type: 'string', enum: [...AGENT_TYPES], description: 'Required specialist role: explore (read-only investigation), reviewer (independent read-only audit), general, planner, coder, or tester.' },
+        task: { type: 'string', minLength: 1, maxLength: MAX_TASK_CHARACTERS, description: 'Required self-contained briefing; the child cannot see the parent conversation. Include the goal, scope and non-goals, completion criteria, relevant operator words and binding constraints, and expected evidence. Delegate broad exploration or independent audit when isolated evidence collection would dominate the parent context; keep small lookups, simple edits, and tightly coupled work in the parent. A child report is evidence, not authority; verify material claims or changed files before relying on them.' },
       },
     },
     validate: async (args) => {
