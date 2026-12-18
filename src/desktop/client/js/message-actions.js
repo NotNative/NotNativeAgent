@@ -65,12 +65,32 @@ export async function handleTranscriptClick(event, options = {}) {
   const target = event?.target;
   const wrapButton = target?.closest?.('.md-code-wrap');
   if (wrapButton) return toggleCodeWrap(wrapButton, options);
+  const tableButton = target?.closest?.('.md-table-copy');
+  if (tableButton) return copyTableFromButton(tableButton, options);
   const button = target?.closest?.('.md-code-copy');
   if (!button) return false;
   const block = button.closest?.('.md-code-block');
   const code = block?.querySelector?.('code');
   const source = code?.textContent ?? '';
   if (typeof source !== 'string' || source.length === 0) return false;
+  return flashCopied(button, source, options, 'Code copied', 'Copy code');
+}
+
+export function tableTsv(block) {
+  const rows = Array.from(block?.querySelectorAll?.('tr') ?? []);
+  return rows.map((row) => Array.from(row.querySelectorAll?.('th,td') ?? [])
+    .map((cell) => String(cell.textContent ?? '').replace(/\s+/gu, ' ').trim())
+    .join('\t')).join('\n');
+}
+
+async function copyTableFromButton(button, options) {
+  const block = button?.closest?.('.md-table-block');
+  const source = tableTsv(block);
+  if (source.length === 0) return false;
+  return flashCopied(button, source, options, 'Table copied', 'Copy table');
+}
+
+async function flashCopied(button, source, options, copiedLabel, resetLabel) {
   const copy = options.copy ?? copyTextToClipboard;
   const copied = await copy(source);
   if (!copied) return false;
@@ -79,11 +99,11 @@ export async function handleTranscriptClick(event, options = {}) {
   if (previous !== undefined) clearTimeout(previous);
   button.classList?.add?.('copied');
   button.textContent = 'Copied';
-  button.setAttribute?.('aria-label', 'Code copied');
+  button.setAttribute?.('aria-label', copiedLabel);
   button._copyTimer = schedule(() => {
     button.classList?.remove?.('copied');
     button.textContent = 'Copy';
-    button.setAttribute?.('aria-label', 'Copy code');
+    button.setAttribute?.('aria-label', resetLabel);
     button._copyTimer = undefined;
   }, COPY_RESET_MS);
   return true;

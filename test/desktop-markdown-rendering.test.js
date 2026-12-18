@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   readCodeWrapState, renderMarkdown, saveCodeWrapState,
 } from '../src/desktop/client/js/markdown.js';
-import { handleTranscriptClick, toggleCodeWrap } from '../src/desktop/client/js/message-actions.js';
+import { handleTranscriptClick, tableTsv, toggleCodeWrap } from '../src/desktop/client/js/message-actions.js';
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -72,6 +72,77 @@ test('markdown links bare addresses safely and leaves code untouched', () => {
   assert.match(strong, /<em>em<\/em>/u);
   assert.match(strong, /<code>code<\/code>/u);
   assert.match(strong, /<a href="https:\/\/example\.com\/a"/u);
+});
+
+test('markdown renders pipe tables with alignment, escaping, and bounded scrolling', () => {
+  const source = [
+    '| Name | Score | Notes |',
+    '| :--- | ---: | :---: |',
+    '| **alpha** | 10 | `a\\|b` |',
+    '| beta | 7 |',
+    '',
+    'After a | pipe paragraph.',
+    'Not a table | without delimiter.',
+  ].join('\n');
+  const html = renderMarkdown(source);
+  assert.match(html, /<div class="md-table-block"><div class="md-table-head">/u);
+  assert.match(html, /data-copy-table="true" aria-label="Copy table"/u);
+  assert.match(html, /<div class="md-table-wrap" tabindex="0" role="region" aria-label="Table">/u);
+  assert.match(html, /<th class="align-left" scope="col">Name<\/th>/u);
+  assert.match(html, /<th class="align-right" scope="col">Score<\/th>/u);
+  assert.match(html, /<th class="align-center" scope="col">Notes<\/th>/u);
+  assert.match(html, /<td class="align-left"><strong>alpha<\/strong><\/td>/u);
+  assert.match(html, /<td class="align-center"><code>a\|b<\/code><\/td>/u);
+  assert.match(html, /<tr><td class="align-left">beta<\/td><td class="align-right">7<\/td><td class="align-center"><\/td><\/tr>/u);
+  assert.match(html, /<p>After a \| pipe paragraph\.<br>Not a table \| without delimiter\.<\/p>/u);
+  assert.doesNotMatch(renderMarkdown('a | b\n--- | nope'), /md-table-block/u);
+  assert.match(renderMarkdown('just | text'), /<p>just \| text<\/p>/u);
+});
+
+test('table copy extracts TSV, flashes feedback, and fails quietly', async () => {
+  const rows = [
+    { querySelectorAll: () => [{ textContent: 'Name' }, { textContent: 'Score' }] },
+    { querySelectorAll: () => [{ textContent: ' alpha ' }, { textContent: '10' }] },
+  ];
+  const block = {
+    querySelectorAll(selector) { return selector === 'tr' ? rows : []; },
+  };
+  assert.equal(tableTsv(block), 'Name\tScore\nalpha\t10');
+  assert.equal(tableTsv(null), '');
+  let copiedSource = '';
+  let timer = null;
+  const button = {
+    textContent: 'Copy', attributes: { 'aria-label': 'Copy table' },
+    classList: {
+      add(name) { this.added = name; }, remove(name) { this.removed = name; },
+    },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    closest(selector) { return selector === '.md-table-block' ? block : null; },
+  };
+  const event = { target: { closest: (selector) => (selector === '.md-table-copy' ? button : null) } };
+  assert.equal(await handleTranscriptClick(event, {
+    copy: async (source) => { copiedSource = source; return true; },
+    schedule: (callback) => { timer = callback; return 1; },
+  }), true);
+  assert.equal(copiedSource, 'Name\tScore\nalpha\t10');
+  assert.equal(button.textContent, 'Copied');
+  assert.equal(button.attributes['aria-label'], 'Table copied');
+  assert.equal(button.classList.added, 'copied');
+  timer();
+  assert.equal(button.textContent, 'Copy');
+  assert.equal(button.attributes['aria-label'], 'Copy table');
+  assert.equal(button.classList.removed, 'copied');
+  assert.equal(await handleTranscriptClick(event, { copy: async () => false }), false);
+  const emptyButton = {
+    ...button,
+    closest: (selector) => {
+      if (selector === '.md-table-block') return { querySelectorAll: () => [] };
+      if (selector === '.md-table-copy') return emptyButton;
+      return null;
+    },
+  };
+  const emptyEvent = { target: { closest: (selector) => (selector === '.md-table-copy' ? emptyButton : null) } };
+  assert.equal(await handleTranscriptClick(emptyEvent), false);
 });
 
 test('code block wrap preference renders, toggles, and survives denied storage', async (t) => {

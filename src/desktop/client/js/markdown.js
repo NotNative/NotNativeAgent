@@ -125,6 +125,12 @@ function renderBlocks(lines, blocks) {
       index += 1;
       continue;
     }
+    if (isTableStart(lines, index)) {
+      const table = parseTable(lines, index);
+      html.push(table.html);
+      index = table.nextIndex;
+      continue;
+    }
     if (/^\s*[-*+]\s+/u.test(line)) {
       const items = [];
       while (index < lines.length && /^\s*[-*+]\s+/u.test(lines[index])) {
@@ -153,7 +159,7 @@ function renderBlocks(lines, blocks) {
       continue;
     }
     const paragraph = [];
-    while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index])) {
+    while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index]) && !isTableStart(lines, index)) {
       paragraph.push(inline(lines[index]));
       index += 1;
     }
@@ -170,6 +176,80 @@ function isBlockStart(line) {
   return line.startsWith(PLACEHOLDER) || /^(#{1,4})\s+/u.test(line)
     || /^\s*[-*+]\s+/u.test(line) || /^\s*\d+[.)]\s+/u.test(line)
     || /^\s*>\s?/u.test(line) || /^\s*(?:---+|\*\*\*+)\s*$/u.test(line);
+}
+
+function isTableStart(lines, index) {
+  if (index + 1 >= lines.length) return false;
+  const header = lines[index];
+  if (!header.includes('|')) return false;
+  const delimiters = splitTableRow(lines[index + 1]);
+  if (!isTableDelimiterRow(lines[index + 1], delimiters)) return false;
+  return splitTableRow(header).length === delimiters.length;
+}
+
+function isTableDelimiterRow(line, cells) {
+  if (!line.includes('|') || cells.length === 0) return false;
+  return cells.every((cell) => /^:?-{1,}:?$/u.test(cell.trim()));
+}
+
+function splitTableRow(line) {
+  let trimmed = String(line ?? '').trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1);
+  const cells = [];
+  let current = '';
+  for (let position = 0; position < trimmed.length; position += 1) {
+    const character = trimmed[position];
+    if (character === '\\' && trimmed[position + 1] === '|') {
+      current += '|';
+      position += 1;
+      continue;
+    }
+    if (character === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += character;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function tableAlignment(cell) {
+  const trimmed = cell.trim();
+  const left = trimmed.startsWith(':');
+  const right = trimmed.endsWith(':');
+  if (left && right) return 'center';
+  if (right) return 'right';
+  if (left) return 'left';
+  return null;
+}
+
+function parseTable(lines, index) {
+  const headers = splitTableRow(lines[index]);
+  const alignments = splitTableRow(lines[index + 1]).map(tableAlignment);
+  const rows = [];
+  let cursor = index + 2;
+  while (cursor < lines.length && lines[cursor].trim() && lines[cursor].includes('|') && !isBlockStart(lines[cursor])) {
+    const cells = splitTableRow(lines[cursor]);
+    rows.push(headers.map((_, column) => cells[column] ?? ''));
+    cursor += 1;
+  }
+  const cell = (tag, value, column) => {
+    const alignment = alignments[column];
+    const className = alignment ? ` class="align-${alignment}"` : '';
+    const attrs = tag === 'th' ? ' scope="col"' : '';
+    return `<${tag}${className}${attrs}>${inline(value)}</${tag}>`;
+  };
+  const head = `<thead><tr>${headers.map((value, column) => cell('th', value, column)).join('')}</tr></thead>`;
+  const body = rows.length > 0
+    ? `<tbody>${rows.map((cells) => `<tr>${cells.map((value, column) => cell('td', value, column)).join('')}</tr>`).join('')}</tbody>`
+    : '';
+  const headBar = '<div class="md-table-head"><span class="md-table-label">Table</span>'
+    + '<div class="md-code-actions"><button type="button" class="md-table-copy" data-copy-table="true" aria-label="Copy table" title="Copy table as TSV">Copy</button></div></div>';
+  const html = `<div class="md-table-block">${headBar}<div class="md-table-wrap" tabindex="0" role="region" aria-label="Table"><table>${head}${body}</table></div></div>`;
+  return { html, nextIndex: cursor };
 }
 
 function inline(value) {

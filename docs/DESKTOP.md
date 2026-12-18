@@ -193,8 +193,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   activity groups (`explored`, `Ran commands`, `Changed N files +X −Y`), a `Worked · …` turn
   fold above the final answer that stays as the collapse toggle while expanded, safe
   markdown links and prose autolinks (including bare domains and loopback addresses),
-  code blocks with copy and persisted wrap-line toggles and bounded internal scrolling,
-  and expandable tool rows with arguments,
+  GitHub-style pipe tables with column alignment, escaped pipes, copy-as-TSV, and a
+  focusable bounded scroll region, code blocks with copy and persisted wrap-line toggles
+  and bounded internal scrolling, and expandable tool rows with arguments,
   result, reviewer detail, inline diffs, and changed-file links. Expansion state uses turn
   and sealed tool-request identities, so open groups and tool details survive live updates
   and turn settlement; duplicate tool updates keep one row. Transcript re-renders keep
