@@ -358,6 +358,23 @@ test('Changes client actions map stage, unstage, commit, diff refresh, and error
     await actions.refreshChanges();
     return state.right.diff;
   })(), null);
+  const recordedChanges = {
+    ...changesA,
+    recorded: [{ path: 'notes.md', operations: ['fs_edit_text'] }],
+  };
+  responses.set('/api/sessions/ses_git/changes', recordedChanges);
+  state.right.diff = { path: 'notes.md', loading: false, diff: '+note', source: 'recorded' };
+  await actions.refreshChanges();
+  assert.equal(state.right.diff.path, 'notes.md');
+  assert.equal(state.right.diff.source, 'recorded');
+  assert.equal(state.right.changesError, null);
+  responses.set('/api/sessions/ses_git/changes', new Error('desktop_offline'));
+  await actions.refreshChanges();
+  assert.equal(state.right.changesLoading, false);
+  assert.equal(state.right.changesError, 'desktop_offline');
+  assert.deepEqual(state.right.changes, recordedChanges);
+  assert.deepEqual(calls.toasts.at(-1), { message: 'desktop_offline', tone: 'error' });
+  assert.equal(state.right.diff.path, 'notes.md');
   let refreshed = 0;
   app.actions = { ...actions, refreshChanges: () => {
     refreshed += 1;
@@ -441,12 +458,17 @@ function createFakeDom() {
 function renderChangesPanel(panelState) {
   const called = [];
   const actions = {
-    refreshChanges() {},
+    refreshChanges() {
+      called.push(['refreshChanges']);
+    },
     openDiff(path) {
       called.push(['openDiff', path]);
     },
     openRecordedDiff(path) {
       called.push(['openRecordedDiff', path]);
+    },
+    closeDiff() {
+      called.push(['closeDiff']);
     },
     stageFile(path) {
       called.push(['stageFile', path]);
@@ -467,7 +489,10 @@ function renderChangesPanel(panelState) {
       called.push(['setCommitMessage', value]);
     },
   };
-  Object.assign(state.right, { diff: null, commitMessage: '', gitBusy: false, gitError: null }, panelState);
+  Object.assign(state.right, {
+    diff: null, commitMessage: '', gitBusy: false, gitError: null,
+    changesLoading: false, changesError: null,
+  }, panelState);
   const root = renderChanges({ state, actions });
   return { root, called };
 }
@@ -524,6 +549,71 @@ test('Changes panel renders stage, unstage, commit controls and git failure stat
     });
     assert.match(textOf(nonRepo.root), /Not a Git repository/u);
     assert.equal(findAll(nonRepo.root, (node) => node.attributes['aria-label'] === 'Commit staged changes').length, 0);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Changes panel distinguishes git and recorded selection, errors, and retry states', () => {
+  const dom = createFakeDom();
+  try {
+    const recorded = [{ path: 'a.txt', operations: ['fs_edit_text'] }];
+    const gitActive = renderChangesPanel({
+      changes: { repository: true, branch: 'main', files: [{ path: 'a.txt', status: 'M', staged: false, unstaged: true, additions: 1, deletions: 0 }], recorded },
+      diff: { path: 'a.txt', loading: false, diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new', source: 'git' },
+    });
+    const gitMain = findAll(gitActive.root, (node) => node.attributes['aria-label'] === 'Open diff for a.txt')[0];
+    assert.equal(gitMain.attributes['aria-current'], 'true');
+    let recordedRow = findAll(gitActive.root, (node) => node.attributes['aria-label'] === 'View NNA-recorded diff for a.txt')[0];
+    assert.equal(recordedRow.attributes['aria-current'], undefined);
+    assert.equal(recordedRow.className.includes('active'), false);
+    const diffPre = findAll(gitActive.root, (node) => node.tagName === 'pre' && node.className === 'diff-pre')[0];
+    assert.equal(diffPre.attributes.tabindex, '0');
+    assert.equal(diffPre.attributes['aria-label'], 'Diff for a.txt');
+    const addLine = findAll(gitActive.root, (node) => node.className?.includes('diff-line') && node.className.includes('add'))[0];
+    assert.ok(addLine);
+
+    const recordedActive = renderChangesPanel({
+      changes: { repository: true, branch: 'main', files: [{ path: 'a.txt', status: 'M', staged: false, unstaged: true, additions: 1, deletions: 0 }], recorded },
+      diff: { path: 'a.txt', loading: false, diff: '+new', source: 'recorded' },
+    });
+    const recordedMain = findAll(recordedActive.root, (node) => node.attributes['aria-label'] === 'Open diff for a.txt')[0];
+    assert.equal(recordedMain.attributes['aria-current'], undefined);
+    recordedRow = findAll(recordedActive.root, (node) => node.attributes['aria-label'] === 'View NNA-recorded diff for a.txt')[0];
+    assert.equal(recordedRow.attributes['aria-current'], 'true');
+    assert.match(textOf(recordedActive.root), /NNA recorded/u);
+
+    const loading = renderChangesPanel({ changes: null, changesLoading: true });
+    assert.match(textOf(loading.root), /Loading changes…/u);
+    assert.equal(findAll(loading.root, (node) => node.attributes.role === 'status').length, 1);
+    const failedLoad = renderChangesPanel({ changes: null, changesLoading: false, changesError: 'desktop_offline' });
+    assert.match(textOf(failedLoad.root), /Changes unavailable: desktop_offline/u);
+    const alert = findAll(failedLoad.root, (node) => node.attributes.role === 'alert')[0];
+    assert.match(textOf(alert), /desktop_offline/u);
+    const retryChanges = findAll(failedLoad.root, (node) => node.attributes['aria-label'] === 'Retry changes')[0];
+    retryChanges.listeners.get('click')();
+    assert.deepEqual(failedLoad.called, [['refreshChanges']]);
+
+    const failedDiff = renderChangesPanel({
+      changes: { repository: true, branch: 'main', files: [], recorded },
+      diff: { path: 'a.txt', loading: false, diff: '', source: 'recorded', error: 'recorded read failed' },
+    });
+    assert.match(textOf(failedDiff.root), /recorded read failed/u);
+    const retryDiff = findAll(failedDiff.root, (node) => node.attributes['aria-label'] === 'Retry diff')[0];
+    retryDiff.listeners.get('click')();
+    assert.deepEqual(failedDiff.called.at(-1), ['openRecordedDiff', 'a.txt']);
+    const close = findAll(failedDiff.root, (node) => node.attributes['aria-label'] === 'Close diff')[0];
+    close.listeners.get('click')();
+    assert.deepEqual(failedDiff.called.at(-1), ['closeDiff']);
+
+    const nonRepoRecorded = renderChangesPanel({
+      changes: { repository: false, branch: null, files: [], recorded },
+    });
+    assert.match(textOf(nonRepoRecorded.root), /NNA-recorded changes · 1 file/u);
+    const nonRepoEmpty = renderChangesPanel({
+      changes: { repository: false, branch: null, files: [], recorded: [] },
+    });
+    assert.match(textOf(nonRepoEmpty.root), /No Git repository and no NNA-recorded file changes yet/u);
   } finally {
     dom.restore();
   }

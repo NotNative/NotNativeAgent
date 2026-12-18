@@ -429,6 +429,7 @@ function renderChangesPanel(sourceControl, extra = {}) {
   Object.assign(state.right, {
     changes: { repository: true, branch: 'main', files: [], recorded: [] },
     diff: null, commitMessage: '', gitBusy: false, gitError: null,
+    changesLoading: false, changesError: null, turnReview: null,
     sourceControl, sourceControlLoading: false, sourceControlError: null,
   }, extra);
   const root = renderChanges({ state, actions });

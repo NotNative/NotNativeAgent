@@ -77,20 +77,27 @@ export function renderChanges(app) {
   const { state } = app;
   const changes = state.right.changes;
   const review = activeTurnReview(state, state.selectedId);
-  if (!changes && !review) {
-    return h('div', { class: 'changes-panel' }, h('div', { class: 'panel-empty' }, 'Loading changes…'));
+  const loading = state.right.changesLoading === true;
+  const changesError = state.right.changesError ?? null;
+  if (!changes && !review && !changesError) {
+    return h('div', { class: 'changes-panel' }, h('div', { class: 'panel-empty', attrs: { role: 'status' } },
+      loading ? h('span', { class: 'spinner small' }) : null, 'Loading changes…'));
   }
   const repository = changes?.repository === true;
   const diffView = !review && state.right.diff ? renderDiffViewer(app, state.right.diff) : null;
   const toolbar = h('div', { class: 'panel-toolbar inline' },
-    h('button', { class: 'button secondary small', type: 'button', on: { click: () => {
-      void app.actions.refreshChanges();
-    } } },
-      icon('refresh', 13), 'Refresh'),
+    h('button', {
+      class: 'button secondary small', type: 'button', disabled: loading,
+      attrs: { 'aria-label': 'Refresh changes' },
+      on: { click: () => {
+        void app.actions.refreshChanges();
+      } },
+    }, loading ? h('span', { class: 'spinner small' }) : icon('refresh', 13), loading ? 'Refreshing…' : 'Refresh'),
     changes ? (repository
       ? h('span', { class: 'badge' }, `branch ${changes.branch ?? 'detached'}`)
       : h('span', { class: 'badge subtle' }, 'Not a Git repository')) : null);
   const nodes = [toolbar];
+  if (changesError) nodes.push(renderChangesError(app, changesError));
   if (review) nodes.push(renderTurnReview(app));
   if (!changes) return h('div', { class: 'changes-panel' }, nodes);
   if (changes.worktree) nodes.push(renderWorktreeBanner(app, changes.worktree));
@@ -98,7 +105,8 @@ export function renderChanges(app) {
   if (repository) nodes.push(renderGitCommitBox(app, changes));
   if (diffView) nodes.push(diffView);
   if (!repository && !changes.recorded?.length) {
-    nodes.push(h('div', { class: 'panel-empty' }, 'No Git repository and no NNA-recorded file changes yet.'));
+    nodes.push(h('div', { class: 'panel-empty', attrs: { role: 'status' } }, icon('git', 14),
+      'No Git repository and no NNA-recorded file changes yet.'));
     return h('div', { class: 'changes-panel' }, nodes);
   }
   const files = changes.files ?? [];
@@ -113,15 +121,34 @@ export function renderChanges(app) {
   nodes.push(h('div', { class: 'panel-subhead' }, `NNA-recorded changes · ${recorded.length} file${recorded.length === 1 ? '' : 's'}`));
   if (recorded.length === 0) nodes.push(h('div', { class: 'panel-empty' }, 'The model has not changed files yet.'));
   else {
-    nodes.push(h('div', { class: 'change-list' }, recorded.map((entry) => h('button', {
-      class: 'change-row', type: 'button',
-      on: { click: () => {
-        void app.actions.openRecordedDiff(entry.path);
-      } },
-    }, icon('file', 14), h('span', { class: 'change-path', title: entry.path }, entry.path),
-    h('span', { class: 'badge subtle' }, (entry.operations ?? []).at(-1)?.replace('fs_', '') ?? 'edit')))));
+    nodes.push(h('div', { class: 'change-list' }, recorded.map((entry) => renderRecordedRow(app, entry))));
   }
   return h('div', { class: 'changes-panel' }, nodes);
+}
+
+function renderChangesError(app, message) {
+  return h('div', { class: 'panel-empty error changes-error', attrs: { role: 'alert' } },
+    icon('alert', 13),
+    h('span', { class: 'changes-error-text' }, `Changes unavailable: ${message}`),
+    h('button', {
+      class: 'button secondary small', type: 'button', attrs: { 'aria-label': 'Retry changes' },
+      on: { click: () => {
+        void app.actions.refreshChanges();
+      } },
+    }, icon('refresh', 12), 'Retry'));
+}
+
+function renderRecordedRow(app, entry) {
+  const active = app.state.right.diff?.path === entry.path && app.state.right.diff?.source === 'recorded';
+  const operation = (entry.operations ?? []).at(-1)?.replace('fs_', '') ?? 'edit';
+  return h('button', {
+    class: `change-row ${active ? 'active' : ''}`.trim(), type: 'button',
+    attrs: { 'aria-label': `View NNA-recorded diff for ${entry.path}`, 'aria-current': active ? 'true' : null },
+    on: { click: () => {
+      void app.actions.openRecordedDiff(entry.path);
+    } },
+  }, icon('file', 14), h('span', { class: 'change-path', title: entry.path }, entry.path),
+  h('span', { class: 'badge subtle' }, operation));
 }
 
 function renderWorktreeBanner(app, worktree) {
@@ -180,7 +207,7 @@ function renderGitCommitBox(app, changes) {
 
 function renderChangeRow(app, file) {
   const { state } = app;
-  const active = state.right.diff?.path === file.path;
+  const active = state.right.diff?.path === file.path && state.right.diff?.source !== 'recorded';
   const busy = state.right.gitBusy === true;
   const actionsRow = h('span', { class: 'change-actions' });
   if (file.unstaged) {
@@ -206,6 +233,7 @@ function renderChangeRow(app, file) {
   return h('div', { class: `change-row ${active ? 'active' : ''}` },
     h('button', {
       class: 'change-main', type: 'button',
+      attrs: { 'aria-label': `Open diff for ${file.path}`, 'aria-current': active ? 'true' : null },
       on: { click: () => {
         void app.actions.openDiff(file.path);
       } },
@@ -217,7 +245,7 @@ function renderChangeRow(app, file) {
 }
 
 function renderDiffViewer(app, diff) {
-  return h('div', { class: 'diff-viewer' },
+  return h('div', { class: 'diff-viewer', attrs: { role: 'region', 'aria-label': `Diff for ${diff.path}` } },
     h('div', { class: 'diff-viewer-head' },
       h('span', { class: 'diff-viewer-path', title: diff.path }, diff.path),
       h('span', { class: 'badge subtle' }, diff.source === 'recorded' ? 'NNA recorded' : diff.untracked ? 'untracked' : 'git diff'),
@@ -225,9 +253,17 @@ function renderDiffViewer(app, diff) {
         class: 'icon-button', type: 'button', title: 'Close diff', attrs: { 'aria-label': 'Close diff' },
         on: { click: () => app.actions.closeDiff() },
       }, icon('x', 14))),
-    diff.loading ? h('div', { class: 'panel-empty' }, h('span', { class: 'spinner small' }), 'Loading diff…')
-      : diff.error ? h('div', { class: 'panel-empty error' }, diff.error)
-        : diff.diff ? renderDiffLines(diff.diff) : h('div', { class: 'panel-empty' }, 'No textual diff is available.'));
+    diff.loading ? h('div', { class: 'panel-empty', attrs: { role: 'status' } }, h('span', { class: 'spinner small' }), 'Loading diff…')
+      : diff.error ? h('div', { class: 'panel-empty error diff-error', attrs: { role: 'alert' } },
+        h('span', { class: 'diff-error-text' }, diff.error),
+        h('button', {
+          class: 'button secondary small', type: 'button', attrs: { 'aria-label': 'Retry diff' },
+          on: { click: () => {
+            void (diff.source === 'recorded' ? app.actions.openRecordedDiff(diff.path) : app.actions.openDiff(diff.path));
+          } },
+        }, icon('refresh', 12), 'Retry'))
+        : diff.diff ? renderDiffLines(diff.diff, { label: `Diff for ${diff.path}` })
+          : h('div', { class: 'panel-empty', attrs: { role: 'status' } }, 'No textual diff is available.'));
 }
 
 export function renderActions(app) {

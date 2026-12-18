@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createScratch, disposeScratch } from './scratch.js';
 import { gitDiff } from '../src/desktop/service/workspace-git.js';
 import { installDiffActions } from '../src/desktop/client/js/actions-workspace.js';
+import { installTranscriptActions } from '../src/desktop/client/js/actions-session.js';
 import { buildTurnReviewDiff, installTurnReviewActions } from '../src/desktop/client/js/actions-review.js';
 import { renderChanges } from '../src/desktop/client/js/panels.js';
 import { state } from '../src/desktop/client/js/state.js';
@@ -572,10 +573,51 @@ test('transcript changed-file pills and Review open turn-scoped review actions',
   assert.equal(calls.at(-1)[4], null);
   const pill = findAll(container, (node) => node.className.includes('file-pill'))[0];
   assert.equal(pill.attributes.title, 'Review src/a.js from this turn');
+  assert.equal(pill.attributes['aria-label'], 'Review src/a.js from this turn');
   pill.listeners.get('click')();
   assert.equal(calls.at(-1)[0], 'openTurnReview');
   assert.equal(calls.at(-1)[4], 'src/a.js');
+  const reviewAll = findAll(container, (node) => node.className.includes('turn-review-open'))[0];
+  assert.equal(reviewAll.attributes['aria-label'], 'Review this turn\'s changed files');
   const openChanges = findAll(container, (node) => node.tagName === 'button' && textOf(node) === 'Open Changes')[0];
   openChanges.listeners.get('click')();
   assert.deepEqual(calls.at(-1), ['openChanges', null]);
+});
+
+test('Open Changes clears a stale turn review before refreshing', async (t) => {
+  installMemoryStorage(t);
+  const dom = createFakeDom(t);
+  const calls = [];
+  const app = {
+    state,
+    api: { get: async () => ({ repository: true, branch: 'main', files: [], recorded: [] }) },
+    renderLayout() {},
+  };
+  const actions = {
+    async refreshChanges() {
+      calls.push(['refreshChanges']);
+    },
+    openDiff(path) {
+      calls.push(['openDiff', path]);
+    },
+  };
+  installTranscriptActions(app, actions);
+  state.selectedId = 'ses_open';
+  state.newSession = null;
+  Object.assign(state.right, {
+    open: false, tab: 'files', changes: null, diff: null, sourceControl: null,
+    turnReview: { sessionId: 'ses_open', turnId: 'turn_1', files: [{ path: 'a.js' }], activePath: 'a.js', hunkIndex: 0, reviewed: new Set() },
+  });
+  actions.openChanges(null);
+  assert.equal(state.right.turnReview, null);
+  assert.equal(state.right.open, true);
+  assert.equal(state.right.tab, 'changes');
+  await Promise.resolve();
+  assert.deepEqual(calls, [['refreshChanges']]);
+  state.right.turnReview = { sessionId: 'ses_open', turnId: 'turn_1', files: [{ path: 'a.js' }], activePath: 'a.js', hunkIndex: 0, reviewed: new Set() };
+  actions.openChanges('a.js');
+  assert.equal(state.right.turnReview, null);
+  await Promise.resolve();
+  assert.deepEqual(calls, [['refreshChanges'], ['refreshChanges'], ['openDiff', 'a.js']]);
+  assert.equal(dom.createElement('div').tagName, 'div');
 });

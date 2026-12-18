@@ -80,6 +80,9 @@ function clearWorkspaceCaches(state, sessionId) {
   state.right.files = null;
   resetFilePanelState(state.right, { bumpRequests: true });
   state.right.changes = null;
+  state.right.changesLoading = false;
+  state.right.changesError = null;
+  state.right.changesRequestId = (state.right.changesRequestId ?? 0) + 1;
   state.right.diff = null;
   state.right.sourceControl = null;
   state.right.sourceControlLoading = false;

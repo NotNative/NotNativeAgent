@@ -18,12 +18,7 @@ export function installSessionNavigationActions(app, actions) {
       state.sidebar.mobileOpen = false;
       state.right.files = null;
       resetFilePanelState(state.right, { bumpRequests: true });
-      state.right.changes = null;
-      state.right.diff = null;
-      state.right.turnReview = null;
-      state.right.sourceControl = null;
-      state.right.sourceControlLoading = false;
-      state.right.sourceControlError = null;
+      resetChangesPanelState(state.right);
       state.right.searchResults = null;
       state.right.terminals = null;
       state.right.projectActions = null;
@@ -101,6 +96,18 @@ export function installSessionNavigationActions(app, actions) {
       refreshTimers.set(sessionId, timer);
     },
   });
+}
+
+function resetChangesPanelState(right) {
+  right.changes = null;
+  right.changesLoading = false;
+  right.changesError = null;
+  right.changesRequestId = (right.changesRequestId ?? 0) + 1;
+  right.diff = null;
+  right.turnReview = null;
+  right.sourceControl = null;
+  right.sourceControlLoading = false;
+  right.sourceControlError = null;
 }
 
 export function installConversationActions(app, actions) {
@@ -505,6 +512,7 @@ export function installTranscriptActions(app, actions) {
     openChanges(path) {
       state.right.open = true;
       state.right.tab = 'changes';
+      state.right.turnReview = null;
       saveRightState();
       app.renderLayout();
       void actions.refreshChanges().then(() => {

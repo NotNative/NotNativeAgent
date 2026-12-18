@@ -336,9 +336,12 @@ function renderInlineDiff(data, sessionId, path, app) {
     renderDiffLines(cached.diff));
 }
 
-export function renderDiffLines(diff) {
+export function renderDiffLines(diff, options = {}) {
   const lines = String(diff).split('\n');
-  const pre = h('pre', { class: 'diff-pre' });
+  const pre = h('pre', {
+    class: 'diff-pre',
+    attrs: { tabindex: '0', 'aria-label': options.label ?? 'Diff' },
+  });
   for (const line of lines) {
     let cls = 'diff-line';
     if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) cls += ' meta';
@@ -364,12 +367,14 @@ function renderChangedFiles(files, app, extraClass, options = {}) {
     files.slice(0, 6).map((file) => h('button', {
       class: 'file-pill clickable', type: 'button',
       title: reviewAvailable ? `Review ${file.path} from this turn` : `Open ${file.path} in Changes`,
+      attrs: { 'aria-label': reviewAvailable ? `Review ${file.path} from this turn` : `Open ${file.path} in Changes` },
       on: { click: () => openFile(file.path) },
     }, file.path.split('/').at(-1),
     h('span', { class: 'diff-stats' }, h('span', { class: 'add' }, `+${file.additions}`), h('span', { class: 'del' }, `−${file.deletions}`)))),
     files.length > 6 ? h('span', { class: 'muted' }, `+${files.length - 6} more`) : null,
     reviewAvailable ? h('button', {
       class: 'link-button turn-review-open', type: 'button', title: 'Review this turn\'s changed files',
+      attrs: { 'aria-label': 'Review this turn\'s changed files' },
       on: { click: () => openFile(null) },
     }, 'Review') : null,
     h('button', { class: 'link-button', type: 'button', on: { click: () => app.actions.openChanges(null) } }, 'Open Changes'));

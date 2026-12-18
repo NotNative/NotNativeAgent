@@ -205,16 +205,30 @@ export function installDiffActions(app, actions) {
   Object.assign(actions, {
     async refreshChanges() {
       if (!state.selectedId) return;
+      const sessionId = state.selectedId;
+      const requestId = (state.right.changesRequestId ?? 0) + 1;
+      state.right.changesRequestId = requestId;
+      state.right.changesLoading = true;
+      state.right.changesError = null;
+      app.renderRightPanel();
       try {
-        const result = await api.get(gitSessionPath(state.selectedId, '/changes'));
+        const result = await api.get(gitSessionPath(sessionId, '/changes'));
+        if (state.selectedId !== sessionId || state.right.changesRequestId !== requestId) return;
         state.right.changes = result;
+        state.right.changesLoading = false;
+        state.right.changesError = null;
         state.right.gitError = null;
-        if (state.right.diff && !(result.files ?? []).some((file) => file.path === state.right.diff.path)) {
+        if (state.right.diff && !changesContainDiff(result, state.right.diff)) {
           state.right.diff = null;
         }
         app.renderRightPanel();
       } catch (error) {
-        actions.toast(error.message || error.code, 'error');
+        if (state.selectedId !== sessionId || state.right.changesRequestId !== requestId) return;
+        const message = error?.message || error?.code || 'Changes request failed.';
+        state.right.changesLoading = false;
+        state.right.changesError = message;
+        actions.toast(message, 'error');
+        app.renderRightPanel();
       }
     },
     async loadSourceControlStatus() {
@@ -269,7 +283,7 @@ export function installDiffActions(app, actions) {
         const recorded = await api.get(gitSessionPath(state.selectedId, `/recorded/diff?path=${encodeURIComponent(path)}`));
         state.right.diff = { path, loading: false, diff: recorded.diff ?? '', source: 'recorded' };
       } catch (error) {
-        state.right.diff = { path, loading: false, diff: '', error: error.message || error.code };
+        state.right.diff = { path, loading: false, diff: '', source: 'recorded', error: error.message || error.code };
       }
       app.renderRightPanel();
     },
@@ -329,6 +343,12 @@ function gitSessionPath(sessionId, suffix) {
   return `/api/sessions/${encodeURIComponent(sessionId)}${suffix}`;
 }
 
+function changesContainDiff(changes, diff) {
+  if (!diff?.path) return false;
+  const list = diff.source === 'recorded' ? (changes?.recorded ?? []) : (changes?.files ?? []);
+  return list.some((file) => file.path === diff.path);
+}
+
 function failGit(app, actions, error) {
   const { state } = app;
   const message = error?.message || error?.code || 'Git request failed.';
@@ -342,15 +362,17 @@ function failGit(app, actions, error) {
 async function syncGitChanges(app, actions, changes) {
   const { state } = app;
   state.right.changes = changes;
-  const diffPath = state.right.diff?.path ?? null;
-  if (diffPath) {
-    const stillChanged = (changes?.files ?? []).some((file) => file.path === diffPath);
-    if (stillChanged && state.right.turnReview && typeof actions.reloadTurnReviewDiff === 'function') {
+  state.right.changesError = null;
+  const diff = state.right.diff;
+  if (diff?.path) {
+    if (state.right.turnReview && typeof actions.reloadTurnReviewDiff === 'function') {
       await actions.reloadTurnReviewDiff();
-    } else if (stillChanged) {
-      await actions.openDiff(diffPath);
-    } else {
+    } else if (!changesContainDiff(changes, diff)) {
       state.right.diff = null;
+    } else if (diff.source === 'recorded' && typeof actions.openRecordedDiff === 'function') {
+      await actions.openRecordedDiff(diff.path);
+    } else {
+      await actions.openDiff(diff.path);
     }
   }
   app.renderRightPanel();
