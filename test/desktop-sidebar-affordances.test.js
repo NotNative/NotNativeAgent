@@ -108,7 +108,7 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
     state.selectedId = 'ses_proj_open';
     state.projects = [project];
     state.folders = [{ id: 'folder_1', name: 'Research notes', parentId: null, projectId: null }];
-    state.trash = [];
+    state.trash = [{ id: 'trash_1', deletedAt: 600, session: { title: 'Deleted chat' } }];
     state.themes = [];
     state.preferences = { theme: 'system', density: 'comfortable', reduceMotion: false, browserNotifications: false };
     state.connection = 'connected';
@@ -126,7 +126,12 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
         destination: { kind: 'project', projectId: 'project_1' },
       }),
       session('ses_chat_done', { title: 'Finished chat', workState: 'done' }),
-      session('ses_pinned', { title: 'Pinned chat', pinnedAt: 123 }),
+      session('ses_running', { title: 'Running chat', status: 'running' }),
+      session('ses_waiting', { title: 'Waiting chat', status: 'waiting' }),
+      session('ses_pinned', {
+        title: 'Pinned chat', pinnedAt: 123, role: 'lead',
+        worktree: { branch: 'feature/sidebar', path: '/workspace/worktrees/ses_pinned' },
+      }),
       session('ses_archived', { title: 'Archived chat with a long title', archivedAt: 500 }),
     ];
     const calls = { select: [], pinned: [], done: [], tracked: [], menu: [] };
@@ -154,8 +159,8 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
     assert.equal(subline.attributes.title, 'Alpha');
     const status = findAll(openItem, (node) => String(node.className).startsWith('session-status '))[0];
     assert.equal(status.attributes.role, 'img');
-    assert.equal(status.attributes['aria-label'], 'idle');
-    assert.equal(status.attributes.title, 'idle');
+    assert.equal(status.attributes['aria-label'], 'Idle');
+    assert.equal(status.attributes.title, 'Idle');
     const markDone = findAll(openItem, (node) => node.className.includes('check-button'))[0];
     assert.equal(markDone.attributes['aria-label'], 'Mark done');
     assert.equal(markDone.attributes['aria-pressed'], 'false');
@@ -169,6 +174,10 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
     assert.deepEqual(calls.menu, [['ses_proj_open', moreButton]]);
 
     const doneItem = row('ses_proj_done');
+    const doneStatus = findAll(doneItem, (node) => String(node.className).startsWith('session-status '))[0];
+    assert.equal(doneStatus.className, 'session-status done');
+    assert.equal(doneStatus.attributes['aria-label'], 'Done');
+    assert.equal(doneStatus.attributes.title, 'Done');
     assert.equal(findAll(doneItem, (node) => node.className.includes('check-button')).length, 0);
     const track = findAll(doneItem, (node) => node.className.includes('track-button'))[0];
     assert.ok(track);
@@ -182,6 +191,9 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
     assert.equal(reopen.attributes['aria-pressed'], 'true');
     reopen.listeners.get('click')({ stopPropagation() {}, currentTarget: reopen });
     assert.deepEqual(calls.done.at(-1), ['ses_chat_done', false]);
+    const statusOf = (id) => findAll(row(id), (node) => String(node.className).startsWith('session-status '))[0];
+    assert.equal(statusOf('ses_running').attributes['aria-label'], 'Running');
+    assert.equal(statusOf('ses_waiting').attributes['aria-label'], 'Waiting on you');
 
     const pinnedItem = row('ses_pinned');
     const pinButton = findAll(pinnedItem, (node) => node.className.includes('pin-button'))[0];
@@ -189,7 +201,17 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
     assert.equal(pinButton.attributes['aria-pressed'], 'true');
     pinButton.listeners.get('click')({ stopPropagation() {}, currentTarget: pinButton });
     assert.deepEqual(calls.pinned, [['ses_pinned', false]]);
-    assert.equal(findAll(pinnedItem, (node) => node.className === 'session-pin-mark')[0].attributes.title, 'Pinned');
+    const pinMark = findAll(pinnedItem, (node) => node.className === 'session-pin-mark')[0];
+    assert.equal(pinMark.attributes.title, 'Pinned');
+    assert.equal(pinMark.attributes.role, 'img');
+    assert.equal(pinMark.attributes['aria-label'], 'Pinned');
+    const leadMark = findAll(pinnedItem, (node) => node.className === 'session-lead-mark')[0];
+    assert.equal(leadMark.attributes.role, 'img');
+    assert.equal(leadMark.attributes['aria-label'], 'Lead session');
+    const worktreeMark = findAll(pinnedItem, (node) => node.className === 'session-worktree-mark')[0];
+    assert.equal(worktreeMark.attributes.role, 'img');
+    assert.equal(worktreeMark.attributes['aria-label'], 'Worktree feature/sidebar');
+    assert.equal(worktreeMark.attributes.title, '/workspace/worktrees/ses_pinned');
     assert.equal(findAll(pinnedItem, (node) => node.className.includes('more-button')).length, 1);
 
     const projectHead = findAll(sidebarRoot, (node) => node.className === 'project-head')[0];
@@ -198,12 +220,92 @@ test('sidebar row affordances expose proper actions, labels, and tooltips', asyn
     assert.equal(folderHead.attributes.title, 'Research notes');
     const archivedTitle = findAll(sidebarRoot, (node) => node.className === 'archive-title')[0];
     assert.equal(archivedTitle.attributes.title, 'Archived chat with a long title');
+    const restoreButtons = findAll(sidebarRoot, (node) => node.className === 'button ghost small');
+    assert.deepEqual(restoreButtons.map((button) => button.attributes['aria-label']), [
+      'Restore archived session Archived chat with a long title',
+      'Restore deleted session Deleted chat',
+    ]);
 
     const css = await readFile(new URL('../src/desktop/client/styles.css', import.meta.url), 'utf8');
+    assert.match(css, /@media \(hover: none\), \(pointer: coarse\)/u);
+    assert.match(css, /\.session-item:has\(\.more-button\[aria-expanded="true"\]\) \.session-actions \{ opacity: 1; \}/u);
     const hoverNoneStart = css.indexOf('@media (hover: none)');
     assert.equal(hoverNoneStart >= 0, true);
     const hoverNoneBlock = css.slice(hoverNoneStart, css.indexOf('}', css.indexOf('.session-actions', hoverNoneStart)) + 1);
     assert.match(hoverNoneBlock, /\.session-actions \{ opacity: 1; \}/u);
+  } finally {
+    Object.assign(state, prior);
+    dom.restore();
+  }
+});
+
+test('session row keyboard context menu opens the anchored session actions menu', () => {
+  const dom = createFakeDom();
+  const prior = {
+    selectedId: state.selectedId, sessions: state.sessions, projects: state.projects,
+    folders: state.folders, trash: state.trash, sidebar: state.sidebar,
+    preferences: state.preferences, themes: state.themes, connection: state.connection,
+  };
+  try {
+    state.selectedId = null;
+    state.projects = [];
+    state.folders = [];
+    state.trash = [];
+    state.themes = [];
+    state.preferences = { theme: 'system', density: 'comfortable', reduceMotion: false, browserNotifications: false };
+    state.connection = 'connected';
+    state.sidebar = {
+      ...state.sidebar, mobileOpen: false, searchQuery: '', selectionMode: false,
+      selectedSessionIds: new Set(), collapsedSections: new Set(), collapsedProjects: new Set(),
+      showArchive: false,
+    };
+    state.sessions = [session('ses_keys', { title: 'Keyboard row' })];
+    const calls = { menu: [] };
+    const sidebarRoot = document.createElement('aside');
+    renderSidebar(sidebarRoot, {
+      state,
+      actions: {
+        selectSession() {},
+        setPinned() {},
+        setDone() {},
+        trackSession() {},
+        openSessionMenu: (id, anchor) => calls.menu.push([id, anchor]),
+        toggleSection() {},
+        toggleProjectCollapsed() {},
+      },
+    });
+    const row = findAll(sidebarRoot, (node) => node.dataset?.sessionId === 'ses_keys')[0];
+    const main = findAll(row, (node) => node.className === 'session-main')[0];
+    const moreButton = findAll(row, (node) => node.className.includes('more-button'))[0];
+    const keydown = main.listeners.get('keydown');
+    const fire = (key, extra = {}) => {
+      const event = {
+        key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false,
+        prevented: false, stopped: false,
+        preventDefault() { this.prevented = true; },
+        stopPropagation() { this.stopped = true; },
+        ...extra,
+      };
+      keydown(event);
+      return event;
+    };
+    const noShift = fire('F10');
+    assert.equal(noShift.prevented, false);
+    assert.equal(calls.menu.length, 0);
+    const ctrlShift = fire('F10', { shiftKey: true, ctrlKey: true });
+    assert.equal(ctrlShift.prevented, false);
+    assert.equal(calls.menu.length, 0);
+    const composed = fire('ContextMenu', { isComposing: true });
+    assert.equal(composed.prevented, false);
+    assert.equal(calls.menu.length, 0);
+    const shiftF10 = fire('F10', { shiftKey: true });
+    assert.equal(shiftF10.prevented, true);
+    assert.equal(shiftF10.stopped, true);
+    assert.deepEqual(calls.menu.at(-1), ['ses_keys', moreButton]);
+    const contextKey = fire('ContextMenu');
+    assert.equal(contextKey.prevented, true);
+    assert.equal(calls.menu.length, 2);
+    assert.deepEqual(calls.menu.at(-1), ['ses_keys', moreButton]);
   } finally {
     Object.assign(state, prior);
     dom.restore();

@@ -5,6 +5,7 @@ import { filterSidebarSessions, isLeadSession, isPinnedSession, pinToggleLabel, 
 import { attentionLabel } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
 import { effectiveShortcuts, formatChord } from './shortcuts.js';
+import { handleSessionMainKeydown, renderSessionActions, renderSessionMenuButton, sessionStatusLabel } from './sidebar-row.js';
 import { folderAppliesToSession, folderProjectId } from './folders-model.js';
 import { themeControlState } from './themes.js';
 import {
@@ -524,7 +525,9 @@ function renderArchiveSection(archived, trash, state, app) {
           h('span', { class: 'archive-title', title: session.title }, session.title),
           h('span', { class: 'archive-meta' }, `${destinationLabel(session)} · archived ${formatRelative(session.archivedAt)}`)),
         h('button', {
-          class: 'button ghost small', type: 'button', on: { click: () => {
+          class: 'button ghost small', type: 'button',
+          attrs: { 'aria-label': `Restore archived session ${session.title}` },
+          on: { click: () => {
             void app.actions.unarchive(session.id);
           } },
         }, 'Restore')));
@@ -540,7 +543,9 @@ function renderArchiveSection(archived, trash, state, app) {
           h('span', { class: 'archive-title', title: item.session?.title ?? item.id }, item.session?.title ?? item.id),
           h('span', { class: 'archive-meta' }, `deleted ${formatRelative(item.deletedAt)}`)),
         h('button', {
-          class: 'button ghost small', type: 'button', on: { click: () => {
+          class: 'button ghost small', type: 'button',
+          attrs: { 'aria-label': `Restore deleted session ${item.session?.title ?? item.id}` },
+          on: { click: () => {
             void app.actions.restoreTrash(item.id);
           } },
         }, 'Restore')));
@@ -560,8 +565,9 @@ function renderSessionItem(session, app, options) {
   const pinned = isPinnedSession(session);
   const unread = session.unread === true;
   const attentionKind = session.attention?.kind ?? null;
-  const statusText = unread ? attentionLabel(attentionKind) : session.status ?? 'idle';
+  const statusText = sessionStatusLabel(session, done);
   const projectSession = session.destination?.kind === 'project';
+  const moreButton = renderSessionMenuButton(session, app);
   const mainAttrs = {};
   if (selectionMode) {
     mainAttrs['aria-pressed'] = bulkSelected ? 'true' : 'false';
@@ -572,16 +578,20 @@ function renderSessionItem(session, app, options) {
   if (selected && !selectionMode) mainAttrs['aria-current'] = 'page';
   const subline = [session.draft ? 'Draft' : null, sessionWorktreeLabel(session),
     options.showDestination ? destinationLabel(session) : null].filter(Boolean).join(' · ');
+  const worktreeLabel = session.worktree ? `Worktree ${session.worktree.branch ?? ''}`.trim() : 'Worktree';
   const main = h('button', {
     class: 'session-main', type: 'button',
     attrs: Object.keys(mainAttrs).length > 0 ? mainAttrs : undefined,
-    on: { click: () => {
-      if (app.state.sidebar.selectionMode === true) {
-        app.actions.toggleSessionSelected(session.id);
-        return;
-      }
-      void app.actions.selectSession(session.id);
-    } },
+    on: {
+      click: () => {
+        if (app.state.sidebar.selectionMode === true) {
+          app.actions.toggleSessionSelected(session.id);
+          return;
+        }
+        void app.actions.selectSession(session.id);
+      },
+      keydown: (event) => handleSessionMainKeydown(event, session, app, moreButton),
+    },
   },
   selectionMode ? h('span', {
     class: `bulk-check ${bulkSelected ? 'checked' : ''}`, attrs: { 'aria-hidden': 'true' },
@@ -596,11 +606,16 @@ function renderSessionItem(session, app, options) {
   h('span', { class: 'session-text' },
     h('span', { class: 'session-title', title: session.title }, session.title,
       isLeadSession(session) ? h('span', {
-        class: 'session-lead-mark', title: 'Lead session', attrs: { 'aria-label': 'Lead session' },
+        class: 'session-lead-mark', title: 'Lead session', attrs: { role: 'img', 'aria-label': 'Lead session' },
       }, sessionRoleLabel(session.role)) : null),
     h('span', { class: 'session-sub' }, pinned
-      ? h('span', { class: 'session-pin-mark', title: 'Pinned' }, icon('pin', 10)) : null,
-    session.worktree ? h('span', { class: 'session-worktree-mark', title: session.worktree.path }, icon('git', 10)) : null,
+      ? h('span', {
+        class: 'session-pin-mark', title: 'Pinned', attrs: { role: 'img', 'aria-label': 'Pinned' },
+      }, icon('pin', 10)) : null,
+    session.worktree ? h('span', {
+      class: 'session-worktree-mark', title: session.worktree.path,
+      attrs: { role: 'img', 'aria-label': worktreeLabel },
+    }, icon('git', 10)) : null,
     h('span', { class: 'session-sub-text', title: subline.length > 0 ? subline : undefined }, subline))));
   return h('div', {
     class: `session-item ${selected ? 'selected' : ''} ${bulkSelected ? 'bulk-selected' : ''} ${done ? 'done' : ''} ${pinned ? 'pinned' : ''} ${unread ? 'unread' : ''}`,
@@ -610,39 +625,7 @@ function renderSessionItem(session, app, options) {
     on: sessionDragHandlers(session, app),
   },
     main,
-    h('div', { class: 'session-actions' },
-      h('button', {
-        class: `icon-button pin-button ${pinned ? 'active' : ''}`, type: 'button',
-        title: pinToggleLabel(session), attrs: { 'aria-label': pinToggleLabel(session), 'aria-pressed': pinned ? 'true' : 'false' },
-        on: { click: (event) => {
-          event.stopPropagation();
-          void app.actions.setPinned(session.id, !pinned);
-        } },
-      }, icon('pin', 13)),
-      projectSession && done ? h('button', {
-        class: 'icon-button track-button', type: 'button',
-        title: 'Track as in work', attrs: { 'aria-label': 'Track as in work' },
-        on: { click: (event) => {
-          event.stopPropagation();
-          void app.actions.trackSession(session.id);
-        } },
-      }, icon('eye', 14)) : h('button', {
-        class: `icon-button check-button ${done ? 'checked' : ''}`, type: 'button',
-        title: done ? 'Mark not done' : 'Mark done',
-        attrs: { 'aria-label': done ? 'Mark not done' : 'Mark done', 'aria-pressed': done ? 'true' : 'false' },
-        on: { click: (event) => {
-          event.stopPropagation();
-          void app.actions.setDone(session.id, !done);
-        } },
-      }, icon('check', 13)),
-      h('button', {
-        class: 'icon-button more-button', type: 'button', title: 'Session actions',
-        attrs: { 'aria-label': 'Session actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
-        on: { click: (event) => {
-          event.stopPropagation();
-          app.actions.openSessionMenu(session.id, event.currentTarget);
-        } },
-      }, icon('more', 15))));
+    renderSessionActions(session, app, { done, pinned, projectSession, moreButton }));
 }
 
 function sessionDragHandlers(session, app) {

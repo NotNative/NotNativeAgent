@@ -54,7 +54,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   Folder parent/child links reject missing parents, cross-scope parents, self-parenting, descendant cycles, and
   depth overflow, and persist in the folder index. Opening a
   completed project chat does not move it back to Active; only its hover **Track as in work**
-  (eye) action does. Pin or unpin from the row pin action or session menu. Pinned state,
+  (eye) action does. Session row actions stay visible while their session menu is open and on
+  coarse-pointer devices; Shift+F10 or the Context Menu key on the row opens the same
+  session actions menu, with status, pin, worktree, lead, and restore labels exposed to
+  assistive technology. Pin or unpin from the row pin action or session menu. Pinned state,
   folder definitions, and folder assignments are durable service metadata and survive reload
   and service restart. Rename, fork, compact, revert/unrevert, archive, and delete live in
   the session menu. Rename bounds titles to 200 characters, opens with the title field

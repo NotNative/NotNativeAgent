@@ -275,6 +275,7 @@ a:hover { text-decoration: underline; }
   min-height: 38px; padding-right: 2px;
 }
 .session-item:hover { background: var(--surface-3); }
+.session-item:has(.more-button[aria-expanded="true"]) { background: var(--surface-3); }
 .session-item.selected { background: var(--surface); box-shadow: var(--shadow-sm); }
 .session-main {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: transparent;
@@ -305,7 +306,9 @@ a:hover { text-decoration: underline; }
 .pin-button.active { color: var(--primary); opacity: 1; }
 .pin-button:hover { color: var(--primary); background: var(--primary-soft); }
 .session-actions { display: flex; align-items: center; opacity: 0; transition: opacity 0.1s; }
-.session-item:hover .session-actions, .session-item.selected .session-actions, .session-item:focus-within .session-actions { opacity: 1; }
+.session-item:hover .session-actions, .session-item.selected .session-actions,
+.session-item:focus-within .session-actions,
+.session-item:has(.more-button[aria-expanded="true"]) .session-actions { opacity: 1; }
 .session-actions .icon-button { width: 25px; height: 25px; }
 .check-button { color: var(--text-faint); }
 .check-button:hover { color: var(--success); background: var(--success-soft); }
@@ -409,7 +412,7 @@ a:hover { text-decoration: underline; }
 .message-action:hover:not(:disabled), .message-action:focus-visible { color: var(--text); background: var(--surface-2); }
 .message-action:disabled { opacity: 0.4; cursor: not-allowed; }
 .work-text-row .message-actions { flex-direction: column; opacity: 0.55; }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .message-actions { opacity: 1; }
   .session-actions { opacity: 1; }
 }
