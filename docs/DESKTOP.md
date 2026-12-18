@@ -86,7 +86,14 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   clamps inside the viewport, scrolls on short screens, closes on Escape or outside click,
   and returns focus to the chip. The workspace panel toggle exposes pressed and controls
   state. At widths up to 1180 px the workspace panel overlays the session with a scrim,
-  closes on Escape, and returns focus to the toggle. Transcript messages have a pin action,
+  closes on Escape, and returns focus to the toggle; on phone widths it spans the viewport
+  instead of partially covering the header toggle, and its text-only tab strip scrolls
+  horizontally in its own track so the close button stays pinned and visible.
+  At widths up to 900 px the sidebar becomes an off-canvas drawer: the menu toggle
+  exposes expanded and controls state, the closed drawer is inert and hidden from assistive
+  tech, opening focuses the sidebar search, opening either drawer closes the other overlay,
+  and Escape or the scrim closes the drawer and restores focus to the menu toggle.
+  Transcript messages have a pin action,
   and Context details
   list pinned context notes and message snapshots with add/remove controls. Pinned context
   is durable service metadata, injected into every provider turn and across compaction as

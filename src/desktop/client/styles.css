@@ -794,14 +794,16 @@ a:hover { text-decoration: underline; }
   flex-direction: column; overflow: hidden; z-index: 20;
 }
 .layout.right-open .right-panel { display: flex; }
-.panel-tabs { display: flex; align-items: center; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.panel-tabs { display: flex; align-items: center; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--border); flex: 0 0 auto; min-width: 0; }
+.panel-tab-list { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .panel-tab {
   display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 8px 9px;
   border-bottom: 2px solid transparent; font-size: 12.5px; font-weight: 600; color: var(--text-muted); border-radius: 6px 6px 0 0;
+  flex: 0 0 auto; white-space: nowrap;
 }
 .panel-tab:hover { color: var(--text); background: var(--surface-2); }
 .panel-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
-.panel-close { margin-left: auto; margin-bottom: 4px; }
+.panel-close { flex: 0 0 auto; margin: 0 0 4px 2px; }
 .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .files-panel, .changes-panel, .terminal-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .actions-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
@@ -1235,7 +1237,7 @@ button.palette-kbd:hover { color: var(--text); border-color: var(--border-strong
 @media (max-width: 1180px) {
   .layout.right-open { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
   .layout.right-open .right-panel {
-    position: fixed; top: 0; right: 0; bottom: 0; width: min(430px, 94vw); box-shadow: var(--shadow-lg); z-index: 45;
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(430px, 100vw); box-shadow: var(--shadow-lg); z-index: 45;
   }
   .layout.right-open .panel-scrim {
     display: block; position: fixed; inset: 0; background: rgba(15, 18, 15, 0.32); z-index: 44;
@@ -1272,6 +1274,7 @@ button.palette-kbd:hover { color: var(--text); border-color: var(--border-strong
   .palette-backdrop { padding: 12px 8px; }
   .palette-card { max-height: calc(100vh - 24px); }
   .palette-footer-hint { display: none; }
+  .panel-tab { padding: 8px 7px; }
   .topbar { flex-wrap: wrap; height: auto; padding: 8px 10px; }
   .topbar-title { flex: 1; }
   .view-tabs { width: 100%; justify-content: space-between; order: 4; }

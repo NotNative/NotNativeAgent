@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   newSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView,
-  reconcileSelectedSession,
+  reconcileSelectedSession, saveRightState,
 } from './state.js';
 import { saveArchiveExpanded, saveCollapsedProjects, saveCollapsedSections } from './sidebar-collapse.js';
 import { attachmentDescriptors, attachmentDisplay } from './action-helpers.js';
 import { expandSnippets } from './snippets.js';
 import { createToastController } from './toast-behavior.js';
+import { isPanelOverlayViewport } from './header-controls.js';
+import { focusSidebarDrawer, isSidebarDrawerViewport } from './responsive-layout.js';
 
 export function installBootActions(app, actions) {
   const { state, api } = app;
@@ -310,9 +312,21 @@ export function installActionUtilities(app, actions) {
       state.dialogs = null;
       app.renderDialogs();
     },
-    toggleSidebar(open) {
-      state.sidebar.mobileOpen = open === undefined ? !state.sidebar.mobileOpen : open;
+    toggleSidebar(open, options = {}) {
+      const width = typeof window !== 'undefined' ? window.innerWidth : undefined;
+      const drawer = isSidebarDrawerViewport(width);
+      const next = open === undefined ? !state.sidebar.mobileOpen : open === true;
+      const wasOpen = state.sidebar.mobileOpen === true;
+      state.sidebar.mobileOpen = next;
+      if (drawer && next && state.right.open && isPanelOverlayViewport(width)) {
+        state.right.open = false;
+        saveRightState();
+        app.renderTopbar?.();
+        if (state.contextPopoverOpen) app.renderPopover?.();
+      }
       app.renderLayout();
+      if (drawer && next && !wasOpen) focusSidebarDrawer(app.refs?.sidebar);
+      if (drawer && !next && wasOpen && options.restoreFocus === true) app.refs?.topbarMenuButton?.focus?.();
     },
     toggleSection(key) {
       const collapsed = state.sidebar.collapsedSections;

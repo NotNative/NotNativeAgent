@@ -14,11 +14,11 @@ import {
 export { renderTerminal, terminalStatusLabel };
 
 const TABS = [
-  { id: 'files', label: 'Files', icon: 'file' },
-  { id: 'changes', label: 'Changes', icon: 'git' },
-  { id: 'actions', label: 'Actions', icon: 'play' },
-  { id: 'terminal', label: 'Terminal', icon: 'terminal' },
-  { id: 'browser', label: 'Browser', icon: 'globe' },
+  { id: 'files', label: 'Files' },
+  { id: 'changes', label: 'Changes' },
+  { id: 'actions', label: 'Actions' },
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'browser', label: 'Browser' },
 ];
 
 export function renderRightPanel(root, app) {
@@ -29,28 +29,30 @@ export function renderRightPanel(root, app) {
   }
   const tab = state.right.tab;
   const terminalView = tab === 'terminal' ? captureTerminalPanelState(root) : null;
-  const header = h('div', { class: 'panel-tabs', attrs: { role: 'tablist', 'aria-label': 'Workspace panel' } },
-    TABS.map((item, index) => {
-      const active = tab === item.id;
-      return h('button', {
-        class: `panel-tab ${active ? 'active' : ''}`,
-        type: 'button',
-        dataset: { panelTab: item.id },
-        attrs: {
-          role: 'tab',
-          id: `panel-tab-${item.id}`,
-          'aria-selected': active ? 'true' : 'false',
-          'aria-controls': 'panel-body',
-          tabindex: active ? '0' : '-1',
+  const tabScrollLeft = Number(root.querySelector?.('.panel-tab-list')?.scrollLeft) || 0;
+  const tabButtons = TABS.map((item, index) => {
+    const active = tab === item.id;
+    return h('button', {
+      class: `panel-tab ${active ? 'active' : ''}`,
+      type: 'button',
+      dataset: { panelTab: item.id },
+      attrs: {
+        role: 'tab',
+        id: `panel-tab-${item.id}`,
+        'aria-selected': active ? 'true' : 'false',
+        'aria-controls': 'panel-body',
+        tabindex: active ? '0' : '-1',
+      },
+      on: {
+        click: () => {
+          void app.actions.selectRightTab(item.id);
         },
-        on: {
-          click: () => {
-            void app.actions.selectRightTab(item.id);
-          },
-          keydown: (event) => handlePanelTabKeydown(app, index, event),
-        },
-      }, icon(item.icon, 14), h('span', null, item.label));
-    }),
+        keydown: (event) => handlePanelTabKeydown(app, index, event),
+      },
+    }, h('span', null, item.label));
+  });
+  const header = h('div', { class: 'panel-tabs' },
+    h('div', { class: 'panel-tab-list', attrs: { role: 'tablist', 'aria-label': 'Workspace panel' } }, tabButtons),
     h('button', {
       class: 'icon-button panel-close', type: 'button', title: 'Close panel',
       attrs: { 'aria-label': 'Close workspace panel' },
@@ -66,7 +68,16 @@ export function renderRightPanel(root, app) {
     class: 'panel-body', id: 'panel-body',
     attrs: { role: 'tabpanel', 'aria-labelledby': `panel-tab-${tab}` },
   }, body));
+  const tabList = root.querySelector?.('.panel-tab-list');
+  if (tabList) tabList.scrollLeft = tabScrollLeft;
+  ensureActivePanelTabVisible(root);
   if (terminalView) restoreTerminalPanelState(root, state, terminalView);
+}
+
+export function ensureActivePanelTabVisible(root) {
+  const active = root?.querySelector?.('.panel-tab.active');
+  if (typeof active?.scrollIntoView === 'function') active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  return active ?? null;
 }
 
 function handlePanelTabKeydown(app, index, event) {

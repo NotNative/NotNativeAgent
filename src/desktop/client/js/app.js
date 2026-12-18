@@ -27,6 +27,7 @@ import {
   computeContextPopoverLayout, isPanelOverlayViewport, renderSessionViewTabs, resolveEscapeAction,
 } from './header-controls.js';
 import { createMenuController } from './menu.js';
+import { applySidebarDrawerPresentation, sidebarDrawerPresentation } from './responsive-layout.js';
 
 const api = new DesktopApi();
 const app = {
@@ -37,7 +38,6 @@ const app = {
 };
 app.actions = createActions(app);
 const menuController = createMenuController({ root: () => app.refs.menuRoot });
-
 app.applyPreferences = () => {
   const prefs = state.preferences;
   const media = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches === true;
@@ -45,7 +45,6 @@ app.applyPreferences = () => {
   document.documentElement.dataset.density = prefs.density || 'comfortable';
   document.documentElement.classList.toggle('reduce-motion', prefs.reduceMotion === true);
 };
-
 app.renderAll = () => {
   app.renderLayout();
   app.renderSidebar();
@@ -57,7 +56,6 @@ app.renderAll = () => {
   app.renderToasts();
   app.renderPalette();
 };
-
 app.renderPalette = () => {
   renderPalette(app);
 };
@@ -65,10 +63,11 @@ app.renderPalette = () => {
 app.renderLayout = () => {
   const layout = app.refs.layout;
   if (!layout) return;
-  const rightVisible = state.right.open && Boolean(state.selectedId) && !state.newSession;
-  layout.classList.toggle('right-open', rightVisible);
-  layout.classList.toggle('sidebar-open', state.sidebar.mobileOpen === true);
+  const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+  layout.classList.toggle('right-open', state.right.open && Boolean(state.selectedId) && !state.newSession);
   layout.style.setProperty('--right-width', `${state.right.width || 380}px`);
+  const drawer = sidebarDrawerPresentation(width, state.sidebar.mobileOpen);
+  applySidebarDrawerPresentation({ layout, sidebar: app.refs.sidebar, menuButton: app.refs.topbarMenuButton }, drawer);
 };
 
 app.renderSidebar = () => {
@@ -94,11 +93,11 @@ app.renderTopbar = () => {
   const subtitle = draft ? `Draft · ${destinationLabel(draft.session ?? session)}${roleText ? ` · ${roleText}` : ''}${worktreeText ? ` · ${worktreeText}` : ''}`
     : session ? `${destinationLabel(session)}${worktreeText ? ` · ${worktreeText}` : ''}${roleText ? ` · ${roleText}` : ''} · ${modelLabel(session.model)}` : 'Workspace overview';
   const status = draft ? 'draft' : data?.status ?? session?.status ?? 'idle';
-  const left = h('div', { class: 'topbar-left' },
-    h('button', {
-      class: 'icon-button topbar-menu', type: 'button', attrs: { 'aria-label': 'Toggle sidebar' },
-      on: { click: () => app.actions.toggleSidebar() },
-    }, icon('menu', 18)),
+  const menuButton = h('button', { class: 'icon-button topbar-menu', type: 'button',
+    attrs: { 'aria-label': 'Toggle sidebar', 'aria-controls': 'sidebar', 'aria-expanded': state.sidebar.mobileOpen ? 'true' : 'false' },
+    on: { click: () => app.actions.toggleSidebar() } }, icon('menu', 18));
+  app.refs.topbarMenuButton = menuButton;
+  const left = h('div', { class: 'topbar-left' }, menuButton,
     h('div', { class: 'topbar-title' },
       h('div', { class: 'topbar-title-row' },
         h('h1', { title }, title),
@@ -539,7 +538,7 @@ function buildShell() {
   root.className = 'app-root';
   const layout = h('div', { class: 'layout', id: 'layout' },
     h('aside', { class: 'sidebar', id: 'sidebar', attrs: { 'aria-label': 'Projects and sessions' } }),
-    h('div', { class: 'sidebar-scrim', on: { click: () => app.actions.toggleSidebar(false) } }),
+    h('div', { class: 'sidebar-scrim', on: { click: () => app.actions.toggleSidebar(false, { restoreFocus: true }) } }),
     h('main', { class: 'main', id: 'main' },
       h('header', { class: 'topbar', id: 'topbar' }),
       h('div', { class: 'center' },
@@ -651,7 +650,7 @@ function installGlobalListeners() {
       else if (escapeAction === 'session-menu') app.closeSessionMenu();
       else if (escapeAction === 'dialog') app.actions.closeDialog();
       else if (escapeAction === 'right-panel') app.actions.toggleRightPanel(false, { restoreFocus: true });
-      else if (escapeAction === 'sidebar') app.actions.toggleSidebar(false);
+      else if (escapeAction === 'sidebar') app.actions.toggleSidebar(false, { restoreFocus: true });
     }
   });
   document.addEventListener('mousedown', (event) => {
@@ -664,6 +663,7 @@ function installGlobalListeners() {
     if (menuController.isOpen()) app.closeSessionMenu({ restoreFocus: false });
   });
   window.addEventListener('resize', () => {
+    app.renderLayout();
     if (state.contextPopoverOpen) app.renderPopover();
   });
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
