@@ -54,6 +54,73 @@ export function isPinnedSession(session) {
   return Number.isSafeInteger(session?.pinnedAt) && session.pinnedAt > 0;
 }
 
+export function collectFolderGroupSessions(group) {
+  const collected = [];
+  const stack = Array.isArray(group) ? [...group].reverse() : [group];
+  const visited = new Set();
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node) continue;
+    const id = node.folder?.id;
+    if (id !== undefined) {
+      if (visited.has(id)) continue;
+      visited.add(id);
+    }
+    for (const session of node.sessions ?? []) collected.push(session);
+    const children = node.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) stack.push(children[index]);
+  }
+  return collected;
+}
+
+export function folderGroupSessionCount(group) {
+  return collectFolderGroupSessions(group).length;
+}
+
+export function projectGroupSessions(group) {
+  const collected = [...(group?.sessions ?? [])];
+  const folderGroups = Array.isArray(group?.folderGroups) ? group.folderGroups : [];
+  for (const folderGroup of folderGroups) {
+    collected.push(...collectFolderGroupSessions(folderGroup));
+  }
+  return collected;
+}
+
+export function projectGroupSessionCount(group) {
+  return projectGroupSessions(group).length;
+}
+
+// Why: collapsed headers must stay honest about hidden live state. Wait-on-operator outranks
+// running work, which outranks unread completions, matching the row status priority.
+export function summarizeSidebarActivity(sessions) {
+  let waiting = false;
+  let running = false;
+  let unreadKind = null;
+  for (const session of Array.isArray(sessions) ? sessions : []) {
+    if (!session) continue;
+    if (session.status === 'waiting') waiting = true;
+    else if (session.status === 'running') running = true;
+    if (session.unread === true) {
+      const kind = session.attention?.kind ?? 'ready';
+      if (kind === 'waiting') waiting = true;
+      else if (unreadKind === null) unreadKind = kind;
+    }
+  }
+  if (waiting) {
+    return { kind: 'waiting', label: 'Waiting on you', description: 'contains a session waiting on you' };
+  }
+  if (running) {
+    return { kind: 'running', label: 'Running', description: 'contains a running session' };
+  }
+  if (unreadKind === 'error') {
+    return { kind: 'unread', label: 'Turn needs attention', description: 'contains a session that needs attention' };
+  }
+  if (unreadKind !== null) {
+    return { kind: 'unread', label: 'Turn completed', description: 'contains an unread session' };
+  }
+  return null;
+}
+
 export function pinToggleLabel(session) {
   return isPinnedSession(session) ? 'Unpin session' : 'Pin session';
 }

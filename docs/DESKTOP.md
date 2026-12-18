@@ -74,7 +74,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   session menu toggles Lead/Session role. The sidebar filter narrows sessions by
   title and destination without changing session data. Section, project, folder, and
   Archive collapse state persists in browser storage, and sidebar re-renders keep the
-  scroll position and keyboard focus on the active collapse control.
+  scroll position and keyboard focus on the active collapse control. Collapsed folder
+  and project headers count their nested folder sessions, and any collapsed section,
+  project, or folder header shows a compact activity mark (waiting on you, running, or
+  unread) when hidden sessions need attention.
 - **Workspace overview** — the landing view when no session is selected (also reachable from
   the sidebar footer and command palette). It summarizes sessions from the durable session
   index and live status, waiting/review counts (including permission and question waits and

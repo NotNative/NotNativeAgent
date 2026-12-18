@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, formatRelative } from './dom.js';
 import { destinationLabel } from './state.js';
-import { filterSidebarSessions, isLeadSession, isPinnedSession, pinToggleLabel, sessionRoleLabel, sessionWorktreeLabel, sidebarModel } from './sidebar-model.js';
+import {
+  collectFolderGroupSessions, filterSidebarSessions, folderGroupSessionCount, isLeadSession,
+  isPinnedSession, pinToggleLabel, projectGroupSessionCount, projectGroupSessions,
+  sessionRoleLabel, sessionWorktreeLabel, sidebarModel, summarizeSidebarActivity,
+} from './sidebar-model.js';
 import { attentionLabel } from './notifications.js';
 import { projectColorValue, projectIconName } from './project-appearance.js';
 import { effectiveShortcuts, formatChord } from './shortcuts.js';
@@ -185,13 +189,29 @@ function countSuffix(count, singular) {
   return `, ${count} ${count === 1 ? singular : `${singular}s`}`;
 }
 
+function activityBadge(summary) {
+  if (!summary) return null;
+  const glyph = summary.kind === 'waiting'
+    ? icon('clock', 12)
+    : h('span', { class: `status-dot ${summary.kind === 'running' ? 'pulse' : ''}`.trim() });
+  return h('span', {
+    class: `collapsed-activity ${summary.kind}`, title: summary.label,
+    attrs: { 'aria-hidden': 'true' },
+  }, glyph);
+}
+
+function activitySuffix(summary) {
+  return summary ? `, ${summary.description}` : '';
+}
+
 function sectionHeader(app, state, key, title, count, options = {}) {
   const open = key === 'archive' ? state.sidebar.showArchive === true : sectionOpen(state, key);
   const toggle = () => {
     if (key === 'archive') app.actions.toggleArchiveSection();
     else app.actions.toggleSection(key);
   };
-  const label = `${open ? 'Collapse' : 'Expand'} ${title} section${countSuffix(count, 'item')}`;
+  const summary = open ? null : summarizeSidebarActivity(options.sessions);
+  const label = `${open ? 'Collapse' : 'Expand'} ${title} section${countSuffix(count, 'item')}${activitySuffix(summary)}`;
   return h('div', { class: 'section-header' },
     h('button', {
       class: 'section-toggle', type: 'button',
@@ -199,7 +219,8 @@ function sectionHeader(app, state, key, title, count, options = {}) {
       attrs: { 'aria-expanded': open ? 'true' : 'false', 'aria-label': label },
       on: { click: toggle },
     }, icon(open ? 'chevronDown' : 'chevron', 13),
-    h('span', { class: 'section-title' }, title, count ? h('span', { class: 'section-count' }, count) : null)),
+    h('span', { class: 'section-title' }, title, count ? h('span', { class: 'section-count' }, count) : null,
+      activityBadge(summary))),
     options.action ?? null);
 }
 
@@ -247,7 +268,7 @@ function renderBulkBar(state, app) {
 function renderPinnedSection(sessions, state, app) {
   if (sessions.length === 0) return null;
   const open = sectionOpen(state, 'pinned');
-  const header = sectionHeader(app, state, 'pinned', 'Pinned', sessions.length);
+  const header = sectionHeader(app, state, 'pinned', 'Pinned', sessions.length, { sessions });
   const body = !open ? null
     : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true })));
   return h('section', { class: 'sidebar-section section-pinned', attrs: { 'aria-label': 'Pinned' } }, header, body);
@@ -256,7 +277,9 @@ function renderPinnedSection(sessions, state, app) {
 function renderFoldersSection(folderGroups, state, app, searchActive) {
   const open = sectionOpen(state, 'folders');
   const visibleGroups = searchActive ? filterFolderGroups(folderGroups) : folderGroups;
+  const hiddenSessions = visibleGroups.flatMap((group) => collectFolderGroupSessions(group));
   const header = sectionHeader(app, state, 'folders', 'Folders', visibleGroups.length, {
+    sessions: hiddenSessions,
     action: h('button', {
       class: 'icon-button section-add', type: 'button', title: 'New folder',
       attrs: { 'aria-label': 'New folder' },
@@ -324,6 +347,8 @@ function renderFolderGroup(group, state, app) {
   const key = `folder:${folder.id}`;
   const inProject = folderProjectId(folder) !== null;
   const collapsed = !sectionOpen(state, key);
+  const totalSessions = folderGroupSessionCount(group);
+  const summary = collapsed ? summarizeSidebarActivity(collectFolderGroupSessions(group)) : null;
   const head = h('div', {
     class: 'folder-head-row', draggable: true, dataset: { folderId: folder.id },
     attrs: { title: 'Drag to reorder or nest; drop sessions here to file them' },
@@ -334,12 +359,12 @@ function renderFolderGroup(group, state, app) {
       dataset: { focusKey: key },
       attrs: {
         'aria-expanded': collapsed ? 'false' : 'true',
-        'aria-label': `${collapsed ? 'Expand' : 'Collapse'} folder ${folder.name}${countSuffix(sessions.length, 'session')}`,
+        'aria-label': `${collapsed ? 'Expand' : 'Collapse'} folder ${folder.name}${countSuffix(totalSessions, 'session')}${activitySuffix(summary)}`,
       },
       on: { click: () => app.actions.toggleSection(key) },
     }, icon(collapsed ? 'chevron' : 'chevronDown', 13), icon('folder', 15),
     h('span', { class: 'project-name' }, folder.name),
-    h('span', { class: 'section-count' }, sessions.length)),
+    h('span', { class: 'section-count' }, totalSessions), activityBadge(summary)),
     h('button', {
       class: 'icon-button folder-menu-button', type: 'button', title: 'Folder actions',
       attrs: { 'aria-label': `Folder actions for ${folder.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
@@ -423,7 +448,7 @@ function renderFolderBody(sessions, children, state, app) {
 
 function renderActiveSection(sessions, state, app) {
   const open = sectionOpen(state, 'active');
-  const header = sectionHeader(app, state, 'active', 'Active', sessions.length);
+  const header = sectionHeader(app, state, 'active', 'Active', sessions.length, { sessions });
   const body = !open ? null : (sessions.length === 0
     ? h('div', { class: 'section-empty' }, 'Project chats you open stay here until marked complete.')
     : h('div', { class: 'session-list' }, sessions.map((session) => renderSessionItem(session, app, { showDestination: true }))));
@@ -433,6 +458,7 @@ function renderActiveSection(sessions, state, app) {
 function renderChatsSection(sessions, state, app) {
   const open = sectionOpen(state, 'chats');
   const header = sectionHeader(app, state, 'chats', 'Chats', sessions.length, {
+    sessions,
     action: h('button', {
       class: 'icon-button section-add', type: 'button', title: 'New projectless chat',
       attrs: { 'aria-label': 'New projectless chat' },
@@ -454,7 +480,9 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
       .map((group) => ({ ...group, folderGroups: filterFolderGroups(group.folderGroups ?? []) }))
       .filter((group) => group.sessions.length > 0 || group.folderGroups.length > 0)
     : groups;
+  const hiddenSessions = visibleGroups.flatMap((group) => projectGroupSessions(group));
   const header = sectionHeader(app, state, 'projects', 'Projects', visibleGroups.length, {
+    sessions: hiddenSessions,
     action: h('button', {
       class: 'icon-button section-add', type: 'button', title: 'Add project folder',
       attrs: { 'aria-label': 'Add project folder' },
@@ -468,8 +496,11 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
     return h('section', { class: 'sidebar-section section-projects', attrs: { 'aria-label': 'Projects' } },
       header, h('div', { class: 'section-empty' }, 'Add a trusted local folder to start project conversations.'));
   }
-  const nodes = visibleGroups.map(({ project, sessions, folderGroups = [] }) => {
+  const nodes = visibleGroups.map((group) => {
+    const { project, sessions, folderGroups = [] } = group;
     const collapsed = state.sidebar.collapsedProjects?.has(project.id) === true;
+    const totalSessions = projectGroupSessionCount(group);
+    const summary = collapsed ? summarizeSidebarActivity(projectGroupSessions(group)) : null;
     const projectIcon = icon(projectIconName(project), 15);
     const projectColor = projectColorValue(project);
     if (projectColor) {
@@ -494,12 +525,12 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
           dataset: { focusKey: `project:${project.id}` },
           attrs: {
             'aria-expanded': collapsed ? 'false' : 'true',
-            'aria-label': `${collapsed ? 'Expand' : 'Collapse'} project ${project.name}${countSuffix(sessions.length, 'session')}`,
+            'aria-label': `${collapsed ? 'Expand' : 'Collapse'} project ${project.name}${countSuffix(totalSessions, 'session')}${activitySuffix(summary)}`,
           },
           title: `${project.name} · ${project.directory}`,
           on: { click: () => app.actions.toggleProjectCollapsed(project.id) },
         }, icon(collapsed ? 'chevron' : 'chevronDown', 13), projectIcon, h('span', { class: 'project-name' }, project.name),
-        h('span', { class: 'section-count' }, sessions.length)),
+        h('span', { class: 'section-count' }, totalSessions), activityBadge(summary)),
         h('button', {
           class: 'icon-button project-menu-button', type: 'button', title: 'Project actions',
           attrs: { 'aria-label': `Project actions for ${project.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
@@ -515,7 +546,7 @@ function renderProjectsSection(projects, groups, state, app, searchActive = fals
 
 function renderArchiveSection(archived, trash, state, app) {
   const open = state.sidebar.showArchive === true;
-  const header = sectionHeader(app, state, 'archive', 'Archive', archived.length + trash.length);
+  const header = sectionHeader(app, state, 'archive', 'Archive', archived.length + trash.length, { sessions: archived });
   if (!open) return h('section', { class: 'sidebar-section section-archive' }, header);
   const nodes = [];
   if (archived.length > 0) {

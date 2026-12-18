@@ -6,6 +6,9 @@ import {
   saveCollapsedProjects, saveCollapsedSections, serializeCollapsedKeys,
 } from '../src/desktop/client/js/sidebar-collapse.js';
 import { installActionUtilities, installProjectDialogActions } from '../src/desktop/client/js/actions-core.js';
+import {
+  folderGroupSessionCount, projectGroupSessionCount, summarizeSidebarActivity,
+} from '../src/desktop/client/js/sidebar-model.js';
 import { renderSidebar } from '../src/desktop/client/js/sidebar.js';
 import { state } from '../src/desktop/client/js/state.js';
 
@@ -344,13 +347,15 @@ test('sidebar sections collapse independently with accessible labels, accurate c
     assert.equal(projectsToggle.attributes['aria-label'], 'Collapse Projects section, 2 items');
     const alphaHead = findAll(sidebarRoot, (node) => node.dataset?.focusKey === 'project:project_alpha')[0];
     assert.equal(alphaHead.attributes['aria-expanded'], 'false');
-    assert.equal(alphaHead.attributes['aria-label'], 'Expand project Alpha, 1 session');
+    assert.equal(alphaHead.attributes['aria-label'], 'Expand project Alpha, 2 sessions');
+    assert.equal(findAll(alphaHead, (node) => node.className === 'section-count')[0].textContent, '2');
     const betaHead = findAll(sidebarRoot, (node) => node.dataset?.focusKey === 'project:project_beta')[0];
     assert.equal(betaHead.attributes['aria-expanded'], 'true');
     assert.equal(betaHead.attributes['aria-label'], 'Collapse project Beta, 1 session');
     const folderHead = findAll(sidebarRoot, (node) => node.dataset?.focusKey === 'folder:fld_global')[0];
     assert.equal(folderHead.attributes['aria-expanded'], 'false');
-    assert.equal(folderHead.attributes['aria-label'], 'Expand folder Global notes, 1 session');
+    assert.equal(folderHead.attributes['aria-label'], 'Expand folder Global notes, 2 sessions');
+    assert.equal(findAll(folderHead, (node) => node.className === 'section-count')[0].textContent, '2');
 
     state.sidebar.searchQuery = 'beta';
     renderSidebar(sidebarRoot, renderApp());
@@ -402,6 +407,131 @@ test('sidebar re-render preserves scroll position and keyboard focus on collapse
     assert.equal(nextBetaHead.attributes['aria-expanded'], 'false');
     assert.equal(nextBetaHead.focused, true);
     assert.equal(globalThis.document.activeElement, nextBetaHead);
+  } finally {
+    Object.assign(state, prior);
+    dom.restore();
+  }
+});
+
+test('collapsed headers summarize hidden activity by priority and count nested sessions', () => {
+  const idle = session('idle');
+  const running = session('running', { status: 'running' });
+  const waiting = session('waiting', { status: 'waiting' });
+  const unread = session('unread', { unread: true, attention: { kind: 'ready' } });
+  const failed = session('failed', { unread: true, attention: { kind: 'error' } });
+  assert.equal(summarizeSidebarActivity([]), null);
+  assert.equal(summarizeSidebarActivity([idle]), null);
+  assert.deepEqual(summarizeSidebarActivity([unread, running]), {
+    kind: 'running', label: 'Running', description: 'contains a running session',
+  });
+  assert.equal(summarizeSidebarActivity([running, waiting]).kind, 'waiting');
+  assert.deepEqual(summarizeSidebarActivity([unread, idle]), {
+    kind: 'unread', label: 'Turn completed', description: 'contains an unread session',
+  });
+  assert.deepEqual(summarizeSidebarActivity([failed]), {
+    kind: 'unread', label: 'Turn needs attention', description: 'contains a session that needs attention',
+  });
+  assert.equal(summarizeSidebarActivity([{ unread: true, attention: { kind: 'waiting' } }]).kind, 'waiting');
+  const folderGroup = {
+    folder: { id: 'fld_root' }, sessions: [idle],
+    children: [{ folder: { id: 'fld_child' }, sessions: [running, waiting], children: [] }],
+  };
+  assert.equal(folderGroupSessionCount(folderGroup), 3);
+  assert.equal(projectGroupSessionCount({ sessions: [idle], folderGroups: [folderGroup] }), 4);
+
+  const dom = createFakeDom();
+  const prior = {
+    selectedId: state.selectedId, sessions: state.sessions, projects: state.projects,
+    folders: state.folders, trash: state.trash, sidebar: state.sidebar,
+    preferences: state.preferences, themes: state.themes, connection: state.connection,
+  };
+  try {
+    state.selectedId = 'ses_global_root';
+    state.projects = [
+      { id: 'project_alpha', name: 'Alpha', directory: '/workspace/alpha', icon: null, color: null },
+      { id: 'project_beta', name: 'Beta', directory: '/workspace/beta', icon: null, color: null },
+    ];
+    state.folders = [
+      { id: 'fld_global', name: 'Global notes', parentId: null, projectId: null },
+      { id: 'fld_child', name: 'Child notes', parentId: 'fld_global', projectId: null },
+      { id: 'fld_proj', name: 'Alpha scoped', parentId: null, projectId: 'project_alpha' },
+    ];
+    state.sessions = [
+      session('ses_pinned', { title: 'Pinned chat', pinnedAt: 100, status: 'waiting' }),
+      session('ses_chat_unread', { title: 'Unread chat', unread: true, attention: { kind: 'ready' } }),
+      session('ses_global_root', { title: 'Global root', folderId: 'fld_global', status: 'running' }),
+      session('ses_global_child', { title: 'Global child', folderId: 'fld_child', status: 'waiting' }),
+      session('ses_alpha_done', {
+        title: 'Alpha done', workState: 'done', destination: { kind: 'project', projectId: 'project_alpha' },
+      }),
+      session('ses_alpha_filed', {
+        title: 'Alpha filed', workState: 'done', folderId: 'fld_proj', unread: true, attention: { kind: 'ready' },
+        destination: { kind: 'project', projectId: 'project_alpha' },
+      }),
+      session('ses_beta_done', {
+        title: 'Beta done', workState: 'done', status: 'running',
+        destination: { kind: 'project', projectId: 'project_beta' },
+      }),
+      session('ses_archived', { title: 'Archived chat', archivedAt: 900 }),
+    ];
+    state.trash = [];
+    state.themes = [];
+    state.preferences = { theme: 'system', density: 'comfortable', reduceMotion: false, browserNotifications: false };
+    state.connection = 'connected';
+    state.sidebar = {
+      ...state.sidebar, mobileOpen: false, searchQuery: '', selectionMode: false,
+      selectedSessionIds: new Set(), showArchive: false,
+      collapsedSections: new Set(['pinned', 'folders', 'chats', 'projects', 'active']),
+      collapsedProjects: new Set(['project_alpha']),
+    };
+    const sidebarRoot = document.createElement('aside');
+    renderSidebar(sidebarRoot, renderApp());
+    const byFocus = (key) => findAll(sidebarRoot, (node) => node.dataset?.focusKey === key)[0];
+    const pinnedToggle = byFocus('section:pinned');
+    assert.equal(pinnedToggle.attributes['aria-label'],
+      'Expand Pinned section, 1 item, contains a session waiting on you');
+    const pinnedBadge = findAll(pinnedToggle, (node) => String(node.className).startsWith('collapsed-activity '))[0];
+    assert.equal(pinnedBadge.className, 'collapsed-activity waiting');
+    assert.equal(pinnedBadge.attributes['aria-hidden'], 'true');
+    assert.equal(pinnedBadge.attributes.title, 'Waiting on you');
+    const foldersToggle = byFocus('section:folders');
+    assert.equal(foldersToggle.attributes['aria-label'],
+      'Expand Folders section, 1 item, contains a session waiting on you');
+    const chatsToggle = byFocus('section:chats');
+    assert.equal(chatsToggle.attributes['aria-label'],
+      'Expand Chats section, 1 item, contains an unread session');
+    const projectsToggle = byFocus('section:projects');
+    assert.equal(projectsToggle.attributes['aria-label'],
+      'Expand Projects section, 2 items, contains a running session');
+
+    state.sidebar.collapsedSections = new Set(['folder:fld_global', 'active']);
+    renderSidebar(sidebarRoot, renderApp());
+    const folderHead = byFocus('folder:fld_global');
+    assert.equal(folderHead.attributes['aria-label'],
+      'Expand folder Global notes, 2 sessions, contains a session waiting on you');
+    assert.equal(findAll(folderHead, (node) => node.className === 'section-count')[0].textContent, '2');
+    const folderBadge = findAll(folderHead, (node) => String(node.className).startsWith('collapsed-activity '))[0];
+    assert.equal(folderBadge.className, 'collapsed-activity waiting');
+    assert.equal(findAll(byFocus('section:folders'), (node) => node.className.startsWith('collapsed-activity ')).length, 0);
+    const alphaHead = byFocus('project:project_alpha');
+    assert.equal(alphaHead.attributes['aria-label'],
+      'Expand project Alpha, 2 sessions, contains an unread session');
+    assert.equal(findAll(alphaHead, (node) => node.className === 'section-count')[0].textContent, '2');
+    const alphaBadge = findAll(alphaHead, (node) => String(node.className).startsWith('collapsed-activity '))[0];
+    assert.equal(alphaBadge.className, 'collapsed-activity unread');
+    assert.equal(alphaBadge.attributes.title, 'Turn completed');
+    const betaHead = byFocus('project:project_beta');
+    assert.equal(betaHead.attributes['aria-label'], 'Collapse project Beta, 1 session');
+    assert.equal(findAll(betaHead, (node) => node.className.startsWith('collapsed-activity ')).length, 0);
+    const activeToggle = byFocus('section:active');
+    assert.equal(activeToggle.attributes['aria-label'], 'Expand Active section');
+    assert.equal(findAll(activeToggle, (node) => node.className.startsWith('collapsed-activity ')).length, 0);
+
+    state.sidebar.collapsedProjects = new Set();
+    renderSidebar(sidebarRoot, renderApp());
+    const alphaExpanded = byFocus('project:project_alpha');
+    assert.equal(alphaExpanded.attributes['aria-label'], 'Collapse project Alpha, 2 sessions');
+    assert.equal(findAll(alphaExpanded, (node) => node.className.startsWith('collapsed-activity ')).length, 0);
   } finally {
     Object.assign(state, prior);
     dom.restore();
