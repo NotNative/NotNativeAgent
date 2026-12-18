@@ -28,6 +28,7 @@ export function renderRightPanel(root, app) {
     return;
   }
   const tab = state.right.tab;
+  const focusedTab = document.activeElement?.dataset?.panelTab ?? null;
   const terminalView = tab === 'terminal' ? captureTerminalPanelState(root) : null;
   const tabScrollLeft = Number(root.querySelector?.('.panel-tab-list')?.scrollLeft) || 0;
   const tabButtons = TABS.map((item, index) => {
@@ -71,6 +72,7 @@ export function renderRightPanel(root, app) {
   const tabList = root.querySelector?.('.panel-tab-list');
   if (tabList) tabList.scrollLeft = tabScrollLeft;
   ensureActivePanelTabVisible(root);
+  if (focusedTab) root.querySelector?.(`[data-panel-tab="${focusedTab}"]`)?.focus?.();
   if (terminalView) restoreTerminalPanelState(root, state, terminalView);
 }
 

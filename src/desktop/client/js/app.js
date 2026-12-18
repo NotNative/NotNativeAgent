@@ -550,7 +550,7 @@ function buildShell() {
     h('div', {
       class: 'panel-scrim',
       attrs: { 'aria-hidden': 'true' },
-      on: { click: () => app.actions.toggleRightPanel(false) },
+      on: { click: () => app.actions.toggleRightPanel(false, { restoreFocus: true }) },
     }),
     h('aside', { class: 'right-panel', id: 'right-panel', attrs: { 'aria-label': 'Workspace panel' } }),
     h('div', { class: 'popover-root', id: 'popover-root' }),

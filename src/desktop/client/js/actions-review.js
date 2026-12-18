@@ -49,17 +49,21 @@ async function openTurnReview(app, actions, sessionId, turnId, rawFiles, preferr
   const initialPath = files.some((file) => file.path === requested)
     ? requested
     : nextUnreviewedPath(files, '', reviewed) ?? files[0].path;
-  state.right.open = true;
-  state.right.tab = 'changes';
-  saveRightState();
   state.right.turnReview = {
     sessionId, turnId, files, activePath: initialPath, hunkIndex: 0, reviewed,
   };
   state.right.diff = {
     path: initialPath, loading: true, diff: '', source: null, repository: null, untracked: false,
   };
-  app.renderLayout();
-  app.renderRightPanel();
+  if (typeof actions.toggleRightPanel === 'function') {
+    actions.toggleRightPanel(true, { tab: 'changes', load: false });
+  } else {
+    state.right.open = true;
+    state.right.tab = 'changes';
+    saveRightState();
+    app.renderLayout();
+    app.renderRightPanel();
+  }
   if (typeof actions.refreshChanges === 'function' && !state.right.changes) {
     void actions.refreshChanges();
   }

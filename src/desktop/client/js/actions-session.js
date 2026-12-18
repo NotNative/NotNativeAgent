@@ -574,11 +574,15 @@ export function installTranscriptActions(app, actions) {
       if (state.selectedId === sessionId) app.renderTranscript();
     },
     openChanges(path) {
-      state.right.open = true;
-      state.right.tab = 'changes';
       state.right.turnReview = null;
-      saveRightState();
-      app.renderLayout();
+      if (typeof actions.toggleRightPanel === 'function') {
+        actions.toggleRightPanel(true, { tab: 'changes', load: false });
+      } else {
+        state.right.open = true;
+        state.right.tab = 'changes';
+        saveRightState();
+        app.renderLayout();
+      }
       void actions.refreshChanges().then(() => {
         if (path) void actions.openDiff(path);
       });

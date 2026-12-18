@@ -96,11 +96,13 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   the workspace panel toggle. Transcript, Context, and Trajectory load failures render an
   inline alert with a Retry action instead of an indefinite loading state.
   Header view tabs and workspace panel tabs expose tab semantics
-  with Arrow/Home/End keyboard focus. The Context chip opens an anchored summary dialog that
+  with Arrow/Home/End keyboard focus; activating a panel tab by click/Enter keeps focus on
+  that tab across the panel re-render. The Context chip opens an anchored summary dialog that
   clamps inside the viewport, scrolls on short screens, closes on Escape or outside click,
   and returns focus to the chip. The workspace panel toggle exposes pressed and controls
-  state. At widths up to 1180 px the workspace panel overlays the session with a scrim,
-  closes on Escape, and returns focus to the toggle; on phone widths it spans the viewport
+  state, and opening Changes or a turn review keeps that pressed state and overlay focus in
+  sync. At widths up to 1180 px the workspace panel overlays the session with a scrim,
+  closes on Escape or scrim click, and returns focus to the toggle; on phone widths it spans the viewport
   instead of partially covering the header toggle, and its text-only tab strip scrolls
   horizontally in its own track so the close button stays pinned and visible.
   At widths up to 900 px the sidebar becomes an off-canvas drawer: the menu toggle

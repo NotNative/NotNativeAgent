@@ -621,3 +621,52 @@ test('Open Changes clears a stale turn review before refreshing', async (t) => {
   assert.deepEqual(calls, [['refreshChanges'], ['refreshChanges'], ['openDiff', 'a.js']]);
   assert.equal(dom.createElement('div').tagName, 'div');
 });
+
+test('Open Changes and turn review route panel opening through the header toggle', async (t) => {
+  installMemoryStorage(t);
+  createFakeDom(t);
+  const calls = [];
+  const app = {
+    state,
+    api: { get: async () => ({ repository: true, branch: 'main', files: [], recorded: [] }) },
+    renderLayout() {},
+    renderRightPanel() {},
+  };
+  const actions = {
+    toggleRightPanel(open, options) {
+      calls.push(['toggleRightPanel', open, options]);
+      state.right.open = open;
+      if (options?.tab) state.right.tab = options.tab;
+    },
+    async refreshChanges() {
+      calls.push(['refreshChanges']);
+    },
+    openDiff(path) {
+      calls.push(['openDiff', path]);
+    },
+  };
+  installTranscriptActions(app, actions);
+  installTurnReviewActions(app, actions);
+  actions.loadTurnReviewDiff = async (sessionId, path) => {
+    calls.push(['loadTurnReviewDiff', path]);
+  };
+  state.selectedId = 'ses_route';
+  state.newSession = null;
+  Object.assign(state.right, {
+    open: false, tab: 'files', changes: { repository: true, files: [], recorded: [] },
+    diff: null, turnReview: null, sourceControl: { repository: true }, sourceControlLoading: false,
+    sourceControlError: null, commitMessage: '', gitBusy: false, gitError: null,
+  });
+  actions.openChanges('a.js');
+  assert.deepEqual(calls[0], ['toggleRightPanel', true, { tab: 'changes', load: false }]);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(calls.slice(1), [['refreshChanges'], ['openDiff', 'a.js']]);
+  calls.length = 0;
+  const opened = await actions.openTurnReview('ses_route', 'turn_route', [{ path: 'a.js' }], 'a.js');
+  assert.equal(opened, true);
+  assert.deepEqual(calls[0], ['toggleRightPanel', true, { tab: 'changes', load: false }]);
+  assert.deepEqual(calls[1], ['loadTurnReviewDiff', 'a.js']);
+  assert.equal(state.right.open, true);
+  assert.equal(state.right.tab, 'changes');
+});

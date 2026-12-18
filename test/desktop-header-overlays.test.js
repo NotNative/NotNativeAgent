@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  computeContextPopoverLayout, isPanelOverlayViewport, nextTabIndex, nextViewTab,
+  computeContextPopoverLayout, isPanelOverlayViewport, isRightPanelTab, nextTabIndex, nextViewTab,
   renderSessionViewTabs, resolveEscapeAction, RIGHT_PANEL_OVERLAY_MAX_WIDTH,
 } from '../src/desktop/client/js/header-controls.js';
 import { renderRightPanel } from '../src/desktop/client/js/panels.js';
@@ -140,6 +140,10 @@ function createFakeDom() {
 
 test('header helpers clamp popover placement and resolve overlay escape order', () => {
   assert.equal(RIGHT_PANEL_OVERLAY_MAX_WIDTH, 1180);
+  assert.equal(isRightPanelTab('changes'), true);
+  assert.equal(isRightPanelTab('files'), true);
+  assert.equal(isRightPanelTab('bogus'), false);
+  assert.equal(isRightPanelTab(null), false);
   assert.equal(isPanelOverlayViewport(1180), true);
   assert.equal(isPanelOverlayViewport(1181), false);
   assert.equal(isPanelOverlayViewport(Number.NaN), false);
@@ -323,6 +327,11 @@ test('workspace panel tabs keep ARIA state and arrow focus across re-render', (t
   tabs[0].listeners.get('keydown')(keyEvent('ArrowRight'));
   assert.equal(state.right.tab, 'changes');
   assert.equal(globalThis.document.activeElement?.dataset?.panelTab, 'changes');
+  const filesTab = findAll(root, (node) => node.dataset?.panelTab === 'files')[0];
+  globalThis.document.activeElement = filesTab;
+  filesTab.listeners.get('click')();
+  assert.equal(state.right.tab, 'files');
+  assert.equal(globalThis.document.activeElement?.dataset?.panelTab, 'files');
   const close = findAll(root, (node) => node.attributes?.['aria-label'] === 'Close workspace panel')[0];
   close.listeners.get('click')();
   assert.deepEqual(toggles, [{ open: false, options: { restoreFocus: true } }]);
@@ -375,6 +384,67 @@ test('right panel toggle restores focus on close and repositions the popover', (
     state.right.width = previous.width;
     state.selectedId = previous.selectedId;
     state.contextPopoverOpen = previous.contextPopoverOpen;
+    if (savedWindow === undefined) delete globalThis.window;
+    else globalThis.window = savedWindow;
+  }
+});
+
+test('right panel toggle switches tab without reloading and keeps overlay focus on scrim close', () => {
+  const previous = {
+    open: state.right.open, tab: state.right.tab, selectedId: state.selectedId,
+    mobileOpen: state.sidebar.mobileOpen,
+  };
+  const savedWindow = typeof globalThis.window === 'undefined' ? undefined : globalThis.window;
+  globalThis.window = { innerWidth: 900, localStorage: { setItem() {}, getItem() { return null; } } };
+  const focused = [];
+  const renders = [];
+  const loads = [];
+  const activeTab = { focus(options) { focused.push(options ?? null); } };
+  const app = {
+    state,
+    api: {},
+    refs: {
+      rightPanel: { querySelector: (selector) => (selector === '.panel-tab.active' ? activeTab : null) },
+      panelToggleButton: { focus() { focused.push('toggle'); } },
+    },
+    renderRightPanel() {
+      renders.push('panel');
+    },
+    renderLayout() {
+      renders.push('layout');
+    },
+    renderTopbar() {
+      renders.push('topbar');
+    },
+    renderPopover() {
+      renders.push('popover');
+    },
+  };
+  const actions = { loadRightTab() { loads.push('load'); } };
+  try {
+    state.selectedId = 'ses_toggle';
+    state.sidebar.mobileOpen = true;
+    state.right.open = false;
+    state.right.tab = 'files';
+    state.contextPopoverOpen = false;
+    installPanelActions(app, actions);
+    actions.toggleRightPanel(true, { tab: 'changes', load: false });
+    assert.equal(state.right.open, true);
+    assert.equal(state.right.tab, 'changes');
+    assert.equal(state.sidebar.mobileOpen, false);
+    assert.deepEqual(loads, []);
+    assert.deepEqual(renders, ['panel', 'layout', 'topbar']);
+    assert.deepEqual(focused, [{ preventScroll: true }]);
+    actions.toggleRightPanel(true, { tab: 'bogus', load: false });
+    assert.equal(state.right.tab, 'changes');
+    actions.toggleRightPanel(false, { restoreFocus: true });
+    assert.equal(state.right.open, false);
+    assert.deepEqual(focused.at(-1), 'toggle');
+  } finally {
+    state.right.open = previous.open;
+    state.right.tab = previous.tab;
+    state.selectedId = previous.selectedId;
+    state.sidebar.mobileOpen = previous.mobileOpen;
     if (savedWindow === undefined) delete globalThis.window;
     else globalThis.window = savedWindow;
   }

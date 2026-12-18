@@ -7,6 +7,11 @@ export const SESSION_VIEW_TABS = Object.freeze([
   Object.freeze({ id: 'trajectory', label: 'Trajectory' }),
   Object.freeze({ id: 'context', label: 'Context' }),
 ]);
+const RIGHT_PANEL_TABS = new Set(['files', 'changes', 'actions', 'terminal', 'browser']);
+
+export function isRightPanelTab(tab) {
+  return typeof tab === 'string' && RIGHT_PANEL_TABS.has(tab);
+}
 
 const POPOVER_WIDTH = 330;
 const POPOVER_MARGIN = 12;

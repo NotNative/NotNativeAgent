@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { resetFilePanelState, saveRightState } from './state.js';
-import { isPanelOverlayViewport } from './header-controls.js';
+import { isPanelOverlayViewport, isRightPanelTab } from './header-controls.js';
 
 export function installPanelActions(app, actions) {
   const { state, api } = app;
@@ -11,8 +11,10 @@ export function installPanelActions(app, actions) {
       const width = typeof window !== 'undefined' ? window.innerWidth : undefined;
       const overlay = isPanelOverlayViewport(width);
       if (next && overlay && state.sidebar.mobileOpen) state.sidebar.mobileOpen = false;
+      if (next && isRightPanelTab(options.tab)) state.right.tab = options.tab;
       state.right.open = next;
       saveRightState();
+      if (next && options.render !== false) app.renderRightPanel?.();
       app.renderLayout();
       app.renderTopbar?.();
       if (next && overlay) {
@@ -20,8 +22,9 @@ export function installPanelActions(app, actions) {
         const target = panel?.querySelector?.('.panel-tab.active') ?? panel?.querySelector?.('.panel-close');
         target?.focus?.({ preventScroll: true });
       }
-      if (state.right.open) void actions.loadRightTab();
-      else if (options.restoreFocus === true) app.refs.panelToggleButton?.focus?.();
+      if (state.right.open) {
+        if (options.load !== false) void actions.loadRightTab();
+      } else if (options.restoreFocus === true) app.refs.panelToggleButton?.focus?.();
       if (changed && state.contextPopoverOpen) app.renderPopover?.();
     },
     async selectRightTab(tab) {
