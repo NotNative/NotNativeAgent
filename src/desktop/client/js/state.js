@@ -234,7 +234,7 @@ export function removeSession(sessionId) {
   }
 }
 
-function clearSessionComposerState(sessionId) {
+export function clearSessionComposerState(sessionId) {
   const composer = state.composer;
   if (!composer) return;
   composer.drafts?.delete?.(sessionId);

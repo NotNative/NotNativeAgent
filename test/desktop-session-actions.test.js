@@ -308,6 +308,14 @@ test('archive hides the selected session consistently and preserves unrelated dr
   const prior = {
     sessions: state.sessions, selectedId: state.selectedId, newSession: state.newSession,
     contextPopoverOpen: state.contextPopoverOpen, sidebar: state.sidebar, sessionData: state.sessionData,
+    composer: state.composer,
+  };
+  const composerKeys = ['drafts', 'attachments', 'modes', 'failedAttachments', 'references'];
+  const composerEntry = (id) => {
+    if (id === 'attachments') return [{ uploadId: 'up_1' }];
+    if (id === 'failedAttachments') return [{ name: 'a.txt' }];
+    if (id === 'references') return [{ path: 'a.txt' }];
+    return 'queued draft';
   };
   try {
     const toasts = [];
@@ -317,6 +325,13 @@ test('archive hides the selected session consistently and preserves unrelated dr
     const second = session('ses_second');
     state.sessions = [first, second];
     state.sessionData = new Map();
+    state.composer = {
+      drafts: new Map([[first.id, composerEntry('drafts')], [second.id, composerEntry('drafts')], ['ses_draft', composerEntry('drafts')]]),
+      attachments: new Map([[first.id, composerEntry('attachments')], [second.id, composerEntry('attachments')], ['ses_draft', composerEntry('attachments')]]),
+      modes: new Map([[first.id, 'queue'], [second.id, 'queue'], ['ses_draft', 'queue']]),
+      failedAttachments: new Map([[first.id, composerEntry('failedAttachments')], [second.id, composerEntry('failedAttachments')], ['ses_draft', composerEntry('failedAttachments')]]),
+      references: new Map([[first.id, composerEntry('references')], [second.id, composerEntry('references')], ['ses_draft', composerEntry('references')]]),
+    };
     state.selectedId = first.id;
     state.newSession = null;
     state.contextPopoverOpen = true;
@@ -359,6 +374,8 @@ test('archive hides the selected session consistently and preserves unrelated dr
     assert.deepEqual(toasts.at(-1), { message: 'Session archived.', tone: 'neutral' });
     assert.equal(overviewRefreshes, 1);
     assert.ok(renders >= 1);
+    for (const key of composerKeys) assert.equal(state.composer[key].has(first.id), false, key);
+    for (const key of composerKeys) assert.equal(state.composer[key].has('ses_draft'), true, key);
 
     state.sessions = [...state.sessions, session('ses_draft', { draft: true })];
     state.selectedId = 'ses_draft';
@@ -370,6 +387,8 @@ test('archive hides the selected session consistently and preserves unrelated dr
     assert.equal(state.newSession.id, 'ses_draft');
     assert.equal(state.contextPopoverOpen, true);
     assert.equal(state.sidebar.selectedSessionIds.size, 0);
+    for (const key of composerKeys) assert.equal(state.composer[key].has(second.id), false, key);
+    for (const key of composerKeys) assert.equal(state.composer[key].has('ses_draft'), true, key);
   } finally {
     Object.assign(state, prior);
   }
@@ -512,7 +531,9 @@ test('bulk archive clears hidden selection state while keeping a separate draft'
   const prior = {
     sessions: state.sessions, selectedId: state.selectedId, newSession: state.newSession,
     contextPopoverOpen: state.contextPopoverOpen, sidebar: state.sidebar, sessionData: state.sessionData,
+    composer: state.composer,
   };
+  const composerKeys = ['drafts', 'attachments', 'modes', 'failedAttachments', 'references'];
   try {
     const toasts = [];
     let layoutRenders = 0;
@@ -521,6 +542,13 @@ test('bulk archive clears hidden selection state while keeping a separate draft'
     const draft = session('ses_draft', { draft: true });
     state.sessions = [first, second, draft];
     state.sessionData = new Map();
+    state.composer = {
+      drafts: new Map([[first.id, 'first draft'], [second.id, 'second draft'], [draft.id, 'draft text']]),
+      attachments: new Map([[first.id, [{ uploadId: 'up_1' }]], [second.id, [{ uploadId: 'up_2' }]], [draft.id, [{ uploadId: 'up_3' }]]]),
+      modes: new Map([[first.id, 'queue'], [second.id, 'queue'], [draft.id, 'queue']]),
+      failedAttachments: new Map([[first.id, [{ name: 'a.txt' }]], [second.id, [{ name: 'b.txt' }]], [draft.id, [{ name: 'c.txt' }]]]),
+      references: new Map([[first.id, [{ path: 'a.txt' }]], [second.id, [{ path: 'b.txt' }]], [draft.id, [{ path: 'c.txt' }]]]),
+    };
     state.selectedId = first.id;
     state.newSession = null;
     state.contextPopoverOpen = true;
@@ -564,16 +592,21 @@ test('bulk archive clears hidden selection state while keeping a separate draft'
     assert.equal(state.sidebar.selectedSessionIds.size, 0);
     assert.equal(toasts.at(-1).message, '1 archived.');
     assert.ok(layoutRenders >= 1);
+    for (const key of composerKeys) assert.equal(state.composer[key].has(first.id), false, key);
+    for (const key of composerKeys) assert.equal(state.composer[key].has(draft.id), true, key);
+    for (const key of composerKeys) assert.equal(state.composer[key].has(second.id), true, key);
 
     state.sessions = [first, second, draft];
     state.selectedId = draft.id;
     state.newSession = { id: draft.id, session: draft };
     state.contextPopoverOpen = true;
-    state.sidebar.selectedSessionIds = new Set([first.id]);
+    state.sidebar.selectedSessionIds = new Set([second.id]);
     await actions.bulkArchive();
     assert.equal(state.selectedId, draft.id);
     assert.equal(state.newSession.id, draft.id);
     assert.equal(state.contextPopoverOpen, true);
+    for (const key of composerKeys) assert.equal(state.composer[key].has(second.id), false, key);
+    for (const key of composerKeys) assert.equal(state.composer[key].has(draft.id), true, key);
   } finally {
     Object.assign(state, prior);
   }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, resetFilePanelState, saveRightState, reconcileSelectedSession } from './state.js';
+import { newSessionData, ensureSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView, resetFilePanelState, saveRightState, reconcileSelectedSession, clearSessionComposerState } from './state.js';
 import { attachmentDescriptors, attachmentDisplay, pathFromArgs } from './action-helpers.js';
 import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
@@ -304,6 +304,7 @@ export function installSessionConfigActions(app, actions) {
       try {
         const result = await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/archive`, { archived: true });
         upsertSession(result.session);
+        clearSessionComposerState(sessionId);
         reconcileSelectedSession();
         if (state.sidebar.selectedSessionIds instanceof Set) state.sidebar.selectedSessionIds.delete(sessionId);
         app.closeSessionMenu();

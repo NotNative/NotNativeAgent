@@ -61,9 +61,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   focused, keeps the typed draft through pending and failure renders, and ignores duplicate
   submits; field dialogs focus their first field in the browser DOM rather than Cancel;
   compact reports omitted, retained, and reduced counts; archiving or deleting the active
-  session from the menu or bulk bar clears selection, closes the context popover, and falls
-  back to the overview; a trash-list refresh failure does not turn a completed delete or
-  restore into an error.
+  session from the menu or bulk bar clears selection, closes the context popover, clears
+  that session's composer state, and falls back to the overview; archived, deleted, and
+  restored sessions keep unrelated drafts intact, and a trash-list refresh failure does not
+  turn a completed delete or restore into an error.
   Project sessions can create or remove a Git worktree from the session
   menu; worktree sessions show a worktree mark and branch in their sidebar row and keep
   their normal Active/Projects/Pinned/Folder filing. Lead sessions show a Lead mark and the

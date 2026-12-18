@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { findSession, upsertSession, removeSession, reconcileSelectedSession } from './state.js';
+import { findSession, upsertSession, removeSession, reconcileSelectedSession, clearSessionComposerState } from './state.js';
 import { visibleSidebarSessions } from './sidebar-model.js';
 import { finishDialogBusy, startDialogBusy } from './dialog-behavior.js';
 
@@ -97,6 +97,7 @@ function bulkMutationActions(app, actions, state, api) {
       if (!outcome) return;
       const { successes, failures } = applyBulkResults(app, outcome.results);
       pruneSelection(state, successes);
+      for (const id of successes) clearSessionComposerState(id);
       reconcileHiddenSelection(app);
       app.renderAll();
       if (successes.size > 0) {
