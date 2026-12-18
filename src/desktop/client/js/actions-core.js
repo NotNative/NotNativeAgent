@@ -3,18 +3,27 @@ import { newSessionData, findSession, upsertSession, removeSession, selectSessio
 import { saveArchiveExpanded, saveCollapsedProjects, saveCollapsedSections } from './sidebar-collapse.js';
 import { attachmentDescriptors, attachmentDisplay } from './action-helpers.js';
 import { expandSnippets } from './snippets.js';
+import { createToastController } from './toast-behavior.js';
 
 export function installBootActions(app, actions) {
   const { state, api } = app;
+  const toastController = createToastController({
+    state,
+    onChange: () => app.renderToasts?.(),
+  });
+  app.toastController = toastController;
   Object.assign(actions, {
     toast(message, tone = 'neutral') {
-      const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      state.toasts.push({ id, message: String(message ?? 'Done'), tone });
-      app.renderToasts();
-      setTimeout(() => {
-        state.toasts = state.toasts.filter((toast) => toast.id !== id);
-        app.renderToasts();
-      }, tone === 'error' ? 6000 : 3500);
+      return toastController.push(message, tone);
+    },
+    dismissToast(id) {
+      return toastController.dismiss(id);
+    },
+    pauseToast(id) {
+      toastController.pause(id);
+    },
+    resumeToast(id) {
+      toastController.resume(id);
     },
     dismissAttachmentNotice() {
       state.composer.attachmentNotice = null;

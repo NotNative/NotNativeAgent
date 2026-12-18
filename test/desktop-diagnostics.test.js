@@ -388,6 +388,7 @@ test('diagnostics dialog renders loading, error, health, provider, MCP, and bund
     exportError: null,
   };
   const view = renderDiagnosticsDialog(app);
+  assert.equal(view.attributes.tabindex, '-1');
   const rendered = textOf(view);
   assert.match(rendered, /Health summary/u);
   assert.match(rendered, /No primary provider and model are configured\./u);

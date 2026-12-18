@@ -21,7 +21,7 @@ export function renderScheduledDialog(app) {
     }, 'Done'));
   return h('div', {
     class: 'dialog-card wide scheduled-dialog',
-    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Scheduled tasks' },
+    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Scheduled tasks', tabindex: '-1' },
   },
   h('div', { class: 'dialog-head' },
     h('h2', null, 'Scheduled tasks'),

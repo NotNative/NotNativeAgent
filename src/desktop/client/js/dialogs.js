@@ -46,7 +46,16 @@ export function renderDialogs(root, app) {
     return;
   }
   const renderState = beginDialogRender(root, dialog);
-  const previousFocus = dialog.type === 'settings' ? captureDialogFocus() : null;
+  const initialFocus = shouldApplyInitialFocus(renderState, dialog);
+  let previousFocus = null;
+  if (!initialFocus) {
+    previousFocus = captureDialogFocus(root);
+    if ((!previousFocus || previousFocus.card === true) && renderState?.lastFocus) {
+      previousFocus = renderState.lastFocus;
+    } else if (previousFocus && previousFocus.card !== true && renderState) {
+      renderState.lastFocus = previousFocus;
+    }
+  }
   const overlay = h('div', {
     class: 'dialog-overlay', attrs: { role: 'presentation' },
     on: { mousedown: (event) => {
@@ -55,11 +64,12 @@ export function renderDialogs(root, app) {
   }, content);
   mount(root, overlay);
   overlay.addEventListener?.('keydown', (event) => trapDialogFocus(event, content));
-  if (shouldApplyInitialFocus(renderState, dialog)) {
+  if (initialFocus) {
     const target = initialDialogFocusTarget(overlay, dialog);
     target?.focus?.({ preventScroll: true });
-  } else if (previousFocus) {
-    restoreDialogFocus(root, previousFocus);
+  } else if (!restoreDialogFocus(root, previousFocus)) {
+    const target = initialDialogFocusTarget(overlay, dialog);
+    target?.focus?.({ preventScroll: true });
   }
 }
 
@@ -67,7 +77,7 @@ function dialogShell(title, body, footer, options = {}) {
   const busy = options.busy === true;
   return h('div', {
     class: `dialog-card ${options.wide ? 'wide' : ''} ${options.className ?? ''}`.trim(),
-    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
   },
   h('div', { class: 'dialog-head' },
     h('h2', null, title),

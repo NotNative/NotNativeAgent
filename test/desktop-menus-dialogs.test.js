@@ -474,6 +474,95 @@ test('delete session confirmation ignores duplicate clicks while pending and rec
   }
 });
 
+test('dialog focus stays inside across busy re-renders and returns to the opener', () => {
+  const dom = createFakeDom();
+  const prior = { dialogs: state.dialogs };
+  try {
+    const trigger = document.createElement('button');
+    document.activeElement = trigger;
+    const root = document.createElement('div');
+    const app = {
+      state,
+      actions: {
+        closeDialog() {},
+        deleteSession() {},
+      },
+    };
+    state.dialogs = { type: 'deleteSession', sessionId: 'ses_trap', title: 'Delete me' };
+    renderDialogs(root, app);
+    const buttons = () => findAll(root, (node) => node.tagName === 'button');
+    let cancel = buttons().find((node) => textOf(node).trim() === 'Cancel');
+    let confirm = buttons().find((node) => textOf(node).includes('Delete session'));
+    assert.equal(document.activeElement, cancel);
+    confirm.focus();
+
+    state.dialogs.busy = true;
+    renderDialogs(root, app);
+    const card = findAll(root, (node) => String(node.className).includes('dialog-card'))[0];
+    assert.ok(card);
+    assert.equal(card.attributes.tabindex, '-1');
+    assert.equal(document.activeElement, card);
+    const busyOverlay = root.firstChild;
+    busyOverlay.listeners.get('keydown')({ key: 'Tab', preventDefault() {} });
+    assert.equal(document.activeElement, card);
+
+    state.dialogs.busy = false;
+    renderDialogs(root, app);
+    cancel = buttons().find((node) => textOf(node).trim() === 'Cancel');
+    confirm = buttons().find((node) => textOf(node).includes('Delete session'));
+    assert.equal(document.activeElement, confirm);
+
+    const outside = document.createElement('button');
+    outside.focus();
+    let prevented = false;
+    root.firstChild.listeners.get('keydown')({
+      key: 'Tab', preventDefault() { prevented = true; },
+    });
+    assert.equal(prevented, true);
+    assert.equal(document.activeElement, buttons()[0]);
+
+    outside.focus();
+    prevented = false;
+    root.firstChild.listeners.get('keydown')({
+      key: 'Tab', shiftKey: true, preventDefault() { prevented = true; },
+    });
+    assert.equal(prevented, true);
+    assert.equal(document.activeElement, buttons().at(-1));
+
+    state.dialogs = null;
+    renderDialogs(root, app);
+    assert.equal(root.children.length, 0);
+    assert.equal(document.activeElement, trigger);
+  } finally {
+    state.dialogs = prior.dialogs;
+    dom.restore();
+  }
+});
+
+test('dialog focus return falls back to a replacement opener after re-render', () => {
+  const dom = createFakeDom();
+  const prior = { dialogs: state.dialogs };
+  try {
+    const trigger = document.createElement('button');
+    trigger.setAttribute('aria-label', 'Settings');
+    const replacement = document.createElement('button');
+    replacement.setAttribute('aria-label', 'Settings');
+    document.querySelector = (selector) => (selector === '[aria-label="Settings"]' ? replacement : null);
+    document.activeElement = trigger;
+    const root = document.createElement('div');
+    const app = { state, actions: { closeDialog() {}, renameSession() {} } };
+    state.dialogs = { type: 'rename', sessionId: 'ses_rename', title: 'Rename' };
+    renderDialogs(root, app);
+    trigger.isConnected = false;
+    state.dialogs = null;
+    renderDialogs(root, app);
+    assert.equal(document.activeElement, replacement);
+  } finally {
+    state.dialogs = prior.dialogs;
+    dom.restore();
+  }
+});
+
 test('dialog focus trap handles empty dialogs and direct helper checks', () => {
   const dom = createFakeDom();
   try {

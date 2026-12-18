@@ -196,9 +196,18 @@ test('header helpers clamp popover placement and resolve overlay escape order', 
   });
   assert.equal(overlayFallback.left, 658);
 
-  assert.equal(resolveEscapeAction({ paletteOpen: true, contextPopoverOpen: true }), 'palette');
+  assert.equal(resolveEscapeAction({
+    paletteOpen: true, dialogOpen: true, menuOpen: true, contextPopoverOpen: true,
+    panelOverlayOpen: true, sidebarOpen: true,
+  }), 'palette');
+  assert.equal(resolveEscapeAction({
+    dialogOpen: true, menuOpen: true, contextPopoverOpen: true,
+    panelOverlayOpen: true, sidebarOpen: true,
+  }), 'dialog');
+  assert.equal(resolveEscapeAction({
+    menuOpen: true, contextPopoverOpen: true, panelOverlayOpen: true, sidebarOpen: true,
+  }), 'session-menu');
   assert.equal(resolveEscapeAction({ contextPopoverOpen: true, panelOverlayOpen: true }), 'context-popover');
-  assert.equal(resolveEscapeAction({ menuOpen: true, dialogOpen: true }), 'session-menu');
   assert.equal(resolveEscapeAction({ dialogOpen: true, panelOverlayOpen: true }), 'dialog');
   assert.equal(resolveEscapeAction({ panelOverlayOpen: true, sidebarOpen: true }), 'right-panel');
   assert.equal(resolveEscapeAction({ sidebarOpen: true }), 'sidebar');

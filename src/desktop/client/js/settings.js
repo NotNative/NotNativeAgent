@@ -75,7 +75,8 @@ export function renderSettingsDialog(app, dialog) {
       attrs: { 'aria-labelledby': `settings-tab-${tab}`, tabindex: '0' },
     }, renderSettingsBody(app, tab)));
   return h('div', {
-    class: 'dialog-card wide settings-dialog', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' },
+    class: 'dialog-card wide settings-dialog',
+    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings', tabindex: '-1' },
   },
   h('div', { class: 'dialog-head' },
     h('h2', null, 'Settings'),

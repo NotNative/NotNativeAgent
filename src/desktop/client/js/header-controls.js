@@ -109,11 +109,13 @@ function normaliseRect(rect) {
   return { left, right, top, bottom };
 }
 
+// Why: Escape closes the topmost dismissible layer, matching CSS z-index order
+// (palette > dialog > menu > context popover > panel overlay > sidebar).
 export function resolveEscapeAction(context = {}) {
   if (context.paletteOpen) return 'palette';
-  if (context.contextPopoverOpen) return 'context-popover';
-  if (context.menuOpen) return 'session-menu';
   if (context.dialogOpen) return 'dialog';
+  if (context.menuOpen) return 'session-menu';
+  if (context.contextPopoverOpen) return 'context-popover';
   if (context.panelOverlayOpen) return 'right-panel';
   if (context.sidebarOpen) return 'sidebar';
   return null;

@@ -429,6 +429,7 @@ test('provider settings render drafts across rerenders, inline errors, and keybo
   assert.ok(findOne(rendered, (node) => node.attributes?.role === 'alert'));
 
   const dialog = renderSettingsDialog(app, { type: 'settings', tab: 'providers' });
+  assert.equal(dialog.attributes.tabindex, '-1');
   const tabs = findAll(dialog, (node) => node.attributes?.role === 'tab');
   assert.equal(tabs.length, 7);
   assert.equal(tabs[0].attributes['aria-selected'], 'true');

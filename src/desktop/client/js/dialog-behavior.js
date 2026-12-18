@@ -14,6 +14,44 @@ export function dialogIdentity(dialog) {
   return parts.filter((part) => part !== undefined && part !== null).join(':');
 }
 
+function attributeSelector(name, value) {
+  const escaped = String(value).replace(/\\/gu, '\\\\').replace(/"/gu, '\\"');
+  return `[${name}="${escaped}"]`;
+}
+
+function dialogFocusDescriptor(element) {
+  if (!element) return null;
+  const id = element.id || element.getAttribute?.('id');
+  if (id) return { id };
+  const focusKey = element.dataset?.focusKey ?? element.getAttribute?.('data-focus-key');
+  if (focusKey) return { focusKey };
+  const ariaLabel = element.getAttribute?.('aria-label');
+  if (ariaLabel) return { ariaLabel };
+  const title = element.getAttribute?.('title');
+  if (title) return { title };
+  const className = typeof element.className === 'string' ? element.className.trim() : '';
+  if (!className) return null;
+  const text = String(element.textContent ?? '').trim().slice(0, 120);
+  return { className, text };
+}
+
+function findDialogReturnFocus(descriptor) {
+  const doc = globalThis.document;
+  if (!doc || !descriptor) return null;
+  let selector = null;
+  if (descriptor.id) selector = attributeSelector('id', descriptor.id);
+  else if (descriptor.focusKey) selector = attributeSelector('data-focus-key', descriptor.focusKey);
+  else if (descriptor.ariaLabel) selector = attributeSelector('aria-label', descriptor.ariaLabel);
+  else if (descriptor.title) selector = attributeSelector('title', descriptor.title);
+  if (selector) return doc.querySelector?.(selector) ?? null;
+  if (!descriptor.className || typeof doc.querySelectorAll !== 'function') return null;
+  const classSelector = descriptor.className.split(/\s+/u).filter(Boolean)
+    .map((name) => `.${name.replace(/[^A-Za-z0-9_-]/gu, '\\$&')}`).join('');
+  if (!classSelector) return null;
+  const candidates = Array.from(doc.querySelectorAll(classSelector));
+  return candidates.find((candidate) => String(candidate.textContent ?? '').trim() === descriptor.text) ?? null;
+}
+
 export function beginDialogRender(root, dialog) {
   if (!dialog) return null;
   const existing = renderStates.get(root);
@@ -22,6 +60,7 @@ export function beginDialogRender(root, dialog) {
   const inside = Boolean(root && active && root.contains?.(active));
   const state = {
     returnFocus: active && !inside ? active : null,
+    returnDescriptor: active && !inside ? dialogFocusDescriptor(active) : null,
     identity: null,
   };
   renderStates.set(root, state);
@@ -33,6 +72,7 @@ export function shouldApplyInitialFocus(state, dialog) {
   const identity = dialogIdentity(dialog);
   if (state.identity === identity) return false;
   state.identity = identity;
+  state.lastFocus = null;
   return true;
 }
 
@@ -40,7 +80,8 @@ export function finishDialogRender(root) {
   const state = renderStates.get(root);
   if (!state) return false;
   renderStates.delete(root);
-  const target = state.returnFocus;
+  let target = state.returnFocus;
+  if (!target || target.isConnected === false) target = findDialogReturnFocus(state.returnDescriptor);
   if (!target || target.isConnected === false) return false;
   target.focus?.({ preventScroll: true });
   return true;
@@ -55,27 +96,49 @@ export function initialDialogFocusTarget(overlay, dialog) {
   if (dialog?.type === 'settings' || dialog?.type === 'scheduled') {
     return overlay.querySelector?.('.dialog-head button');
   }
-  const field = overlay.querySelector?.('input, textarea, select');
+  const field = dialogFocusableItems(overlay)
+    .find((item) => item.tagName === 'input' || item.tagName === 'textarea' || item.tagName === 'select');
   if (field) return field;
   return overlay.querySelector?.('.dialog-footer .button.ghost')
     ?? overlay.querySelector?.('.dialog-footer button')
     ?? overlay.querySelector?.('.dialog-head button');
 }
 
-export function captureDialogFocus() {
-  const active = globalThis.document?.activeElement ?? null;
-  const key = active?.dataset?.dialogFocus ?? null;
-  if (!key) return null;
+function dialogSelection(active) {
   return {
-    key,
     selectionStart: typeof active.selectionStart === 'number' ? active.selectionStart : null,
     selectionEnd: typeof active.selectionEnd === 'number' ? active.selectionEnd : null,
   };
 }
 
+export function captureDialogFocus(root = null) {
+  const active = globalThis.document?.activeElement ?? null;
+  if (!active) return null;
+  const key = active?.dataset?.dialogFocus ?? null;
+  if (key) return { key, ...dialogSelection(active) };
+  if (!root || typeof root.contains !== 'function' || !root.contains(active)) return null;
+  if (active.classList?.contains?.('dialog-card')) return { card: true };
+  const card = root.querySelector?.('.dialog-card') ?? root;
+  const index = dialogFocusableItems(card).indexOf(active);
+  if (index < 0) return { card: true };
+  return { ordinal: index, ...dialogSelection(active) };
+}
+
 export function restoreDialogFocus(root, state) {
-  if (!root || !state?.key) return false;
-  const target = root.querySelector?.(`[data-dialog-focus="${state.key}"]`);
+  if (!root || !state) return false;
+  let target = null;
+  if (state.key) {
+    target = root.querySelector?.(`[data-dialog-focus="${state.key}"]`);
+    if (!target || target.disabled === true) return false;
+  } else if (Number.isInteger(state.ordinal)) {
+    const card = root.querySelector?.('.dialog-card') ?? root;
+    const items = dialogFocusableItems(card);
+    target = items.length === 0 ? card : items[Math.min(state.ordinal, items.length - 1)] ?? null;
+  } else if (state.card === true) {
+    target = root.querySelector?.('.dialog-card') ?? null;
+  } else {
+    return false;
+  }
   if (!target || target.disabled === true) return false;
   target.focus?.({ preventScroll: true });
   if (state.selectionStart !== null && typeof target.setSelectionRange === 'function') {
@@ -89,9 +152,11 @@ export function dialogFocusableItems(card) {
   return Array.from(items).filter((item) => {
     const disabled = item.getAttribute?.('disabled');
     const hidden = item.getAttribute?.('hidden');
+    const type = item.getAttribute?.('type');
     return item.disabled !== true
       && (disabled === null || disabled === undefined)
       && (hidden === null || hidden === undefined)
+      && type !== 'hidden'
       && item.getAttribute?.('aria-hidden') !== 'true'
       && item.tabIndex !== -1;
   });

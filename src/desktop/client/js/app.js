@@ -12,6 +12,8 @@ import { renderComposer } from './composer.js';
 import { renderNewSession } from './new-session.js';
 import { renderRightPanel } from './panels.js';
 import { renderDialogs } from './dialogs.js';
+import { trapDialogFocus } from './dialog-behavior.js';
+import { toastRole } from './toast-behavior.js';
 import { renderTrajectory, renderContext, renderContextPopover } from './views.js';
 import { renderOverview } from './overview.js';
 import { renderWorkPanel } from './work-panel.js';
@@ -240,18 +242,24 @@ app.renderDialogs = () => {
 app.renderToasts = () => {
   const root = app.refs.toastRoot;
   if (!root) return;
-  mount(root, state.toasts.map((toast) => h('div', { class: `toast tone-${toast.tone}`, attrs: { role: 'status' } },
-    icon(toast.tone === 'error' ? 'alert' : toast.tone === 'success' ? 'check' : 'spark', 15),
-    h('span', null, toast.message),
-    h('button', {
-      class: 'icon-button toast-close', type: 'button', attrs: { 'aria-label': 'Dismiss notification' },
-      on: {
-        click: () => {
-          state.toasts = state.toasts.filter((item) => item.id !== toast.id);
-          app.renderToasts();
-        },
+  mount(root, state.toasts.map((toast) => h('div', {
+    class: `toast tone-${toast.tone}`,
+    attrs: { role: toastRole(toast.tone) },
+    on: {
+      mouseenter: () => app.actions.pauseToast?.(toast.id),
+      mouseleave: () => app.actions.resumeToast?.(toast.id),
+      focusin: () => app.actions.pauseToast?.(toast.id),
+      focusout: (event) => {
+        if (!event?.relatedTarget || !event.currentTarget?.contains?.(event.relatedTarget)) app.actions.resumeToast?.(toast.id);
       },
-    }, icon('x', 13)))));
+    },
+  },
+  icon(toast.tone === 'error' ? 'alert' : toast.tone === 'success' ? 'check' : 'spark', 15),
+  h('span', null, toast.message),
+  h('button', {
+    class: 'icon-button toast-close', type: 'button', attrs: { 'aria-label': 'Dismiss notification' },
+    on: { click: () => app.actions.dismissToast?.(toast.id) },
+  }, icon('x', 13)))));
 };
 
 app.renderPopover = () => {
@@ -624,6 +632,10 @@ function installGlobalListeners() {
         app.actions.openShortcutHelp();
         return;
       }
+    }
+    if (state.dialogs && event.key === 'Tab' && !isComposingKeyEvent(event) && !event.defaultPrevented) {
+      const card = app.refs.dialogRoot?.querySelector?.('.dialog-card') ?? null;
+      if (card) trapDialogFocus(event, card);
     }
     if (event.key === 'Escape' && !isComposingKeyEvent(event)) {
       const escapeAction = resolveEscapeAction({

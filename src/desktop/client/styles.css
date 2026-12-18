@@ -1046,6 +1046,7 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
   width: min(460px, 100%); max-height: calc(100vh - 40px); background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden;
 }
+.dialog-card:focus { outline: none; }
 .dialog-card.wide { width: min(820px, 100%); height: min(680px, calc(100vh - 40px)); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
 .dialog-head h2 { margin: 0; font-size: 15.5px; }
@@ -1143,7 +1144,7 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
 .toast {
   display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 12px; background: var(--surface);
   border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg);
-  font-size: 12.5px; max-width: 380px; pointer-events: auto;
+  font-size: 12.5px; max-width: min(380px, calc(100vw - 32px)); pointer-events: auto; overflow-wrap: anywhere;
 }
 .toast.tone-error { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .toast.tone-error .icon { color: var(--danger); }

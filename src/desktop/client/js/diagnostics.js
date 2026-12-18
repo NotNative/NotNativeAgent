@@ -87,7 +87,7 @@ export function renderDiagnosticsDialog(app) {
     }, 'Close'));
   return h('div', {
     class: 'dialog-card wide diagnostics-dialog',
-    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Diagnostics and health' },
+    attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Diagnostics and health', tabindex: '-1' },
   },
   h('div', { class: 'dialog-head' },
     h('h2', null, 'Diagnostics and health'),

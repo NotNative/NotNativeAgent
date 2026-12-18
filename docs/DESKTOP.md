@@ -117,7 +117,14 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   move through enabled items; Escape returns focus to the trigger; outside click or window blur
   dismisses the menu. Destructive confirmations focus Cancel first, trap Tab inside the dialog,
   disable their controls while the request runs so repeated clicks do not send duplicate
-  requests, and return focus to the opener when the dialog closes.
+  requests, and return focus to the opener when the dialog closes. Dialogs keep focus inside
+  across busy/state re-renders, restore the active control or a safe fallback when a control
+  is unavailable, and pull Tab into the dialog if focus starts outside it. Escape dismisses
+  the topmost layer in visual stacking order: command palette, dialog, menu, context popover,
+  panel overlay, then sidebar.
+- **Toasts** — transient status messages appear bottom-right with a Dismiss button, stay
+  bounded to four visible items, use alert semantics and a longer timeout for errors, and
+  pause their auto-dismiss timer while hovered or keyboard-focused.
 - **Command palette** — `Ctrl/Cmd+K` (configurable) opens a single searchable list of common
   actions, sessions, and message hits. Arrow keys move the selection, Enter runs or opens
   the item, and Escape closes it. Message hits show a bounded snippet and open the session
