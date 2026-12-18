@@ -17,10 +17,15 @@ export function createComposerPicker(app, menu, textarea, onTextChange, options 
     rows: [],
     menuId: `composer-picker-${++pickerMenuSequence}`,
     textarea,
+    detachOutside: null,
   };
   let referenceSequence = 0;
 
   const close = () => {
+    if (view.detachOutside) {
+      view.detachOutside();
+      view.detachOutside = null;
+    }
     view.items = [];
     view.activeIndex = 0;
     view.rows = [];
@@ -32,6 +37,9 @@ export function createComposerPicker(app, menu, textarea, onTextChange, options 
     if (item) item.apply();
   };
   const render = () => {
+    if (!view.detachOutside) {
+      view.detachOutside = attachOutsidePointer(view, menu, close);
+    }
     renderPickerMenu(menu, view, choose, (index) => {
       view.activeIndex = index;
       render();
@@ -137,9 +145,31 @@ function renderPickerMenu(menu, view, choose, setActive) {
   const body = rows.length > 0
     ? rows
     : h('div', { class: 'slash-empty', attrs: { role: 'status' } }, view.empty);
-  mount(menu, h('div', { class: 'slash-menu-title', attrs: { role: 'presentation' } }, view.title), body);
+  const hint = rows.length > 0
+    ? h('div', { class: 'slash-menu-hint', attrs: { 'aria-hidden': 'true' } }, 'Up/Down navigate · Enter/Tab select · Esc close')
+    : null;
+  mount(menu, h('div', { class: 'slash-menu-title', attrs: { role: 'presentation' } }, view.title), body, hint);
   syncTextareaState(view, true);
   scrollActiveRow(view);
+}
+
+function attachOutsidePointer(view, menu, close) {
+  const doc = globalThis.document;
+  if (!doc || typeof doc.addEventListener !== 'function') return null;
+  const handle = (event) => {
+    if (isPickerOwnedTarget(menu, view.textarea, event?.target)) return;
+    close();
+  };
+  doc.addEventListener('pointerdown', handle, true);
+  return () => {
+    doc.removeEventListener?.('pointerdown', handle, true);
+  };
+}
+
+function isPickerOwnedTarget(menu, textarea, target) {
+  if (!target) return false;
+  if (target === textarea || target === menu) return true;
+  return typeof menu.contains === 'function' && menu.contains(target);
 }
 
 function pickerRow(view, entry, index, choose, setActive) {

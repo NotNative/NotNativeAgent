@@ -58,20 +58,41 @@ function createFakeDom() {
       this.listeners.set(name, handler);
     }
 
+    contains(node) {
+      if (node === this) return true;
+      return this.children.some((child) => child === node || child?.contains?.(node) === true);
+    }
+
     scrollIntoView(options) {
       this.scrollCalls.push(options);
     }
 
     focus() {}
   }
+  const documentListeners = new Map();
+  const addDocumentListener = (name, handler) => {
+    if (!documentListeners.has(name)) documentListeners.set(name, new Set());
+    documentListeners.get(name).add(handler);
+  };
+  const removeDocumentListener = (name, handler) => {
+    documentListeners.get(name)?.delete(handler);
+  };
   const previousDocument = globalThis.document;
   const previousNode = globalThis.Node;
   globalThis.Node = FakeNode;
   globalThis.document = {
     createElement: (tag) => new FakeElement(tag),
     createTextNode: (text) => new FakeText(text),
+    addEventListener: addDocumentListener,
+    removeEventListener: removeDocumentListener,
   };
   return {
+    listenerCount(name) {
+      return documentListeners.get(name)?.size ?? 0;
+    },
+    dispatch(name, event) {
+      for (const handler of [...(documentListeners.get(name) ?? [])]) handler(event);
+    },
     restore() {
       if (previousDocument === undefined) delete globalThis.document;
       else globalThis.document = previousDocument;
@@ -142,6 +163,7 @@ test('composer picker shows empty states and keeps Escape working without matche
     assert.equal(picker.isOpen(), true);
     assert.equal(textOf(menu).includes('Skills'), true);
     assert.equal(textOf(menu).includes('No matching skills'), true);
+    assert.equal(textOf(menu).includes('Enter/Tab select'), false);
     assert.equal(menu.children.filter((child) => String(child.className).includes('slash-item')).length, 0);
     assert.equal(textarea.attributes['aria-expanded'], 'true');
     assert.equal('aria-activedescendant' in textarea.attributes, false);
@@ -205,6 +227,7 @@ test('composer picker ranks skill prefixes, navigates edges, scrolls, and expose
     assert.equal(rows()[0].attributes.id, `${menu.attributes.id}-option-0`);
     assert.equal(textarea.attributes['aria-activedescendant'], rows()[0].attributes.id);
     assert.equal(rows()[0].attributes['aria-selected'], 'true');
+    assert.equal(textOf(menu).includes('Up/Down navigate · Enter/Tab select · Esc close'), true);
 
     const end = keyEvent('End');
     assert.equal(picker.keydown(end), true);
@@ -236,6 +259,38 @@ test('composer picker ranks skill prefixes, navigates edges, scrolls, and expose
     assert.equal(textarea.focused, 1);
     assert.equal(textarea.attributes['aria-expanded'], 'false');
     assert.equal('aria-activedescendant' in textarea.attributes, false);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('composer picker closes on outside pointerdown and cleans up its document listener', () => {
+  const dom = createFakeDom();
+  try {
+    const skills = [{ id: 'review', description: 'Review changes' }];
+    const { picker, menu, textarea } = setup(skills, []);
+    textarea.value = '/re';
+    picker.update();
+    assert.equal(picker.isOpen(), true);
+    assert.equal(dom.listenerCount('pointerdown'), 1);
+
+    dom.dispatch('pointerdown', { target: menu.children[0] });
+    assert.equal(picker.isOpen(), true);
+    dom.dispatch('pointerdown', { target: textarea });
+    assert.equal(picker.isOpen(), true);
+
+    dom.dispatch('pointerdown', { target: { tagName: 'DIV' } });
+    assert.equal(picker.isOpen(), false);
+    assert.equal(menu.dataset.open, 'false');
+    assert.equal(textarea.attributes['aria-expanded'], 'false');
+    assert.equal(dom.listenerCount('pointerdown'), 0);
+
+    textarea.value = '/re';
+    picker.update();
+    assert.equal(dom.listenerCount('pointerdown'), 1);
+    assert.equal(picker.keydown(keyEvent('Escape')), true);
+    assert.equal(picker.isOpen(), false);
+    assert.equal(dom.listenerCount('pointerdown'), 0);
   } finally {
     dom.restore();
   }
