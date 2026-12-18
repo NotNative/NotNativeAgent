@@ -244,7 +244,10 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   project session and trusted project. Dev-server readiness probes only loopback HTTP
   ports and never authorizes workspace changes.
 - **Settings** — provider profiles and primary route (shared with the Console), model
-  discovery/test, prompt snippets (create, edit, delete, bounded name/description/content),
+  discovery/test (provider form drafts survive settings re-renders, validation errors show
+  inline with `aria-invalid` focus to the first invalid field, edits prefill limit values,
+  Enter submits, and settings tabs support arrow/Home/End navigation with focus retained
+  across re-renders), prompt snippets (create, edit, delete, bounded name/description/content),
   appearance (System / Light / Dark fallback, density, reduced motion, and a custom theme
   catalog with create/edit/delete/export and JSON file import), keyboard shortcuts (change,
   reset one, reset all, and shortcut help), trusted projects (with

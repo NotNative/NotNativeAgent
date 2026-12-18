@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { h, icon, mount, formatRelative } from './dom.js';
-import { profileFields } from './state.js';
+import { renderProviders } from './provider-settings.js';
 import { renderSnippetsSettings } from './snippets-settings.js';
 import { renderAppearanceThemes } from './themes-settings.js';
 import { renderShortcutsSettings } from './shortcuts-settings.js';
@@ -17,23 +17,63 @@ const SETTINGS_TABS = [
   ['status', 'Status & MCP'],
 ];
 
+function focusSettingsControl(app, key) {
+  const selector = `[data-dialog-focus="${key}"]`;
+  const root = app.refs?.dialogRoot ?? null;
+  const target = root?.querySelector?.(selector)
+    ?? globalThis.document?.querySelector?.(`.settings-dialog ${selector}`);
+  target?.focus?.({ preventScroll: true });
+}
+
+function selectSettingsTab(app, id) {
+  const ui = app.state.settingsUi;
+  ui.tab = id;
+  if (ui.shortcuts?.recordingId) {
+    ui.shortcuts.recordingId = null;
+    ui.shortcuts.error = null;
+  }
+  app.actions.rerenderDialogs();
+  focusSettingsControl(app, `tab-${id}`);
+}
+
+function handleSettingsTabKey(event, app, currentId) {
+  if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const order = SETTINGS_TABS.map(([id]) => id);
+  const index = Math.max(0, order.indexOf(currentId));
+  let nextIndex = index;
+  if (event.key === 'Home') nextIndex = 0;
+  else if (event.key === 'End') nextIndex = order.length - 1;
+  else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') nextIndex = (index + 1) % order.length;
+  else nextIndex = (index - 1 + order.length) % order.length;
+  selectSettingsTab(app, order[nextIndex]);
+}
+
 export function renderSettingsDialog(app, dialog) {
   const ui = app.state.settingsUi;
   const tab = ui.tab ?? dialog.tab ?? 'providers';
   const body = h('div', { class: 'settings-layout' },
-    h('nav', { class: 'settings-nav', attrs: { 'aria-label': 'Settings sections' } },
-      SETTINGS_TABS.map(([id, label]) => h('button', {
-        class: `settings-nav-button ${tab === id ? 'active' : ''}`, type: 'button',
-        on: { click: () => {
-          ui.tab = id;
-          if (ui.shortcuts?.recordingId) {
-            ui.shortcuts.recordingId = null;
-            ui.shortcuts.error = null;
-          }
-          app.actions.rerenderDialogs();
-        } },
-      }, label))),
-    h('div', { class: 'settings-content' }, renderSettingsBody(app, tab)));
+    h('nav', {
+      class: 'settings-nav',
+      attrs: { role: 'tablist', 'aria-label': 'Settings sections', 'aria-orientation': 'vertical' },
+    },
+    SETTINGS_TABS.map(([id, label]) => h('button', {
+      class: `settings-nav-button ${tab === id ? 'active' : ''}`, type: 'button',
+      role: 'tab', id: `settings-tab-${id}`,
+      dataset: { dialogFocus: `tab-${id}` },
+      attrs: {
+        'aria-selected': tab === id ? 'true' : 'false',
+        'aria-controls': `settings-panel-${id}`, tabindex: tab === id ? '0' : '-1',
+      },
+      on: {
+        click: () => selectSettingsTab(app, id),
+        keydown: (event) => handleSettingsTabKey(event, app, id),
+      },
+    }, label))),
+    h('div', {
+      class: 'settings-content', role: 'tabpanel', id: `settings-panel-${tab}`,
+      attrs: { 'aria-labelledby': `settings-tab-${tab}`, tabindex: '0' },
+    }, renderSettingsBody(app, tab)));
   return h('div', {
     class: 'dialog-card wide settings-dialog', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' },
   },
@@ -57,133 +97,6 @@ function renderSettingsBody(app, tab) {
   if (tab === 'notifications') return renderNotifications(app);
   if (tab === 'workspace') return renderProjects(app);
   return renderStatus(app);
-}
-
-function renderProviders(app) {
-  const { state } = app;
-  const profiles = state.providers.profiles.map(profileFields);
-  const models = state.settingsUi.models ?? {};
-  const nodes = [];
-  if (state.providers.providerless || profiles.length === 0) {
-    nodes.push(h('div', { class: 'callout warning' },
-      icon('alert', 15), h('div', null, h('strong', null, 'No provider configured yet'),
-        h('p', null, 'Add a local or hosted OpenAI-compatible provider to start conversations. You can test the connection before the first chat.'))));
-  }
-  nodes.push(h('div', { class: 'provider-list' }, profiles.map((profile) => renderProviderCard(app, profile, models[profile.providerId]))));
-  nodes.push(renderProviderForm(app, profiles));
-  return h('div', { class: 'settings-section' },
-    h('div', { class: 'settings-section-head' }, h('h3', null, 'Provider profiles'), h('p', null, 'Each profile is one endpoint and model. The primary route is the default for new sessions.')),
-    nodes);
-}
-
-function renderProviderCard(app, profile, discovery) {
-  const id = profile.providerId;
-  const active = app.state.providers.primary.providerId === id && app.state.providers.primary.model === profile.model;
-  return h('div', { class: `provider-card ${active ? 'active' : ''}` },
-    h('div', { class: 'provider-card-head' },
-      h('div', null, h('strong', null, profile.name), h('span', { class: 'provider-model' }, profile.model)),
-      active ? h('span', { class: 'badge success' }, icon('check', 12), 'Primary') : null),
-    h('div', { class: 'provider-meta' },
-      h('span', null, profile.endpoint),
-      h('span', null, profile.credentialEnv ? `credential env: ${profile.credentialEnv}` : 'no credential reference')),
-    h('div', { class: 'provider-actions' },
-      !active ? h('button', {
-        class: 'button secondary small', type: 'button',
-        on: { click: () => {
-          void app.actions.setPrimaryProvider(id, profile.model);
-        } },
-      }, 'Set primary') : null,
-      h('button', {
-        class: 'button ghost small', type: 'button',
-        on: { click: () => {
-          void app.actions.discoverProvider(id);
-        } },
-      }, 'Discover models'),
-      h('button', {
-        class: 'button ghost small', type: 'button',
-        on: { click: () => {
-          void app.actions.testProvider(id);
-        } },
-      }, 'Test'),
-      h('button', {
-        class: 'button ghost small', type: 'button',
-        on: { click: () => {
-          app.actions.editProvider(profile);
-        } },
-      }, 'Edit'),
-      h('button', {
-        class: 'button ghost small danger-text', type: 'button',
-        on: { click: () => {
-          void app.actions.deleteProvider(id);
-        } },
-      }, 'Remove')),
-    discovery ? h('div', { class: 'discovery-result' },
-      discovery.loading ? h('span', { class: 'muted' }, 'Contacting provider…')
-        : discovery.error ? h('span', { class: 'error-text' }, discovery.error)
-          : h('div', null, h('span', { class: 'muted small' }, discovery.status ? `Status: ${discovery.status}` : 'Available models'),
-            h('div', { class: 'model-chips' }, (discovery.models ?? []).map((model) => h('span', { class: 'badge subtle' }, model))))) : null);
-}
-
-function renderProviderForm(app, profiles) {
-  const editing = app.state.settingsUi.editing;
-  const profile = editing ? profiles.find((item) => item.providerId === editing) : null;
-  const idInput = h('input', {
-    class: 'input', type: 'text', placeholder: 'local-llm', value: profile?.providerId ?? '',
-    disabled: Boolean(profile), attrs: { 'aria-label': 'Profile ID' },
-  });
-  const nameInput = h('input', {
-    class: 'input', type: 'text', placeholder: 'Local model', value: profile?.name ?? '', attrs: { 'aria-label': 'Display name' },
-  });
-  const endpointInput = h('input', {
-    class: 'input', type: 'text', placeholder: 'http://127.0.0.1:11434/v1', value: profile?.endpoint ?? '', attrs: { 'aria-label': 'Endpoint' },
-  });
-  const modelInput = h('input', {
-    class: 'input', type: 'text', placeholder: 'model-name', value: profile?.model ?? '', attrs: { 'aria-label': 'Model' },
-  });
-  const credentialInput = h('input', {
-    class: 'input', type: 'text', placeholder: 'PROVIDER_API_KEY (environment variable name)', value: profile?.credentialEnv ?? '',
-    attrs: { 'aria-label': 'Credential environment variable' },
-  });
-  const contextInput = h('input', {
-    class: 'input', type: 'number', min: 1, placeholder: 'Optional bytes', value: '', attrs: { 'aria-label': 'Context limit bytes' },
-  });
-  const outputInput = h('input', {
-    class: 'input', type: 'number', min: 1, placeholder: 'Optional tokens', value: '', attrs: { 'aria-label': 'Output limit tokens' },
-  });
-  const discovery = app.state.settingsUi.models?.[profile?.providerId];
-  const submit = () => {
-    const body = {
-      display_name: nameInput.value.trim() || undefined,
-      endpoint: endpointInput.value.trim(),
-      model: modelInput.value.trim(),
-      credential_env: credentialInput.value.trim() || null,
-    };
-    if (!profile) body.profile_id = idInput.value.trim();
-    if (contextInput.value) body.context_limit_bytes = Number(contextInput.value);
-    if (outputInput.value) body.output_limit_tokens = Number(outputInput.value);
-    void app.actions.saveProvider(body, profile?.providerId ?? null);
-  };
-  return h('div', { class: 'provider-form' },
-    h('div', { class: 'settings-section-head' }, h('h3', null, profile ? `Edit ${profile.name}` : 'Add provider'),
-      profile ? h('button', { class: 'link-button', type: 'button', on: { click: () => app.actions.cancelEditProvider() } }, 'Cancel edit') : null),
-    h('div', { class: 'form-grid' },
-      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Profile ID'), idInput),
-      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Display name'), nameInput),
-      h('label', { class: 'field span-2' }, h('span', { class: 'field-label' }, 'Endpoint'), endpointInput),
-      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Model'), modelInput),
-      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Credential env var'), credentialInput),
-      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Context limit bytes'), contextInput),
-      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Output limit tokens'), outputInput)),
-    discovery?.models?.length > 0 ? h('div', { class: 'form-models' },
-      h('span', { class: 'muted small' }, 'Discovered models — click to use:'),
-      h('div', { class: 'model-chips' }, discovery.models.slice(0, 32).map((model) => h('button', {
-        class: 'badge subtle clickable', type: 'button',
-        on: { click: () => {
-          modelInput.value = model;
-        } },
-      }, model)))) : null,
-    h('div', { class: 'form-actions' },
-      h('button', { class: 'button primary', type: 'button', on: { click: submit } }, profile ? 'Save provider' : 'Add provider')));
 }
 
 function renderAppearance(app) {

@@ -62,6 +62,28 @@ export function initialDialogFocusTarget(overlay, dialog) {
     ?? overlay.querySelector?.('.dialog-head button');
 }
 
+export function captureDialogFocus() {
+  const active = globalThis.document?.activeElement ?? null;
+  const key = active?.dataset?.dialogFocus ?? null;
+  if (!key) return null;
+  return {
+    key,
+    selectionStart: typeof active.selectionStart === 'number' ? active.selectionStart : null,
+    selectionEnd: typeof active.selectionEnd === 'number' ? active.selectionEnd : null,
+  };
+}
+
+export function restoreDialogFocus(root, state) {
+  if (!root || !state?.key) return false;
+  const target = root.querySelector?.(`[data-dialog-focus="${state.key}"]`);
+  if (!target || target.disabled === true) return false;
+  target.focus?.({ preventScroll: true });
+  if (state.selectionStart !== null && typeof target.setSelectionRange === 'function') {
+    target.setSelectionRange(state.selectionStart, state.selectionEnd ?? state.selectionStart);
+  }
+  return true;
+}
+
 export function dialogFocusableItems(card) {
   const items = card?.querySelectorAll?.('button, input, select, textarea, a, [tabindex]') ?? [];
   return Array.from(items).filter((item) => {

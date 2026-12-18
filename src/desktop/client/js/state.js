@@ -115,7 +115,8 @@ export const state = {
     editingId: null, form: null, confirmDeleteId: null, error: null, busy: false,
   },
   settingsUi: {
-    tab: 'providers', form: null, models: {}, message: null, busy: false,
+    tab: 'providers', form: null, formError: null, formFieldErrors: {}, models: {},
+    message: null, busy: false, editing: null,
     snippets: { editingId: null, form: null, error: null, confirmDeleteId: null, busy: false },
     themes: { editingId: null, form: null, error: null, confirmDeleteId: null, busy: false },
     shortcuts: { recordingId: null, error: null, busy: false },
@@ -230,6 +231,8 @@ export function profileFields(profile) {
     name: profile.displayName ?? profile.display_name ?? profile.providerId ?? profile.profile_id,
     endpoint: profile.endpoint,
     credentialEnv: profile.credential_env ?? profile.credentialEnv ?? '',
+    contextLimitBytes: profile.context_limit_bytes ?? profile.contextLimitBytes ?? null,
+    outputLimitTokens: profile.output_limit_tokens ?? profile.outputLimitTokens ?? null,
     revision: profile.profile_revision ?? null,
     active: profile.active === true,
   };

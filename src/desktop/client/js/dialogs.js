@@ -10,7 +10,8 @@ import {
   PROJECT_COLOR_PRESETS, PROJECT_ICON_CHOICES, normalizeProjectColor, normalizeProjectIcon,
 } from './project-appearance.js';
 import {
-  beginDialogRender, finishDialogRender, initialDialogFocusTarget, shouldApplyInitialFocus, trapDialogFocus,
+  beginDialogRender, captureDialogFocus, finishDialogRender, initialDialogFocusTarget,
+  restoreDialogFocus, shouldApplyInitialFocus, trapDialogFocus,
 } from './dialog-behavior.js';
 
 export function renderDialogs(root, app) {
@@ -45,6 +46,7 @@ export function renderDialogs(root, app) {
     return;
   }
   const renderState = beginDialogRender(root, dialog);
+  const previousFocus = dialog.type === 'settings' ? captureDialogFocus() : null;
   const overlay = h('div', {
     class: 'dialog-overlay', attrs: { role: 'presentation' },
     on: { mousedown: (event) => {
@@ -56,6 +58,8 @@ export function renderDialogs(root, app) {
   if (shouldApplyInitialFocus(renderState, dialog)) {
     const target = initialDialogFocusTarget(overlay, dialog);
     target?.focus?.({ preventScroll: true });
+  } else if (previousFocus) {
+    restoreDialogFocus(root, previousFocus);
   }
 }
 
