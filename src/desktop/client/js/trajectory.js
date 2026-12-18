@@ -136,7 +136,7 @@ export function renderTrajectoryView(container, app) {
   const loading = data.trajectoryLoading === true;
   if (!data.trajectoryLoaded && !data.trajectory) {
     if (data.trajectoryError) {
-      mount(container, h('div', { class: 'view-state error' }, icon('alert'), data.trajectoryError));
+      mount(container, trajectoryErrorState(app, data.trajectoryError));
       return;
     }
     mount(container, h('div', { class: 'view-state' }, h('span', { class: 'spinner' }), 'Loading trajectory…'));
@@ -144,7 +144,7 @@ export function renderTrajectoryView(container, app) {
   }
   const trajectory = data.trajectory;
   if (!trajectory) {
-    mount(container, h('div', { class: 'view-state error' }, icon('alert'), data.trajectoryError ?? data.error ?? 'Trajectory is unavailable.'));
+    mount(container, trajectoryErrorState(app, data.trajectoryError ?? data.error ?? 'Trajectory is unavailable.'));
     return;
   }
   const evidence = trajectory.evidence ?? emptyEvidence();
@@ -158,6 +158,16 @@ export function renderTrajectoryView(container, app) {
     trajectorySelectionBar(app, data, evidence),
     renderEvidenceList(app, data, evidence),
     trajectoryLoadMore(app, data, evidence)));
+}
+
+function trajectoryErrorState(app, message) {
+  return h('div', { class: 'view-state error', attrs: { role: 'alert' } },
+    icon('alert'),
+    h('span', null, message),
+    h('button', {
+      class: 'button secondary small', type: 'button',
+      on: { click: () => void app.actions.loadTrajectory(true) },
+    }, icon('refresh', 12), 'Retry'));
 }
 
 function trajectoryHeader(app, loading) {

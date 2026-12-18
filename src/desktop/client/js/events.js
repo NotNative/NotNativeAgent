@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ensureSessionData, upsertSession, removeSession, saveTerminalActive } from './state.js';
+import {
+  ensureSessionData, upsertSession, removeSession, saveTerminalActive,
+  isArchivedSession, reconcileSelectedSession,
+} from './state.js';
 import { applyWorkSnapshot } from './actions-work.js';
 import { phaseForTool, statusTone } from './transcript-groups.js';
 import { handleAttentionEvent } from './notifications.js';
@@ -19,8 +22,8 @@ const STATE_LABELS = new Map([
   ['streaming_model', 'Responding'], ['recovering', 'Recovering'], ['evaluating_completion', 'Wrapping up'],
 ]);
 
-export function connectEventStream(app) {
-  const source = new EventSource('/api/events');
+export function connectEventStream(app, sourceFactory = (path) => new EventSource(path)) {
+  const source = sourceFactory('/api/events');
   const handle = (type, event) => {
     let payload;
     try {
@@ -36,21 +39,46 @@ export function connectEventStream(app) {
   source.onopen = () => {
     const reconnected = app.state.connection !== 'connecting';
     app.state.connection = 'connected';
-    app.renderSidebar();
-    if (reconnected) {
-      void app.actions.refreshSessions()
-        .then(() => Promise.all([
-          app.actions.refreshFolders(), app.actions.refreshProviders(),
-          app.actions.refreshSnippets(), app.actions.refreshThemes(),
-        ]))
-        .catch(() => undefined);
-    }
+    renderConnectionState(app);
+    if (reconnected) void resyncWorkspace(app);
   };
   source.onerror = () => {
     app.state.connection = 'reconnecting';
-    app.renderSidebar();
+    renderConnectionState(app);
   };
   return source;
+}
+
+function renderConnectionState(app) {
+  app.renderSidebar?.();
+  if (!app.state.selectedId && !app.state.newSession) app.renderCenterView?.();
+}
+
+export async function resyncWorkspace(app, options = {}) {
+  const { state, actions } = app;
+  const refreshers = [
+    () => actions.refreshSessions?.(),
+    () => actions.refreshProjects?.(),
+    () => actions.refreshFolders?.(),
+    () => actions.refreshProviders?.(),
+    () => actions.refreshSnippets?.(),
+    () => actions.refreshThemes?.(),
+    () => actions.refreshPreferences?.(),
+    () => actions.refreshTrash?.(),
+  ];
+  const results = await Promise.allSettled(refreshers.map((refresh) => Promise.resolve().then(refresh)));
+  reconcileSelectedSession();
+  app.renderSidebar?.();
+  app.applyPreferences?.();
+  app.renderAll?.();
+  if (state.dialogs?.type === 'scheduled') void actions.refreshScheduledTasks?.();
+  if (state.right?.open && state.right.tab === 'actions') void actions.refreshProjectActions?.();
+  if (state.dialogs?.type === 'settings') app.renderDialogs?.();
+  if (options.reloadTranscript !== false && state.selectedId && !state.newSession) {
+    await actions.loadSession?.(state.selectedId, { silent: true });
+  }
+  scheduleOverviewRefresh(app);
+  return { ok: results.every((result) => result.status === 'fulfilled'), failed: results.filter((result) => result.status === 'rejected').length };
 }
 
 export function routeEvent(app, type, event) {
@@ -58,12 +86,18 @@ export function routeEvent(app, type, event) {
   if (type === 'resync') return handleResync(app);
   if (type === 'session.created' || type === 'session.updated') {
     const session = event.session;
+    const sessionId = session?.id ?? event.sessionId;
     if (session) upsertSession(session);
-    if (session && state.sidebar.selectedSessionIds instanceof Set && session.archivedAt) {
+    if (session && state.sidebar.selectedSessionIds instanceof Set && isArchivedSession(session)) {
       state.sidebar.selectedSessionIds.delete(session.id);
     }
     if (state.newSession && session?.id === state.newSession.id) state.newSession.session = session;
-    const selected = state.selectedId === (session?.id ?? event.sessionId);
+    if (session && isArchivedSession(session) && state.selectedId === sessionId && reconcileSelectedSession()) {
+      app.renderAll();
+      scheduleOverviewRefresh(app);
+      return;
+    }
+    const selected = state.selectedId === sessionId;
     const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
     if (selected && session && data) {
       const priorStatus = data.status;
@@ -85,15 +119,13 @@ export function routeEvent(app, type, event) {
     if (state.sidebar.selectedSessionIds instanceof Set) {
       state.sidebar.selectedSessionIds.delete(event.sessionId);
     }
-    if (!state.newSession || state.newSession.id !== event.sessionId) {
-      removeSession(event.sessionId);
-      if (state.selectedId === event.sessionId) {
-        state.selectedId = null;
-        app.renderAll();
-      } else {
-        app.renderSidebar();
-      }
-    }
+    const selectedDeleted = state.selectedId === event.sessionId;
+    const draftDeleted = state.newSession?.id === event.sessionId;
+    if (draftDeleted) state.newSession = null;
+    removeSession(event.sessionId);
+    if (selectedDeleted) state.contextPopoverOpen = false;
+    if (selectedDeleted || draftDeleted) app.renderAll();
+    else app.renderSidebar();
     void app.actions.refreshTrash().then(() => app.renderSidebar()).catch(() => undefined);
     scheduleOverviewRefresh(app);
     return;
@@ -328,14 +360,7 @@ function applyTerminalClosed(app, event) {
 }
 
 function handleResync(app) {
-  const { state } = app;
-  void app.actions.refreshSessions()
-    .then(() => Promise.all([app.actions.refreshFolders(), app.actions.refreshProviders(), app.actions.refreshSnippets()]))
-    .catch(() => undefined);
-  if (state.dialogs?.type === 'scheduled') void app.actions.refreshScheduledTasks();
-  if (state.right.open && state.right.tab === 'actions') void app.actions.refreshProjectActions();
-  if (state.selectedId && !state.newSession) void app.actions.loadSession(state.selectedId, { silent: true });
-  scheduleOverviewRefresh(app);
+  void resyncWorkspace(app);
 }
 
 function scheduleOverviewRefresh(app) {

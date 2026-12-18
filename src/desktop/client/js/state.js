@@ -209,6 +209,22 @@ export function removeSession(sessionId) {
   }
 }
 
+export function isArchivedSession(session) {
+  return Boolean(session && Number.isSafeInteger(session.archivedAt) && session.archivedAt > 0);
+}
+
+export function reconcileSelectedSession() {
+  const selectedId = state.selectedId;
+  if (!selectedId) return false;
+  const session = findSession(selectedId);
+  if (session && !isArchivedSession(session)) return false;
+  if (!session) state.sessionData.delete(selectedId);
+  if (state.newSession?.id === selectedId) state.newSession = null;
+  state.contextPopoverOpen = false;
+  selectSessionState(null);
+  return true;
+}
+
 export function destinationLabel(session) {
   if (!session || session.destination?.kind !== 'project') return 'Chats';
   const project = state.projects.find((item) => item.id === session.destination.projectId);

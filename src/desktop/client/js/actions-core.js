@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { newSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView } from './state.js';
+import {
+  newSessionData, findSession, upsertSession, removeSession, selectSessionState, persistView,
+  reconcileSelectedSession,
+} from './state.js';
 import { saveArchiveExpanded, saveCollapsedProjects, saveCollapsedSections } from './sidebar-collapse.js';
 import { attachmentDescriptors, attachmentDisplay } from './action-helpers.js';
 import { expandSnippets } from './snippets.js';
@@ -55,7 +58,21 @@ export function installBootActions(app, actions) {
     async refreshSessions() {
       const result = await api.get('/api/sessions');
       state.sessions = result.sessions;
+      if (reconcileSelectedSession()) app.renderAll();
+      else app.renderSidebar();
+      return result;
+    },
+    async refreshProjects() {
+      const result = await api.get('/api/projects');
+      state.projects = result.projects;
       app.renderSidebar();
+      return result;
+    },
+    async refreshPreferences() {
+      const result = await api.get('/api/preferences');
+      state.preferences = result.preferences;
+      app.applyPreferences?.();
+      return result;
     },
     async refreshFolders() {
       const result = await api.get('/api/folders');

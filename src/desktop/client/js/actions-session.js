@@ -542,10 +542,15 @@ export function installViewActions(app, actions) {
       if (!sessionId) return;
       const data = ensureSessionData(sessionId);
       if (data.contextLoaded && !force) return;
+      data.error = null;
+      if (!silent && state.selectedId === sessionId && !state.newSession && state.view === 'context') {
+        app.renderCenterView();
+      }
       try {
         const context = await api.get(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
         data.context = context;
         data.contextLoaded = true;
+        data.error = null;
         if (context && Object.hasOwn(context, 'work')) data.work = context.work;
         if (state.selectedId === sessionId && !state.newSession) {
           if (state.view === 'context') {
@@ -560,6 +565,10 @@ export function installViewActions(app, actions) {
         data.context = null;
         data.error = error.message || error.code;
         if (!silent) actions.toast(data.error, 'error');
+        if (state.selectedId === sessionId && !state.newSession) {
+          if (state.view === 'context' && !silent) app.renderCenterView();
+          if (state.contextPopoverOpen) app.renderPopover();
+        }
       }
     },
     async loadContextSources(force = false, silent = false) {

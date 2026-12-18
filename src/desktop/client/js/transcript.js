@@ -20,7 +20,13 @@ export function renderTranscript(container, app) {
     return;
   }
   if (data.error && data.turns.length === 0) {
-    mount(container, h('div', { class: 'transcript-state error' }, icon('alert'), data.error));
+    mount(container, h('div', { class: 'transcript-state error', attrs: { role: 'alert' } },
+      icon('alert'),
+      h('span', null, data.error),
+      h('button', {
+        class: 'button secondary small', type: 'button',
+        on: { click: () => void app.actions.loadSession(state.selectedId) },
+      }, icon('refresh', 12), 'Retry')));
     return;
   }
   if (data.turns.length === 0 && !data.live && !data.optimisticPrompt) {

@@ -18,12 +18,16 @@ export function renderContext(container, app) {
   const data = app.state.sessionData.get(app.state.selectedId);
   if (!data) return;
   if (!data.contextLoaded && !data.context) {
+    if (data.error) {
+      mount(container, renderContextError(app, data.error));
+      return;
+    }
     mount(container, h('div', { class: 'view-state' }, h('span', { class: 'spinner' }), 'Loading context…'));
     return;
   }
   const context = data.context;
   if (!context) {
-    mount(container, h('div', { class: 'view-state error' }, icon('alert'), data.error ?? 'Context details are unavailable.'));
+    mount(container, renderContextError(app, data.error ?? 'Context details are unavailable.'));
     return;
   }
   const usage = usageNumbers(context);
@@ -64,6 +68,16 @@ export function renderContext(container, app) {
     (context.warnings ?? []).length > 0 ? h('div', { class: 'view-card warning' },
       h('h3', null, 'Configuration warnings'),
       h('ul', null, context.warnings.map((warning) => h('li', null, typeof warning === 'string' ? warning : prettyCompact(warning))))) : null));
+}
+
+function renderContextError(app, message) {
+  return h('div', { class: 'view-state error', attrs: { role: 'alert' } },
+    icon('alert'),
+    h('span', null, message),
+    h('button', {
+      class: 'button secondary small', type: 'button',
+      on: { click: () => void app.actions.loadContext(true) },
+    }, icon('refresh', 12), 'Retry'));
 }
 
 function renderTokenBreakdownCard(context) {

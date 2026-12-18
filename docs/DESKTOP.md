@@ -70,12 +70,18 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
   review postures), provider and service connection health, project and scheduled-task
   totals, bounded recent-session token usage from the newest journals, quick actions, and a
   clickable recent-session list. Refresh is available in the header, and the view follows
-  live session, attention, project, provider, and scheduled-task events. Provider rows show
-  only safe profile fields (identifier, display name, model, active flag), never endpoints
-  or credentials; large session indexes and usage journal scans are bounded.
+  live session, attention, project, provider, and scheduled-task events. Service connection
+  state follows the SSE stream; reconnect and resync refresh workspace metadata, reload the
+  selected session, and clear a selected session that was deleted or archived while
+  disconnected. Deleting or archiving the active session from another window returns to
+  the overview. Provider rows show only safe profile fields (identifier, display name, model,
+  active flag), never endpoints or credentials; large session indexes and usage journal
+  scans are bounded.
 - **Center** — the new-session landing, chat transcript, Trajectory view, and Context view.
   The header holds Chat / Trajectory / Context tabs, a session Context summary popover, and
-  the workspace panel toggle. Header view tabs and workspace panel tabs expose tab semantics
+  the workspace panel toggle. Transcript, Context, and Trajectory load failures render an
+  inline alert with a Retry action instead of an indefinite loading state.
+  Header view tabs and workspace panel tabs expose tab semantics
   with Arrow/Home/End keyboard focus. The Context chip opens an anchored summary dialog that
   clamps inside the viewport, scrolls on short screens, closes on Escape or outside click,
   and returns focus to the chip. The workspace panel toggle exposes pressed and controls
