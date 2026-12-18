@@ -21,6 +21,9 @@ import { applyAttentionCue, installAttentionTracking } from './notifications.js'
 import { applyTheme } from './themes.js';
 import { handleTranscriptClick } from './message-actions.js';
 import { isComposingKeyEvent, isShortcutHelpKey, matchGlobalShortcut } from './shortcuts.js';
+import {
+  computeContextPopoverLayout, isPanelOverlayViewport, renderSessionViewTabs, resolveEscapeAction,
+} from './header-controls.js';
 import { createMenuController } from './menu.js';
 
 const api = new DesktopApi();
@@ -76,6 +79,10 @@ app.renderSidebar = () => {
 app.renderTopbar = () => {
   const topbar = app.refs.topbar;
   if (!topbar) return;
+  const activeElement = document.activeElement;
+  const restoreView = activeElement?.dataset?.viewTab ?? null;
+  const restoreChip = activeElement?.classList?.contains?.('context-chip') === true;
+  const restorePanel = activeElement?.classList?.contains?.('topbar-panel-button') === true;
   const session = findSession(state.selectedId);
   const draft = state.newSession;
   const data = state.selectedId ? state.sessionData.get(state.selectedId) : null;
@@ -95,21 +102,31 @@ app.renderTopbar = () => {
         h('h1', { title }, title),
         session && !draft ? statusBadge(status) : null),
       h('span', { class: 'topbar-subtitle', title: session?.directory ?? '' }, subtitle)));
-  const tabs = session && !draft ? h('nav', { class: 'view-tabs', attrs: { 'aria-label': 'Session views' } },
-    [['chat', 'Chat'], ['trajectory', 'Trajectory'], ['context', 'Context']].map(([view, label]) => h('button', {
-      class: `view-tab ${state.view === view ? 'active' : ''}`, type: 'button',
-      attrs: { 'aria-selected': state.view === view ? 'true' : 'false' },
-      on: { click: () => app.actions.setView(view) },
-    }, label))) : null;
-  const right = h('div', { class: 'topbar-right' },
-    session && !draft ? contextChip(app, data, state.view === 'context') : null,
-    session && !draft ? h('button', {
-      class: `icon-button topbar-panel-button ${state.right.open ? 'active' : ''}`, type: 'button',
-      title: 'Toggle workspace panel', attrs: { 'aria-label': 'Toggle workspace panel', 'aria-pressed': state.right.open ? 'true' : 'false' },
-      on: { click: () => app.actions.toggleRightPanel() },
-    }, icon('panel', 17)) : null);
+  const tabs = session && !draft ? renderSessionViewTabs(app) : null;
+  app.refs.viewTabs = tabs;
+  const chip = session && !draft ? contextChip(app, data, state.view === 'context') : null;
+  app.refs.contextChip = chip;
+  const panelButton = session && !draft ? h('button', {
+    class: `icon-button topbar-panel-button ${state.right.open ? 'active' : ''}`, type: 'button',
+    title: 'Toggle workspace panel',
+    attrs: {
+      'aria-label': 'Toggle workspace panel',
+      'aria-pressed': state.right.open ? 'true' : 'false',
+      'aria-controls': 'right-panel',
+    },
+    on: { click: () => app.actions.toggleRightPanel() },
+  }, icon('panel', 17)) : null;
+  app.refs.panelToggleButton = panelButton;
+  const right = h('div', { class: 'topbar-right' }, chip, panelButton);
   mount(topbar, left, tabs, right);
   applyAttentionCue(state);
+  if (restoreView) app.focusViewTab(restoreView);
+  else if (restoreChip) chip?.focus?.();
+  else if (restorePanel) panelButton?.focus?.();
+};
+
+app.focusViewTab = (view) => {
+  app.refs.viewTabs?.querySelector?.(`[data-view-tab="${view}"]`)?.focus?.();
 };
 
 function statusBadge(status) {
@@ -124,7 +141,12 @@ function contextChip(app, data, active) {
   const label = usage ? `${usage.percent === null ? formatTokens(usage.used) : `${usage.percent}%`} context` : 'Context';
   return h('button', {
     class: `context-chip ${active ? 'active' : ''}`, type: 'button',
-    attrs: { 'aria-label': 'Session context summary', 'aria-expanded': state.contextPopoverOpen ? 'true' : 'false' },
+    attrs: {
+      'aria-label': 'Session context summary',
+      'aria-expanded': state.contextPopoverOpen ? 'true' : 'false',
+      'aria-haspopup': 'dialog',
+      'aria-controls': 'popover-root',
+    },
     on: { click: () => app.openContextPopover() },
   }, icon('spark', 14), h('span', null, label));
 }
@@ -139,6 +161,7 @@ app.renderCenterView = () => {
   const chatView = showSession && state.view === 'chat';
   refs.transcriptView.classList.toggle('hidden', !chatView);
   refs.viewPanel.classList.toggle('hidden', !(showSession && state.view !== 'chat'));
+  refs.viewPanel.setAttribute?.('aria-labelledby', state.view === 'context' ? 'view-tab-context' : 'view-tab-trajectory');
   refs.landingRoot.classList.toggle('hidden', !showLanding);
   refs.welcomeRoot.classList.toggle('hidden', Boolean(showSession) || showLanding);
   refs.waitingDock.classList.toggle('hidden', !chatView);
@@ -238,8 +261,25 @@ app.renderPopover = () => {
     mount(root);
     return;
   }
+  const previousButtons = [...(root.querySelectorAll?.('.context-popover button') ?? [])];
+  const focusIndex = previousButtons.indexOf(document.activeElement);
   renderContextPopover(root, app);
-  root.style.right = state.right.open ? `${(state.right.width || 380) + 18}px` : '18px';
+  const viewportWidth = window.innerWidth;
+  const layout = computeContextPopoverLayout({
+    chipRect: app.refs.contextChip?.getBoundingClientRect?.() ?? null,
+    viewport: { width: viewportWidth, height: window.innerHeight },
+    panelOpen: state.right.open,
+    panelWidth: state.right.width || 380,
+    overlay: isPanelOverlayViewport(viewportWidth),
+  });
+  root.style.left = `${layout.left}px`;
+  root.style.top = `${layout.top}px`;
+  root.style.right = 'auto';
+  root.style.width = `${layout.width}px`;
+  root.style.maxHeight = `${layout.maxHeight}px`;
+  if (focusIndex >= 0) {
+    root.querySelectorAll?.('.context-popover button')?.[focusIndex]?.focus?.();
+  }
 };
 
 app.openContextPopover = () => {
@@ -249,12 +289,18 @@ app.openContextPopover = () => {
   if (state.contextPopoverOpen && data) void app.actions.loadContextSources(Boolean(data.sourcesLoaded), true);
   app.renderPopover();
   app.renderTopbar();
+  if (state.contextPopoverOpen) {
+    app.refs.popoverRoot?.querySelector?.('.context-popover button')?.focus?.();
+  } else {
+    app.refs.contextChip?.focus?.();
+  }
 };
 
-app.closeContextPopover = () => {
+app.closeContextPopover = (options = {}) => {
   state.contextPopoverOpen = false;
   app.renderPopover();
   app.renderTopbar();
+  if (options.restoreFocus === true) app.refs.contextChip?.focus?.();
 };
 
 app.openSessionMenu = (sessionId, anchor) => {
@@ -490,13 +536,24 @@ function buildShell() {
       h('header', { class: 'topbar', id: 'topbar' }),
       h('div', { class: 'center' },
         h('div', { class: 'view-stack' },
-          h('div', { class: 'transcript-view', id: 'transcript-view' }),
-          h('div', { class: 'view-panel hidden', id: 'view-panel' }),
+          h('div', {
+            class: 'transcript-view', id: 'transcript-view',
+            attrs: { role: 'tabpanel', 'aria-labelledby': 'view-tab-chat' },
+          }),
+          h('div', {
+            class: 'view-panel hidden', id: 'view-panel',
+            attrs: { role: 'tabpanel', 'aria-labelledby': 'view-tab-trajectory' },
+          }),
           h('div', { class: 'landing-root hidden', id: 'landing-root' }),
           h('div', { class: 'welcome-root hidden', id: 'welcome-root' })),
         h('div', { class: 'work-panel hidden', id: 'work-panel' }),
         h('div', { class: 'waiting-dock hidden empty', id: 'waiting-dock' }),
         h('div', { class: 'composer-wrap hidden', id: 'composer-root' }))),
+    h('div', {
+      class: 'panel-scrim',
+      attrs: { 'aria-hidden': 'true' },
+      on: { click: () => app.actions.toggleRightPanel(false) },
+    }),
     h('aside', { class: 'right-panel', id: 'right-panel', attrs: { 'aria-label': 'Workspace panel' } }),
     h('div', { class: 'popover-root', id: 'popover-root' }),
     h('div', { class: 'menu-root', id: 'menu-root' }),
@@ -569,11 +626,20 @@ function installGlobalListeners() {
       }
     }
     if (event.key === 'Escape' && !isComposingKeyEvent(event)) {
-      if (state.palette.open) app.actions.closeCommandPalette();
-      else if (state.contextPopoverOpen) app.closeContextPopover();
-      else if (menuController.isOpen()) app.closeSessionMenu();
-      else if (state.dialogs) app.actions.closeDialog();
-      else if (state.sidebar.mobileOpen) app.actions.toggleSidebar(false);
+      const escapeAction = resolveEscapeAction({
+        paletteOpen: state.palette.open,
+        contextPopoverOpen: state.contextPopoverOpen,
+        menuOpen: menuController.isOpen(),
+        dialogOpen: Boolean(state.dialogs),
+        panelOverlayOpen: state.right.open && isPanelOverlayViewport(window.innerWidth),
+        sidebarOpen: state.sidebar.mobileOpen,
+      });
+      if (escapeAction === 'palette') app.actions.closeCommandPalette();
+      else if (escapeAction === 'context-popover') app.closeContextPopover({ restoreFocus: true });
+      else if (escapeAction === 'session-menu') app.closeSessionMenu();
+      else if (escapeAction === 'dialog') app.actions.closeDialog();
+      else if (escapeAction === 'right-panel') app.actions.toggleRightPanel(false, { restoreFocus: true });
+      else if (escapeAction === 'sidebar') app.actions.toggleSidebar(false);
     }
   });
   document.addEventListener('mousedown', (event) => {
@@ -584,6 +650,9 @@ function installGlobalListeners() {
   });
   window.addEventListener('blur', () => {
     if (menuController.isOpen()) app.closeSessionMenu({ restoreFocus: false });
+  });
+  window.addEventListener('resize', () => {
+    if (state.contextPopoverOpen) app.renderPopover();
   });
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
   media?.addEventListener?.('change', () => app.applyPreferences());

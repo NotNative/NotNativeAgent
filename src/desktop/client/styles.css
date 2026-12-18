@@ -324,7 +324,7 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--border); background: var(--surface-2); border-radius: 7px; font-size: 12px; color: var(--text-muted);
 }
 .footer-button:hover { color: var(--text); background: var(--surface); }
-.sidebar-scrim { display: none; }
+.sidebar-scrim, .panel-scrim { display: none; }
 
 /* Main */
 .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
@@ -1001,6 +1001,7 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
   width: 330px; max-width: calc(100vw - 24px); background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 12px; display: flex; flex-direction: column; gap: 9px;
 }
+.context-popover { width: 100%; max-width: none; max-height: inherit; overflow-y: auto; }
 .popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .popover-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .popover-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); font-weight: 700; margin-bottom: 3px; }
@@ -1215,7 +1216,10 @@ button.palette-kbd:hover { color: var(--text); border-color: var(--border-strong
   .layout.right-open .right-panel {
     position: fixed; top: 0; right: 0; bottom: 0; width: min(430px, 94vw); box-shadow: var(--shadow-lg); z-index: 45;
   }
-  .popover-root { right: 18px !important; }
+  .layout.right-open .panel-scrim {
+    display: block; position: fixed; inset: 0; background: rgba(15, 18, 15, 0.32); z-index: 44;
+  }
+  [data-theme="dark"] .layout.right-open .panel-scrim { background: rgba(0, 0, 0, 0.52); }
 }
 @media (max-width: 900px) {
   .layout, .layout.right-open { grid-template-columns: minmax(0, 1fr); }

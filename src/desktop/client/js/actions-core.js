@@ -301,8 +301,8 @@ export function installActionUtilities(app, actions) {
     closeSessionMenu() {
       app.closeSessionMenu();
     },
-    closeContextPopover() {
-      app.closeContextPopover();
+    closeContextPopover(options) {
+      app.closeContextPopover(options);
     },
   });
 }

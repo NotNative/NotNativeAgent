@@ -358,12 +358,15 @@ export function renderContextPopover(container, app) {
   if (!session || !data) return;
   const context = data.context;
   const usage = context ? usageNumbers(context) : null;
-  mount(container, h('div', { class: 'popover-card context-popover' },
+  mount(container, h('div', {
+    class: 'popover-card context-popover',
+    attrs: { role: 'dialog', 'aria-label': `Session context summary for ${session.title}` },
+  },
     h('div', { class: 'popover-head' },
       h('strong', null, session.title),
       h('button', {
         class: 'icon-button', type: 'button', attrs: { 'aria-label': 'Close context summary' },
-        on: { click: () => app.actions.closeContextPopover() },
+        on: { click: () => app.actions.closeContextPopover({ restoreFocus: true }) },
       }, icon('x', 14))),
     h('div', { class: 'key-values compact' },
       keyValue('Destination', destinationLabel(session)),

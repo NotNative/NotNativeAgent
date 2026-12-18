@@ -4,11 +4,16 @@ import { saveRightState } from './state.js';
 export function installPanelActions(app, actions) {
   const { state, api } = app;
   Object.assign(actions, {
-    toggleRightPanel(open) {
-      state.right.open = open === undefined ? !state.right.open : open;
+    toggleRightPanel(open, options = {}) {
+      const next = open === undefined ? !state.right.open : open;
+      const changed = state.right.open !== next;
+      state.right.open = next;
       saveRightState();
       app.renderLayout();
+      app.renderTopbar?.();
       if (state.right.open) void actions.loadRightTab();
+      else if (options.restoreFocus === true) app.refs.panelToggleButton?.focus?.();
+      if (changed && state.contextPopoverOpen) app.renderPopover?.();
     },
     async selectRightTab(tab) {
       state.right.tab = tab;

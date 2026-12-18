@@ -5,6 +5,7 @@ import { actionStatusLabel } from './actions-project-actions.js';
 import { renderBrowserPanel } from './browser-panel.js';
 import { renderSourceControlCard } from './source-control.js';
 import { activeTurnReview, renderTurnReview } from './turn-review.js';
+import { nextTabIndex } from './header-controls.js';
 
 const TABS = [
   { id: 'files', label: 'Files', icon: 'file' },
@@ -22,16 +23,31 @@ export function renderRightPanel(root, app) {
   }
   const tab = state.right.tab;
   const header = h('div', { class: 'panel-tabs', attrs: { role: 'tablist', 'aria-label': 'Workspace panel' } },
-    TABS.map((item) => h('button', {
-      class: `panel-tab ${tab === item.id ? 'active' : ''}`, type: 'button',
-      attrs: { role: 'tab', 'aria-selected': tab === item.id ? 'true' : 'false' },
-      on: { click: () => {
-        void app.actions.selectRightTab(item.id);
-      } },
-    }, icon(item.icon, 14), h('span', null, item.label))),
+    TABS.map((item, index) => {
+      const active = tab === item.id;
+      return h('button', {
+        class: `panel-tab ${active ? 'active' : ''}`,
+        type: 'button',
+        dataset: { panelTab: item.id },
+        attrs: {
+          role: 'tab',
+          id: `panel-tab-${item.id}`,
+          'aria-selected': active ? 'true' : 'false',
+          'aria-controls': 'panel-body',
+          tabindex: active ? '0' : '-1',
+        },
+        on: {
+          click: () => {
+            void app.actions.selectRightTab(item.id);
+          },
+          keydown: (event) => handlePanelTabKeydown(app, index, event),
+        },
+      }, icon(item.icon, 14), h('span', null, item.label));
+    }),
     h('button', {
-      class: 'icon-button panel-close', type: 'button', title: 'Close panel', attrs: { 'aria-label': 'Close workspace panel' },
-      on: { click: () => app.actions.toggleRightPanel(false) },
+      class: 'icon-button panel-close', type: 'button', title: 'Close panel',
+      attrs: { 'aria-label': 'Close workspace panel' },
+      on: { click: () => app.actions.toggleRightPanel(false, { restoreFocus: true }) },
     }, icon('x', 15)));
   let body;
   if (tab === 'files') body = renderFiles(app);
@@ -39,7 +55,21 @@ export function renderRightPanel(root, app) {
   else if (tab === 'actions') body = renderActions(app);
   else if (tab === 'browser') body = renderBrowserPanel(app);
   else body = renderTerminal(app);
-  mount(root, header, h('div', { class: 'panel-body', attrs: { role: 'tabpanel' } }, body));
+  mount(root, header, h('div', {
+    class: 'panel-body', id: 'panel-body',
+    attrs: { role: 'tabpanel', 'aria-labelledby': `panel-tab-${tab}` },
+  }, body));
+}
+
+function handlePanelTabKeydown(app, index, event) {
+  const next = nextTabIndex(index, TABS.length, event?.key);
+  if (next < 0) return false;
+  event.preventDefault?.();
+  const item = TABS[next];
+  void app.actions.selectRightTab(item.id);
+  const root = app.refs?.rightPanel ?? document.getElementById?.('right-panel');
+  root?.querySelector?.(`[data-panel-tab="${item.id}"]`)?.focus?.();
+  return true;
 }
 
 function renderFiles(app) {
