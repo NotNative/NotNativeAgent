@@ -1126,6 +1126,7 @@ a.source-control-pull-title:hover { text-decoration: underline; color: var(--pri
 .form-grid .span-2 { grid-column: span 2; }
 .confirm-body { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; color: var(--text-muted); }
 .confirm-body p { margin: 0; }
+.confirm-body .file-discard-path { color: var(--text); overflow-wrap: anywhere; }
 .confirm-body .icon { color: var(--danger); }
 .settings-layout { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; min-height: 0; }
 .settings-nav { display: flex; flex-direction: column; gap: 2px; }

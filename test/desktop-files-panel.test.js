@@ -477,3 +477,119 @@ test('file editor shows dirty, saving, saved, and error feedback and handles Ctr
   assert.match(textOf(rendered), /Binary preview is not available/u);
   assert.match(textOf(rendered), /data\.bin · binary/u);
 });
+
+test('unsaved file edits prompt before closing, browsing, or opening another file', async (t) => {
+  const previousSelected = state.selectedId;
+  const previousDialogs = state.dialogs;
+  t.after(() => {
+    state.selectedId = previousSelected;
+    state.dialogs = previousDialogs;
+    resetRight();
+  });
+  state.selectedId = 'ses_files';
+  state.dialogs = null;
+  const getResponses = [];
+  const getCalls = [];
+  const api = {
+    get(path) {
+      getCalls.push(path);
+      return getResponses.shift().promise;
+    },
+  };
+  const { app } = makeApp(api);
+  const dirtyFile = { path: 'a.txt', kind: 'text', size: 3, mime: 'text/plain', content: 'one' };
+  resetRight({ openFile: dirtyFile, editContent: 'edited', editDirty: true });
+
+  app.actions.closeFile();
+  assert.equal(state.right.openFile.path, 'a.txt');
+  assert.equal(state.right.editDirty, true);
+  assert.deepEqual(state.dialogs, {
+    type: 'fileDiscard', path: 'a.txt', next: { kind: 'close' }, busy: false,
+  });
+  app.actions.confirmFileDiscard();
+  assert.equal(state.dialogs, null);
+  assert.equal(state.right.openFile, null);
+  assert.equal(state.right.editDirty, false);
+
+  resetRight({ openFile: dirtyFile, editContent: 'edited', editDirty: true });
+  await app.actions.openFile('b.txt');
+  assert.equal(getCalls.length, 0);
+  assert.equal(state.dialogs.next.kind, 'open');
+  assert.equal(state.dialogs.next.path, 'b.txt');
+  assert.equal(state.right.openFile.path, 'a.txt');
+  const openResponse = createDeferred();
+  getResponses.push(openResponse);
+  const opening = app.actions.confirmFileDiscard();
+  openResponse.resolve({ path: 'b.txt', kind: 'text', size: 2, content: 'bb' });
+  await opening;
+  assert.equal(state.dialogs, null);
+  assert.equal(state.right.openFile.path, 'b.txt');
+
+  resetRight({ openFile: { ...dirtyFile, path: 'b.txt' }, editContent: 'edited', editDirty: true });
+  await app.actions.browseFiles('src');
+  assert.equal(getCalls.length, 1);
+  assert.equal(state.dialogs.next.kind, 'browse');
+  assert.equal(state.dialogs.next.path, 'src');
+  const browseResponse = createDeferred();
+  getResponses.push(browseResponse);
+  const browsing = app.actions.confirmFileDiscard();
+  browseResponse.resolve({ path: 'src', entries: [] });
+  await browsing;
+  assert.equal(getCalls.length, 2);
+  assert.equal(state.dialogs, null);
+  assert.equal(state.right.openFile, null);
+  assert.equal(state.right.files.path, 'src');
+});
+
+test('save and continue saves before navigating and keeps the dialog on failure', async (t) => {
+  const previousSelected = state.selectedId;
+  const previousDialogs = state.dialogs;
+  t.after(() => {
+    state.selectedId = previousSelected;
+    state.dialogs = previousDialogs;
+    resetRight();
+  });
+  state.selectedId = 'ses_files';
+  state.dialogs = null;
+  const putCalls = [];
+  const putResponses = [];
+  const api = {
+    put(path, body) {
+      putCalls.push({ path, body });
+      return putResponses.shift().promise;
+    },
+  };
+  const { app, toasts } = makeApp(api);
+  resetRight({
+    openFile: { path: 'a.txt', kind: 'text', size: 3, mime: 'text/plain', content: 'one' },
+    editContent: 'two',
+    editDirty: true,
+  });
+  app.actions.closeFile();
+  const dialog = state.dialogs;
+
+  const failedSave = createDeferred();
+  putResponses.push(failedSave);
+  const failing = app.actions.saveAndContinueFile();
+  assert.equal(dialog.busy, true);
+  assert.deepEqual(putCalls[0].body, { path: 'a.txt', content: 'two' });
+  failedSave.reject(Object.assign(new Error('disk is full'), { code: 'desktop_file_write_failed' }));
+  await failing;
+  assert.equal(state.dialogs, dialog);
+  assert.equal(dialog.busy, false);
+  assert.equal(state.right.openFile.path, 'a.txt');
+  assert.equal(state.right.editDirty, true);
+  assert.equal(state.right.fileSaveError, 'disk is full');
+  assert.equal(toasts.at(-1).message, 'disk is full');
+
+  const saved = createDeferred();
+  putResponses.push(saved);
+  const continuing = app.actions.saveAndContinueFile();
+  saved.resolve({ path: 'a.txt', size: 3 });
+  await continuing;
+  assert.equal(putCalls.length, 2);
+  assert.equal(state.dialogs, null);
+  assert.equal(state.right.openFile, null);
+  assert.equal(state.right.editDirty, false);
+  assert.equal(state.right.editContent, '');
+});

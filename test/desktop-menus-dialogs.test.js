@@ -455,6 +455,51 @@ test('remove worktree confirmation keeps checkbox state and disables controls wh
   }
 });
 
+test('unsaved file discard dialog focuses Cancel, disables while busy, and wires actions', () => {
+  const dom = createFakeDom();
+  const prior = { dialogs: state.dialogs };
+  try {
+    const root = document.createElement('div');
+    const calls = [];
+    const app = {
+      state,
+      actions: {
+        closeDialog() { calls.push('cancel'); },
+        confirmFileDiscard() { calls.push('discard'); },
+        saveAndContinueFile() { calls.push('save'); },
+      },
+    };
+    state.dialogs = {
+      type: 'fileDiscard', path: 'src/app.js', next: { kind: 'close' }, busy: false,
+    };
+    renderDialogs(root, app);
+    const buttons = findAll(root, (node) => node.tagName === 'button');
+    const close = buttons.find((node) => node.attributes['aria-label'] === 'Close dialog');
+    const cancel = buttons.find((node) => textOf(node).trim() === 'Cancel');
+    const discard = buttons.find((node) => textOf(node).includes('Discard changes'));
+    const save = buttons.find((node) => textOf(node).includes('Save & continue'));
+    assert.ok(close && cancel && discard && save);
+    assert.equal(document.activeElement, cancel);
+    assert.match(textOf(root), /src\/app\.js/u);
+    discard.listeners.get('click')();
+    save.listeners.get('click')();
+    cancel.listeners.get('click')();
+    assert.deepEqual(calls, ['discard', 'save', 'cancel']);
+
+    state.dialogs.busy = true;
+    renderDialogs(root, app);
+    const busyButtons = findAll(root, (node) => node.tagName === 'button');
+    assert.equal(busyButtons.every((node) => node.disabled === true), true);
+    const busyDiscard = busyButtons.find((node) => textOf(node).includes('Discard changes'));
+    const busySave = busyButtons.find((node) => textOf(node).includes('Save & continue'));
+    assert.equal(busyDiscard.attributes['aria-busy'], 'true');
+    assert.equal(busySave.attributes['aria-busy'], 'true');
+  } finally {
+    state.dialogs = prior.dialogs;
+    dom.restore();
+  }
+});
+
 test('delete session confirmation ignores duplicate clicks while pending and recovers on failure', async () => {
   const dom = createFakeDom();
   const prior = {

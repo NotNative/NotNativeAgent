@@ -268,7 +268,9 @@ validates `Host`, `Origin`, CSRF header, and JSON content type for mutations.
 - **Right panel** — **Files** (browse, path-safe inline errors, empty folders, search
   results opening folders or files, read/edit-save with immediate Modified, Saving, Saved,
   and inline error feedback, Ctrl/Cmd+S save, in-place save metadata without reloading the
-  editor, duplicate-save guard, image preview, binary state, new file),
+  editor, duplicate-save guard, unsaved-change confirmation with Save & continue, Discard
+  changes, or Cancel before closing, browsing, or opening another file, image preview,
+  binary state, new file),
   **Changes** (Git working tree vs `HEAD` with per-file Stage/Unstage, Stage all/Unstage all,
   commit message box with staged count and error feedback, per-file unified diff, recent
   log, NNA-recorded file changes, turn review surface with local reviewed marks, and a

@@ -31,6 +31,7 @@ export function renderDialogs(root, app) {
   else if (dialog.type === 'bulkDeleteSessions') content = renderBulkDeleteSessions(app, dialog);
   else if (dialog.type === 'revertMessage') content = renderRevertMessageDialog(app, dialog);
   else if (dialog.type === 'discardDraft') content = renderDiscardDraft(app, dialog);
+  else if (dialog.type === 'fileDiscard') content = renderFileDiscardDialog(app, dialog);
   else if (dialog.type === 'newFile') content = renderNewFile(app, dialog);
   else if (dialog.type === 'folder') content = renderFolderDialog(app, dialog);
   else if (dialog.type === 'moveFolder') content = renderMoveFolderDialog(app, dialog);
@@ -542,5 +543,30 @@ function renderDiscardDraft(app, dialog) {
         void app.actions.confirmDiscardDraft();
       } },
     }, icon('trash', 14), 'Discard draft'),
+  ], { onClose: () => app.actions.closeDialog(), busy });
+}
+
+function renderFileDiscardDialog(app, dialog) {
+  const busy = dialog.busy === true;
+  const path = typeof dialog.path === 'string' ? dialog.path : 'this file';
+  return dialogShell('Discard unsaved changes?', h('div', { class: 'confirm-body' },
+    icon('alert', 22),
+    h('p', { class: 'file-discard-path', title: path }, `Unsaved edits to ${path} will be lost.`),
+    h('p', { class: 'muted' }, 'Save before continuing to keep your changes.')), [
+    h('button', { class: 'button ghost', type: 'button', disabled: busy, on: { click: () => app.actions.closeDialog() } }, 'Cancel'),
+    h('button', {
+      class: 'button danger', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
+      on: { click: () => {
+        void app.actions.confirmFileDiscard();
+      } },
+    }, icon('alert', 14), 'Discard changes'),
+    h('button', {
+      class: 'button primary', type: 'button', disabled: busy,
+      attrs: { 'aria-busy': busy ? 'true' : null },
+      on: { click: () => {
+        void app.actions.saveAndContinueFile();
+      } },
+    }, 'Save & continue'),
   ], { onClose: () => app.actions.closeDialog(), busy });
 }

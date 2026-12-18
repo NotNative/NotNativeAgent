@@ -63,6 +63,7 @@ function installFileBrowseActions(app, actions) {
   Object.assign(actions, {
     async browseFiles(path) {
       if (!state.selectedId) return;
+      if (hasUnsavedFile(state)) return requestFileDiscard(app, { kind: 'browse', path });
       const sessionId = state.selectedId;
       const requestId = nextFileRequest(state);
       try {
@@ -92,6 +93,7 @@ function installFileBrowseActions(app, actions) {
     },
     async openFile(path) {
       if (!state.selectedId) return;
+      if (hasUnsavedFile(state)) return requestFileDiscard(app, { kind: 'open', path });
       const sessionId = state.selectedId;
       const requestId = nextFileRequest(state);
       try {
@@ -112,6 +114,7 @@ function installFileBrowseActions(app, actions) {
       }
     },
     closeFile() {
+      if (hasUnsavedFile(state)) return requestFileDiscard(app, { kind: 'close' });
       resetFilePanelState(state.right, { bumpRequests: true });
       app.renderRightPanel();
     },
@@ -153,7 +156,7 @@ function installFileEditorActions(app, actions) {
   const { state, api } = app;
   Object.assign(actions, {
     async saveFile(path, content) {
-      if (!state.selectedId || state.right.fileSaving) return;
+      if (!state.selectedId || state.right.fileSaving) return false;
       const sessionId = state.selectedId;
       state.right.fileSaving = true;
       state.right.fileSaveError = null;
@@ -161,7 +164,7 @@ function installFileEditorActions(app, actions) {
       app.renderRightPanel();
       try {
         const result = await api.put(`/api/sessions/${encodeURIComponent(sessionId)}/file`, { path, content });
-        if (state.selectedId !== sessionId || state.right.openFile?.path !== path) return;
+        if (state.selectedId !== sessionId || state.right.openFile?.path !== path) return false;
         state.right.fileSaving = false;
         state.right.fileSaveError = null;
         state.right.fileSaved = true;
@@ -174,14 +177,43 @@ function installFileEditorActions(app, actions) {
         };
         app.renderRightPanel();
         if (state.right.tab === 'changes') await actions.refreshChanges();
+        return true;
       } catch (error) {
-        if (state.selectedId !== sessionId || state.right.openFile?.path !== path) return;
+        if (state.selectedId !== sessionId || state.right.openFile?.path !== path) return false;
         state.right.fileSaving = false;
         state.right.fileSaveError = error.message || error.code;
         state.right.fileSaved = false;
         app.renderRightPanel();
         actions.toast(error.message || error.code, 'error');
+        return false;
       }
+    },
+    confirmFileDiscard() {
+      const dialog = fileDiscardDialog(state);
+      if (!dialog || dialog.busy === true) return undefined;
+      const next = dialog.next ?? { kind: 'close' };
+      state.dialogs = null;
+      resetFilePanelState(state.right, { bumpRequests: true });
+      app.renderDialogs();
+      return runFileNavigation(app, actions, next);
+    },
+    async saveAndContinueFile() {
+      const dialog = fileDiscardDialog(state);
+      const file = state.right.openFile;
+      if (!dialog || dialog.busy === true || !file || dialog.path !== file.path) return;
+      dialog.busy = true;
+      app.renderDialogs();
+      const content = state.right.editContent ?? file.content ?? '';
+      const saved = await actions.saveFile(file.path, content);
+      if (state.dialogs !== dialog) return;
+      dialog.busy = false;
+      if (saved === true) {
+        state.dialogs = null;
+        app.renderDialogs();
+        await runFileNavigation(app, actions, dialog.next ?? { kind: 'close' });
+        return;
+      }
+      app.renderDialogs();
     },
     promptNewFile() {
       state.dialogs = { type: 'newFile', directory: state.right.files?.path ?? '' };
@@ -211,6 +243,34 @@ function nextFileRequest(state) {
 
 function isCurrentFileRequest(state, sessionId, requestId) {
   return state.selectedId === sessionId && state.right.fileRequestId === requestId;
+}
+
+function hasUnsavedFile(state) {
+  return Boolean(state.right.openFile) && state.right.editDirty === true && state.right.fileSaving !== true;
+}
+
+function fileDiscardDialog(state) {
+  return state.dialogs?.type === 'fileDiscard' ? state.dialogs : null;
+}
+
+function requestFileDiscard(app, next) {
+  if (!app.state.right.openFile) return undefined;
+  app.state.dialogs = {
+    type: 'fileDiscard',
+    path: app.state.right.openFile.path,
+    next,
+    busy: false,
+  };
+  app.renderDialogs();
+  return undefined;
+}
+
+function runFileNavigation(app, actions, next) {
+  if (next?.kind === 'open' && typeof next.path === 'string') return actions.openFile(next.path);
+  if (next?.kind === 'browse' && typeof next.path === 'string') return actions.browseFiles(next.path);
+  resetFilePanelState(app.state.right, { bumpRequests: true });
+  app.renderRightPanel();
+  return undefined;
 }
 
 export function installDiffActions(app, actions) {
