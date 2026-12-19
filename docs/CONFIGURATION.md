@@ -10,6 +10,13 @@ are never CLI values. Saved profiles normally bind an encrypted Secret Broker fi
 These overrides exist only for the launched process and do not
 rewrite saved provider profiles.
 
+A saved *provider profile* in this compatibility contract is the resolved row for one
+model selection on one provider connection; the stored manifest keeps `connections` and
+`model_selections` separately. Endpoint, trust zone, credential binding, and connection
+identity belong to the connection. Model identity and configured capabilities or limits
+belong to the selection. `--provider-profile ID` selects that resolved row. See
+[ADR 0074](architecture/0074-provider-connection-model-selection.md).
+
 ## Adaptive model dialects, project guidance, and optional LSP
 
 NNA maintains a bounded local dialect profile for each provider/model pair in

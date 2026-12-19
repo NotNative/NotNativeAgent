@@ -2,7 +2,8 @@
 
 Status: accepted and implemented. The desktop surface notes below are historical after the
 desktop GUI retirement (ADR 0075); the connection, model selection, routing, and migration
-contracts remain active.
+contracts remain active. Where an earlier implementation note differs from the current tree,
+the implementation clarification at the end of this record governs.
 
 This decision replaces the stored *provider profile* record with two records:
 a **provider connection** and a **model selection**. It also removes the
@@ -332,5 +333,29 @@ never read back from a document.
 Slice 1 keeps the internal name `providerProfiles` for the resolved connection
 map, and slice 2 keeps it: it names the resolved flat records, which are still one
 per model. A later slice can rename it with the `/v1/connections` contract.
+
+## Implementation clarification
+
+- **Stored shape.** The durable format stores `connections[]` and `model_selections[]`.
+  A route names a selection through `selection_id`; the selection names its connection.
+  The runtime resolves that pair into `connectionRecords`, keyed by selection id.
+- **Compatibility vocabulary.** A *provider profile* in existing CLI flags
+  (`--provider-profile`), the integration compatibility API, and configuration prose means
+  one resolved `(connection, model selection)` row. It is not a third stored record.
+  Endpoint, trust zone, connection identity, and credential binding belong to the
+  connection; model identity and configured capabilities or limits belong to the selection.
+  `profile_id` and `connection_id` in the flat compatibility contract are the selection id;
+  for a one-model connection created by legacy bootstrap they are equal.
+- **Endpoint and trust zone.** The endpoint is the connection's normalized OpenAI-compatible
+  base URL. The stored `trust_zone` is derived from that endpoint and validated against it on
+  every resolve; a mismatched or unknown trust zone is refused, not treated as an override.
+- **Model sweep and routing surface.** `/model` sweeps each connection once at up to 4,096
+  bounded model ids and an eight-second default capability deadline, then presents the four
+  routing jobs as Primary, Sub-agents, Permission reviewer, and Vision tabs. The historical
+  `/routing` nested-menu wording above describes the decision's first implementation; the
+  tabbed `/model` surface is the current Console presentation of the same routing model.
+- **Providerless deferred setup.** A first-run manifest may carry `provider_setup: "deferred"`
+  with zero connections and zero selections. It resolves to a null primary route until the
+  first provider connection is added; adding a connection removes the deferred marker.
 
 
