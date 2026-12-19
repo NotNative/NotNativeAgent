@@ -46,6 +46,8 @@ export class SkillRegistry {
   #pendingUser = new Set();
   #active = new Map();
   #diagnostics = [];
+  #initialized = false;
+  #initializing = null;
 
   constructor(options = {}) {
     this.hosted = options.hosted === true;
@@ -54,7 +56,22 @@ export class SkillRegistry {
     this.allowedTools = options.allowedTools ? new Set(options.allowedTools) : null;
   }
 
+  // Why: subagents share the parent's compiled registry, so initialization must be
+  // idempotent and single-flight across a parallel fan-out.
   async initialize() {
+    if (this.#initialized) return this.catalog();
+    if (this.#initializing) return this.#initializing;
+    this.#initializing = this.#load();
+    try {
+      const catalog = await this.#initializing;
+      this.#initialized = true;
+      return catalog;
+    } finally {
+      this.#initializing = null;
+    }
+  }
+
+  async #load() {
     this.#diagnostics.length = 0;
     const values = this.hosted ? normalizeRegistryHostSkills(this.hostSkills) : await discoverSkills(
       this.roots,
@@ -64,6 +81,7 @@ export class SkillRegistry {
       && (!this.allowedTools?.has('skill_search') || !this.allowedTools?.has('skill_load'))) {
       throw new ContractError('skill_tools_not_granted', 'agent-invocable hosted skills require exact grants for skill_search and skill_load');
     }
+    this.#skills.clear();
     for (const skill of values) {
       if (this.#skills.has(skill.id)) {
         if (this.hosted || skill.source.startsWith('bundled:')) {

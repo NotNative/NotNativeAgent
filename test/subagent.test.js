@@ -12,6 +12,7 @@ import { TypedSessionEngine as SessionEngine } from './typed-provider-fixture.js
 import { recoverJournal } from '../src/store.js';
 import { subagentStatus } from '../src/tui/runtime-inspection.js';
 import { FairScheduler } from '../src/provider/fair-scheduler.js';
+import { runtimeSkillRoots } from '../src/startup-configuration.js';
 
 test('sub-agent progress emits compact lifecycle milestones without child tool chatter', async () => {
   const output = [];
@@ -274,6 +275,7 @@ test('subagent concurrency follows the loaded worker model parallel capacity', a
   const engine = new SessionEngine({
     config, providerFactory: (profile) => profile.id === 'worker' ? worker : parent,
     output: async (record) => output.push(record),
+    skillRoots: runtimeSkillRoots({}, null),
     semanticReviewer: { async review() { return { outcome: 'approve', confidence: 0.99, reason_code: 'delegation_matches_intent', authority_anchors: [1] }; } },
   });
   await engine.initialize();

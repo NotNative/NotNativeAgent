@@ -28,6 +28,16 @@ test('bundled operational skills are available to standalone NNA', async () => {
   assert.match(webdesign, /not a separate[\s\S]+pipeline/u);
 });
 
+test('a shared skill registry initializes once for repeated and concurrent callers', async () => {
+  const registry = new SkillRegistry({ roots: runtimeSkillRoots({}, null) });
+  const [first, second] = await Promise.all([registry.initialize(), registry.initialize()]);
+  const again = await registry.initialize();
+  const ids = ['devteam', 'research', 'troubleshoot', 'webdesign'];
+  assert.deepEqual(first.map((item) => item.id).sort(), ids);
+  assert.deepEqual(second.map((item) => item.id).sort(), ids);
+  assert.deepEqual(again.map((item) => item.id).sort(), ids);
+});
+
 test('discovers bounded local skills and enforces invocation direction', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nna-skills-'));
   try {
