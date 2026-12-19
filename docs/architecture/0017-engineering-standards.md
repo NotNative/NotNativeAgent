@@ -41,6 +41,15 @@ claiming ASD-STE100 conformance.
 9. Tests assert state transitions and invariants, not snapshots alone.
 10. Presentation failure preserves user control and authoritative state.
 
+## Automated quality-gate limits
+
+The automated source gates use a bounded lexical scanner, not a JavaScript parser. They model
+comments, strings, template literals, and regular-expression literals for layout and function-span
+measurement. They do not prove semantic complexity, exhaust every valid JavaScript form, or replace
+review judgment. Adversarial fixtures cover brace-bearing regular expressions, nested templates,
+and division forms; a scanner miss is a gate limitation to record and test rather than a reason to
+weaken the engineering standard.
+
 ## Application
 
 Apply the standards to every materially changed function, class, and interface. Inspect relevant

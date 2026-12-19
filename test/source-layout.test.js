@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { layoutViolations } from '../scripts/source-layout.js';
+import { functionSpans, layoutViolations } from '../scripts/source-layout.js';
 
 const rules = (source) => layoutViolations(source).map((violation) => `${violation.line}:${violation.rule}`);
 

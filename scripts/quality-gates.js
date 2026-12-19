@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collectSourceFiles } from './quality-source-files.js';
-import { layoutViolations } from './source-layout.js';
+import { functionSpans, layoutViolations } from './source-layout.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const productionRoot = join(root, 'src');
@@ -98,113 +98,4 @@ function processFailure(result) {
   return detail || `exit ${result.status}`;
 }
 
-function functionSpans(lines) {
-  const code = codeOnlyLines(lines);
-  const spans = [];
-  // Why: the signature is matched without demanding that its opening brace share the line, so
-  // a wrapped parameter list cannot silently escape the size gate. blockLength then locates
-  // the brace that opens the body and reports 0 when a statement has no body at all.
-  const starts = /^\s*(?:(?:export\s+)?(?:async\s+)?function\b|(?:async\s+)?\*?#?[A-Za-z_$][\w$]*\s*\(|(?:const|let)\s+\w+\s*=.*=>)/u;
-  for (let index = 0; index < lines.length; index += 1) {
-    if (/^\s*(?:if|for|while|switch|catch|with)\s*\(/u.test(lines[index])) continue;
-    if (!starts.test(lines[index])) continue;
-    const length = blockLength(code, index);
-    if (length > 0) spans.push({ start: index + 1, length });
-  }
-  return spans;
-}
 
-function blockLength(code, start) {
-  let depth = 0;
-  let opened = false;
-  let parens = 0;
-  for (let index = start; index < code.length; index += 1) {
-    for (const character of code[index]) {
-      if (character === '(') { parens += 1; continue; }
-      if (character === ')') { if (parens > 0) parens -= 1; continue; }
-      if (character === ';') { if (!opened) return 0; continue; }
-      // Why: a brace pair inside the parameter list belongs to destructuring or a default
-      // value, not to the body. Counting the closing one ended the span on the signature line,
-      // which is why `({ id }) => { ... }` passed any size limit, and bailing out on it
-      // instead would skip the function entirely.
-      if (character === '{' || character === '}') {
-        if (!opened && parens > 0) continue;
-        if (character === '{') { depth += 1; opened = true; continue; }
-        if (!opened) return 0;
-        depth -= 1;
-        continue;
-      }
-    }
-    if (opened && depth === 0) return index - start + 1;
-  }
-  return 0;
-}
-
-// Why: brace depth is only meaningful over code. Comments and template text routinely carry
-// unbalanced braces, and a corrupted depth either invents a violation or, worse, leaves a
-// span that never closes so the function is exempt from the limit without any report.
-// Regular-expression literals are not modelled; they do not appear in brace-bearing positions
-// in this tree, and a false exemption is caught by the span being reported at all.
-function codeOnlyLines(lines) {
-  // Why: a slash opens a regex only where an operand is expected; after a value it is division.
-  const REGEX_POSITION_CHARACTERS = '(,=:[!&|?{};+-*%~^<>';
-  const code = [];
-  let inBlock = false;
-  let inTemplate = false;
-  for (const line of lines) {
-    let text = '';
-    let last = null;
-    let index = 0;
-    while (index < line.length) {
-      if (inBlock) {
-        const end = line.indexOf('*/', index);
-        index = end < 0 ? line.length : end + 2;
-        inBlock = end < 0;
-        continue;
-      }
-      if (inTemplate) {
-        const end = line.indexOf('`', index);
-        index = end < 0 ? line.length : end + 1;
-        inTemplate = end < 0;
-        continue;
-      }
-      const character = line[index];
-      const next = line[index + 1];
-      if (character === '/' && next === '/') { index = line.length; continue; }
-      if (character === '/' && next === '*') { inBlock = true; index += 2; continue; }
-      // Why: a regex literal is a code position, not a string. Its character classes routinely
-      // hold braces and backticks, and reading them as code or as a template opening corrupts
-      // every span below the line, which is a silent exemption rather than a false alarm.
-      if (character === '/' && (last === null || REGEX_POSITION_CHARACTERS.includes(last))) {
-        index += 1;
-        let inClass = false;
-        while (index < line.length) {
-          const current = line[index];
-          if (current === '\\') { index += 2; continue; }
-          if (current === '[') inClass = true;
-          else if (current === ']') inClass = false;
-          else if (current === '/' && !inClass) { index += 1; break; }
-          index += 1;
-        }
-        last = '/';
-        continue;
-      }
-      if (character === '`') { inTemplate = true; last = character; index += 1; continue; }
-      if (character === '"' || character === "'") {
-        index += 1;
-        while (index < line.length) {
-          if (line[index] === '\\') { index += 2; continue; }
-          if (line[index] === character) { index += 1; break; }
-          index += 1;
-        }
-        last = character;
-        continue;
-      }
-      text += character;
-      if (!/\s/u.test(character)) last = character;
-      index += 1;
-    }
-    code.push(text);
-  }
-  return code;
-}

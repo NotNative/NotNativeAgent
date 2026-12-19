@@ -187,6 +187,53 @@ export function codeForLine(line, state) {
   return output;
 }
 
+export function codeOnlyLines(lines) {
+  const state = { block: false, template: false };
+  return lines.map((line) => codeForLine(line, state));
+}
+
+export function functionSpans(lines) {
+  const code = codeOnlyLines(lines);
+  const spans = [];
+  // Why: the signature is matched without demanding that its opening brace share the line, so
+  // a wrapped parameter list cannot silently escape the size gate. blockLength then locates
+  // the brace that opens the body and reports 0 when a statement has no body at all.
+  const starts = /^\s*(?:(?:export\s+)?(?:async\s+)?function\b|(?:async\s+)?\*?#?[A-Za-z_$][\w$]*\s*\(|(?:const|let)\s+\w+\s*=.*=>)/u;
+  for (let index = 0; index < lines.length; index += 1) {
+    if (/^\s*(?:if|for|while|switch|catch|with)\s*\(/u.test(lines[index])) continue;
+    if (!starts.test(lines[index])) continue;
+    const length = blockLength(code, index);
+    if (length > 0) spans.push({ start: index + 1, length });
+  }
+  return spans;
+}
+
+function blockLength(code, start) {
+  let depth = 0;
+  let opened = false;
+  let parens = 0;
+  for (let index = start; index < code.length; index += 1) {
+    for (const character of code[index]) {
+      if (character === '(') { parens += 1; continue; }
+      if (character === ')') { parens = Math.max(0, parens - 1); continue; }
+      if (character === ';') { if (!opened) return 0; continue; }
+      // Why: a brace pair inside the parameter list belongs to destructuring or a default
+      // value, not to the body. Counting the closing one ended the span on the signature line,
+      // which is why `({ id }) => { ... }` passed any size limit, and bailing out on it
+      // instead would skip the function entirely.
+      if (character === '{' || character === '}') {
+        if (!opened && parens > 0) continue;
+        if (character === '{') { depth += 1; opened = true; continue; }
+        if (!opened) return 0;
+        depth -= 1;
+        continue;
+      }
+    }
+    if (opened && depth === 0) return index - start + 1;
+  }
+  return 0;
+}
+
 export function statementSemicolonCount(code) {
   let paren = 0;
   let bracket = 0;

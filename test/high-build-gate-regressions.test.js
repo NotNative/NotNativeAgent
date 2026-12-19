@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { graphFreshness, isMainModule, renderDocument } from '../scripts/repository-graph.js';
+import { functionSpans } from '../scripts/source-layout.js';
 
 const source = (name) => readFile(new URL(`../scripts/${name}`, import.meta.url), 'utf8');
 
@@ -35,23 +36,17 @@ test('quality gate resolves encoded paths and counts newline-terminated source a
   }
 });
 
-test('quality function scanner does not identify control statements as functions', async () => {
-  const text = await source('quality-gates.js');
-  const scanner = vm.runInNewContext(`${text.slice(text.indexOf('function functionSpans('))}\nfunctionSpans`);
+test('quality function scanner does not identify control statements as functions', () => {
   for (const header of ['if (true) {', 'for (;;) {', 'while (true) {', 'switch (1) {', 'catch (error) {']) {
-    assert.equal(scanner([header, ...Array(65).fill(''), '}']).length, 0);
+    assert.equal(functionSpans([header, ...Array(65).fill(''), '}']).length, 0);
   }
-  assert.equal(scanner(['function actual() {', ...Array(65).fill(''), '}'])[0].length, 67);
+  assert.equal(functionSpans(['function actual() {', ...Array(65).fill(''), '}'])[0].length, 67);
 });
 
-test('quality function scanner measures bodies the old heuristic silently exempted', async () => {
-  const text = await source('quality-gates.js');
-  const scanner = vm.runInNewContext(`${text.slice(text.indexOf('function functionSpans('))}\nfunctionSpans`);
+test('quality function scanner measures bodies the old heuristic silently exempted', () => {
   const body = Array(61).fill('  value += 1;');
   // A destructuring parameter used to drive depth to zero on the signature line.
-  // Array.from, not .map: the scanner returns an array from the vm realm, which strict
-  // deep-equality rejects on prototype identity alone.
-  const lengths = (lines) => Array.from(scanner(lines), (span) => span.length);
+  const lengths = (lines) => functionSpans(lines).map((span) => span.length);
   assert.deepEqual(lengths([`const handler = ({ id }) => {`, ...body, '});']), [63]);
   assert.deepEqual(lengths(['render({ title, body }) {', ...body, '}']), [63]);
   // A wrapped parameter list used to never match, so the body was never measured.
@@ -60,7 +55,42 @@ test('quality function scanner measures bodies the old heuristic silently exempt
   assert.deepEqual(lengths(['// stray } brace', 'function quiet() {', '  return 1;', '}']), [3]);
   assert.deepEqual(lengths(['function quoted() {', '  const text = `a { b {`;', '  return text;', '}']), [4]);
   // A trailing call with an object argument is not a function body.
-  assert.equal(scanner(['record({', '  a: 1,', '});', 'function later() {', '  return 2;', '}']).length, 1);
+  assert.equal(functionSpans(['record({', '  a: 1,', '});', 'function later() {', '  return 2;', '}']).length, 1);
+});
+
+test('quality function scanner resists adversarial regex, template, and division forms', () => {
+  const lengths = (lines) => functionSpans(lines).map((span) => span.length);
+  // Brace-bearing regex classes and backticks must not alter brace depth or open a template.
+  assert.deepEqual(lengths([
+    'function patterns(value) {',
+    '  const mask = /[{}`;]+/u;',
+    '  return /[}]/u.test(value);',
+    '  return mask.test(value);',
+    '}',
+  ]), [5]);
+  // A keyword-position regex may contain braces and semicolons without ending the function.
+  assert.deepEqual(lengths([
+    'function keyword(value) {',
+    '  if (value) return /a;{/u.test(value);',
+    '  throw /c;}/u;',
+    '}',
+  ]), [4]);
+  // Division slashes are not regex openings, and multiline templates keep their brace text inert.
+  assert.deepEqual(lengths([
+    'function divided(total, count) {',
+    '  const ratio = total / count;',
+    '  const text = `',
+    '    script; text with } and {;',
+    '  `;',
+    '  return ratio + text.length;',
+    '}',
+  ]), [7]);
+  assert.deepEqual(lengths([
+    'function nested(value) {',
+    '  const text = `outer ${value ? `inner; ${value}` : "none;"}`;',
+    '  return text;',
+    '}',
+  ]), [4]);
 });
 
 test('benchmark uses its own entry point and actually exercises record eviction', async () => {
