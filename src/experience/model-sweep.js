@@ -28,13 +28,24 @@ export async function sweepWorkspaceModels(workspace, options = {}) {
   const groups = groupByConnection(Object.values(config.connectionRecords)).slice(0, MAX_CONNECTIONS);
   const profiles = groups.flatMap((group) => group.profiles);
   const rows = [];
-  const seen = new Set();
+  const indexByKey = new Map();
   const onRow = typeof options.onRow === 'function' ? options.onRow : () => undefined;
   const emit = (row) => {
-    if (rows.length >= MAX_DISCOVERED_MODELS) return;
     const key = `${row.connection_id}\u0000${row.model}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const existing = indexByKey.get(key);
+    if (existing !== undefined) {
+      // Why: the configured placeholder becomes selectable only when discovery proves the
+      // endpoint reports that model; its observed metadata replaces the placeholder.
+      if (rows[existing].status === 'configured' && (row.status === 'observed' || row.status === 'vision')) {
+        rows[existing] = Object.freeze(row);
+        try {
+          onRow(rows[existing]);
+        } catch { /* Invariant: a render failure cannot stop the sweep. */ }
+      }
+      return;
+    }
+    if (rows.length >= MAX_DISCOVERED_MODELS) return;
+    indexByKey.set(key, rows.length);
     rows.push(Object.freeze(row));
     // Why: rows appear as each connection answers so the surface fills instead of blocking.
     try {
