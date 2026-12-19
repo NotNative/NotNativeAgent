@@ -36,6 +36,24 @@ test('health dashboard summarizes services and recent conversation without dumpi
   assert.doesNotMatch(view.lines.join('\n'), /one|two|three/u);
 });
 
+test('health dashboard marks runtime degradation with dropped event detail', () => {
+  const health = {
+    ...fixtureHealth(), mcp: [],
+    events: { status: 'degraded', dropped: 3, overflowPolicy: 'drop_newest_noncritical' },
+    persistence: { status: 'degraded', code: 'persistence_flush_timeout' },
+  };
+  const view = healthOverlay(health, fixtureSession());
+  assert.match(view.lines[0], /^DEGRADED/u);
+  assert.equal(view.items.find((item) => item.id === 'errors').badge, '4 found');
+  assert.match(view.items.find((item) => item.id === 'errors').detail, /degraded/u);
+  const errors = healthDetailOverlay('errors', health, fixtureSession());
+  assert.match(errors.lines.join('\n'), /events \| degraded \| 3 events dropped/u);
+  assert.match(errors.lines.join('\n'), /persistence \| degraded \| persistence_flush_timeout/u);
+  const runtime = healthDetailOverlay('runtime', health, fixtureSession());
+  assert.match(runtime.lines.join('\n'), /events\s+degraded \| 3 events dropped/u);
+  assert.match(runtime.lines.join('\n'), /persistence\s+degraded \| persistence_flush_timeout/u);
+});
+
 test('health dashboard sections expand into bounded operator detail', () => {
   const health = fixtureHealth();
   const session = fixtureSession();

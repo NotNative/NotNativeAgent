@@ -7,6 +7,7 @@ const DIAGNOSTICS_SECTION = 'Diagnostics';
 const HEALTHY_STATUS = 'HEALTHY';
 const DEGRADED_STATUS = 'DEGRADED';
 const MAX_HEALTH_ERRORS = 12;
+const RUNTIME_ISSUE_STATUSES = new Set(['degraded', 'warning', 'unavailable', 'failed']);
 const DEFAULT_TEXT_LIMIT = 140;
 const HEALTH_ACTION_LABEL = 'Up/Down choose | Enter inspect | Esc back';
 const DETAIL_ACTION_LABEL = 'Scroll | Esc back';
@@ -26,7 +27,8 @@ export function healthOverlay(value, session, options = {}) {
     { id: 'errors', label: 'Recent errors', badge: summary.errors.length === 0 ? 'clear' : `${summary.errors.length} found`, detail: summary.errors.length === 0 ? 'No recent failed turns, tools, reviews, or service checks' : summary.errors[0], section: CONVERSATION_SECTION },
     { id: 'runtime', label: 'Runtime details', badge: value?.installation?.version ?? '', detail: 'Installation, limits, persistence, governance, hooks, and telemetry', section: DIAGNOSTICS_SECTION },
   ];
-  const overall = summary.provider.up && summary.mcp.down === 0 ? HEALTHY_STATUS : DEGRADED_STATUS;
+  const overall = summary.provider.up && summary.mcp.down === 0 && summary.runtimeIssues.length === 0
+    ? HEALTHY_STATUS : DEGRADED_STATUS;
   return Object.freeze({
     ...selectableOverlay('health', 'Runtime health', [
       `${overall} | checked ${formatHealthTime(value?.checked_at)}`,
@@ -75,11 +77,13 @@ function healthSummary(value, session) {
   const servers = Array.isArray(value?.mcp) ? value.mcp : [];
   const ready = servers.filter((server) => server.state === 'ready').length;
   const down = servers.filter((server) => !['ready', 'disabled'].includes(server.state)).length;
+  const runtimeIssues = runtimeHealthIssues(value);
   return {
     provider: { up: value?.provider?.status === 'ready', status: value?.provider?.status ?? 'unknown', endpoint: value?.provider?.endpoint ?? 'not configured', models, code: value?.provider?.code ?? null },
     mcp: { ready, down, total: servers.length, badge: servers.length === 0 ? 'none configured' : down > 0 ? 'degraded' : 'up', detail: servers.length === 0 ? 'No MCP servers configured' : `${ready} up | ${down} down | ${servers.length} configured` },
     turns: { total: turns.length, success: successful, detail: turns.length === 0 ? 'No completed turns in this conversation' : `${successful} completed normally | ${turns.length - successful} need attention` },
-    errors: recentHealthErrors(value?.provider, servers, records),
+    runtimeIssues,
+    errors: recentHealthErrors(value?.provider, servers, records, runtimeIssues),
   };
 }
 
@@ -87,12 +91,13 @@ function healthRecords(session) {
   return [...(session?.historyRecords ?? []), ...(session?.records ?? [])];
 }
 
-function recentHealthErrors(provider, servers, records) {
+function recentHealthErrors(provider, servers, records, runtimeIssues = []) {
   const errors = [];
   if (provider?.status !== 'ready') errors.push(`Provider | ${provider?.code ?? provider?.status ?? 'unavailable'}`);
   for (const server of servers) {
     if (!['ready', 'disabled'].includes(server.state)) errors.push(`MCP ${server.id} | ${server.state}${server.lastError ? ` | ${boundedText(server.lastError)}` : ''}`);
   }
+  errors.push(...runtimeIssues);
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index];
     if (record.type === 'turn_result' && ['blocked', 'failed', 'incomplete', 'limit_reached'].includes(record.outcome)) errors.push(`Turn ${shortId(record.turn_id)} | ${record.outcome} | ${record.failure?.code ?? record.failure?.message ?? 'no reason recorded'}`);
@@ -125,9 +130,34 @@ function recentTurnLines(session) {
   });
 }
 
+function runtimeHealthIssues(value) {
+  const issues = [];
+  for (const name of RUNTIME_COMPONENTS) {
+    const component = value?.[name];
+    if (!component || !RUNTIME_ISSUE_STATUSES.has(component.status)) continue;
+    const detail = runtimeComponentDetail(component);
+    issues.push(`${name} | ${component.status}${detail ? ` | ${detail}` : ''}`);
+  }
+  return issues;
+}
+
+function runtimeComponentDetail(component) {
+  if (typeof component?.code === 'string' && component.code.length > 0) return boundedText(component.code);
+  if (typeof component?.warning === 'string' && component.warning.length > 0) return boundedText(component.warning);
+  if (Number.isSafeInteger(component?.dropped) && component.dropped > 0) {
+    return `${component.dropped} event${component.dropped === 1 ? '' : 's'} dropped`;
+  }
+  return null;
+}
+
 function runtimeHealthLines(value) {
   const lines = [`Checked       ${value?.checked_at ?? 'unknown'}`, `Version       ${value?.installation?.version ?? 'unknown'}`, `Runtime       ${value?.installation?.runtime ?? 'unknown'} | ${value?.installation?.platform ?? 'unknown'} ${value?.installation?.arch ?? ''}`, `Read only     ${value?.read_only === true ? 'yes' : 'unknown'}`, '', 'Components'];
-  for (const name of RUNTIME_COMPONENTS) lines.push(`${name.padEnd(19)} ${value?.[name]?.status ?? 'unknown'}`);
+  for (const name of RUNTIME_COMPONENTS) {
+    const component = value?.[name];
+    const detail = component && RUNTIME_ISSUE_STATUSES.has(component.status)
+      ? runtimeComponentDetail(component) : null;
+    lines.push(`${name.padEnd(19)} ${component?.status ?? 'unknown'}${detail ? ` | ${detail}` : ''}`);
+  }
   lines.push('', 'Full structured diagnostics are included by /support.');
   return lines;
 }

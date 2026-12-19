@@ -50,6 +50,11 @@ Completed and needs-input outcomes share the same quiet receipt shape instead of
 state labels already visible in the footer. Failures show their stable code plus either an
 explicit history-resubmit action or `/health` inspection guidance.
 
+`/health` reports `DEGRADED` when the provider is down, an MCP server is unhealthy, or a runtime
+component reports `degraded`, `warning`, or `unavailable`. The recent-error view names runtime
+degradation details such as dropped event-observer dispatches or `persistence_flush_timeout`.
+`/support` retains the complete structured snapshot, including runtime bounds and component rows.
+
 Assistant Markdown is rendered into terminal-safe structure: paragraphs and blank lines
 remain distinct, headings and emphasis become plain styled text, lists retain bullets,
 links expose their destination, and fenced code remains a separate indented block. Width
