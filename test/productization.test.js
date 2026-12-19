@@ -38,10 +38,9 @@ function scriptedTty(answers) {
   // timed end can close readline between questions; end only after every line is consumed.
   // Why: pre-writing answers races the awaits before the first prompt; a slow run ends the
   // stream before readline creates the interface and every later question hits a closed
-  // readline. Each question writes readline's cursor-home sequence, so write the next
-  // answer only once its prompt has actually been emitted.
+  // readline. Prompt text is stable across terminal modes, unlike readline cursor escapes.
   let index = 0;
-  const promptCount = () => [...transcript.matchAll(/\x1B\[1G\x1B\[0J/gu)].length;
+  const promptCount = () => [...transcript.matchAll(/(?:\[y\/N\]|Provider endpoint \[[^\]]+\]|Model name): /gu)].length;
   let idleTicks = 0;
   const writer = setInterval(() => {
     if (index < answers.length && promptCount() > index) input.write(answers[index++]);
