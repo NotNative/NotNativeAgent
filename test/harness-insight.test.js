@@ -286,7 +286,7 @@ test('session listing exposes Desktop session titles as operator labels', async 
 test('packaged troubleshooting guidance explains session evidence and interpretation', async () => {
   const catalog = new GuidanceCatalog();
   await catalog.initialize();
-  const results = catalog.search('session transcript failure code review evidence');
+  const results = catalog.search('semantic_review_timeout data_only nna_inspect_session');
   assert.ok(results.some((item) => item.id === 'TROUBLESHOOTING'));
   const document = catalog.read('TROUBLESHOOTING');
   assert.match(document.content, /nna_inspect_session/u);
