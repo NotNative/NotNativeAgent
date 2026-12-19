@@ -512,6 +512,7 @@ const ERROR_CODES_BY_OWNER = Object.freeze({
     'project_memory_markers_invalid', 'project_memory_region_invalid', 'project_memory_secret_forbidden',
     'project_memory_sections_invalid', 'project_memory_symlink_forbidden', 'project_memory_target_invalid',
     'project_memory_too_large', 'project_scope_mismatch', 'question_batch_invalid', 'read_line_out_of_range',
+    'session_inspection_output_too_large',
     'read_receipt_range_limit', 'read_receipt_required', 'shell_interpreter_invalid',
     'shell_interpreter_unavailable', 'shell_request_invalid', 'shell_secret_argument_forbidden',
     'shell_timeout_invalid', 'tool_arguments_too_large', 'tool_arguments_transport_drift',
