@@ -41,7 +41,8 @@ authenticated `nna integration serve` child for NNO hosted operation under the u
 [NNO contract](docs/NNO_INTEGRATION.md). Its route paths, permission scopes, and error codes still
 carry the historic `desktop` spelling because clients depend on them; the implementation names do
 not. For embedding NNA in a host application, use the
-[OpenCode surface](docs/OPENCODE_PROTOCOL.md). See
+[OpenCode surface](docs/OPENCODE_PROTOCOL.md); for Node package imports, use the documented
+[public package API](docs/PUBLIC_API.md). See
 [ADR 0075](docs/architecture/0075-desktop-gui-surface-retirement.md) and
 [ADR 0076](docs/architecture/0076-integration-naming-for-retained-backend.md).
 

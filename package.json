@@ -4,6 +4,11 @@
   "nna_version": "20261214-1",
   "description": "Local-first agent runtime and terminal interface",
   "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
   "license": "Apache-2.0",
   "engines": {
     "node": ">=24.0.0"
