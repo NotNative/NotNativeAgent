@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveManifest, migrateManifestDocument } from '../src/config.js';
 import { resolveConfiguration } from '../src/configuration-sources.js';
-import { persistManifest, withRuntimeLimits, withRouteSetting, withUpdatedProvider } from '../src/provider/route-configuration.js';
+import { persistManifest, withProvider, withRuntimeLimits, withRouteSetting, withUpdatedProvider } from '../src/provider/route-configuration.js';
 import { configurationIntent, intentChanges, applyIntentChanges } from '../src/experience/configuration-intents.js';
 import { prepareWorkspaceSource } from '../src/experience/configuration-source.js';
 import { publishWorkspaceConfiguration } from '../src/experience/configuration-publication.js';
@@ -40,6 +40,15 @@ test('provider field intent writes the stored connection and selection records w
   assert.equal(result.connections[0].endpoint, provider.endpoint);
   assert.equal(result.provider_timeout_ms, undefined);
   assert.deepEqual(result.memory, raw.memory);
+});
+
+test('provider addition from a deferred manifest removes the provider_setup marker', () => {
+  const raw = { persistence: 'durable', provider_setup: 'deferred' }, config = resolveManifest(raw);
+  const next = withProvider(config, { id: 'local', endpoint: 'http://127.0.0.1:9/v1', model: 'base' });
+  const result = applyIntentChanges(raw, intentChanges(config, next.manifest, configurationIntent('provider')));
+  assert.equal(result.provider_setup, undefined);
+  assert.equal(result.connections.length, 1);
+  assert.equal(result.model_selections[0].model, 'base');
 });
 
 test('source-less existing-file save fails before writing; custom writer has two arguments and no file read', async (t) => {

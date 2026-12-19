@@ -17,12 +17,16 @@ import { CONNECTION_FORMAT_VERSION } from '../persistence/manifest-migration.js'
 export const SPECIALIST_ROUTE_ROLES = Object.freeze(['subagent', 'reviewer', 'vision']);
 export function manifestFromConfig(config) {
   const providers = providersManifest(config.connectionRecords);
+  const providerless = Object.keys(config.connectionRecords ?? {}).length === 0;
   return compact({
     format_version: CONNECTION_FORMAT_VERSION,
     manifest_connection_version: 1,
     routing_inheritance_version: 1,
     output_headroom_version: OUTPUT_HEADROOM_VERSION,
     persistence: config.persistence,
+    // Why: a providerless configuration is only valid with the explicit deferred marker;
+    // dropping it on a config-to-manifest round trip makes every Console start fail validation.
+    provider_setup: providerless ? 'deferred' : undefined,
     ...providers,
     // Compatibility: surfaces that read a flat provider row keep working while the stored document
     // holds connections and selections. This projection is derived, never read back or persisted.
@@ -444,6 +448,7 @@ export function assignProviders(manifest, providers) {
   const { connections, model_selections: selections } = providersManifest(providers);
   manifest.connections = connections;
   manifest.model_selections = selections;
+  if (connections.length > 0) delete manifest.provider_setup;
   delete manifest.providers;
   delete manifest.provider;
   return manifest;

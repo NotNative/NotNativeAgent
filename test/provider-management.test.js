@@ -2,18 +2,19 @@
 import test from 'node:test';
 import { createScratchSync } from './scratch.js';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { migrateManifestDocument, resolveManifest } from '../src/config.js';
 import {
-  manifestFromConfig, persistManifest, withGlobalSpecialistRoutes, withRoleRoute, withRouteDeadline, withUpdatedProvider,
-  withoutProvider, withoutRoleRoute,
+  manifestFromConfig, persistManifest, withGlobalSpecialistRoutes, withProvider, withRoleRoute, withRouteDeadline,
+  withUpdatedProvider, withoutProvider, withoutRoleRoute,
 } from '../src/provider/route-configuration.js';
 import { ExperienceEngine as InteractiveWorkspace } from '../src/experience-engine.js';
 import { prepareEngineConfiguration } from '../src/runtime-config.js';
 import { handleProviderCommand } from '../src/tui/provider-command.js';
+import { TuiRenderer } from '../src/tui/renderer.js';
 
 function configuration(root) {
   return resolveManifest({
@@ -116,6 +117,50 @@ test('global specialist synchronization preserves a conversation primary route',
   assert.equal(synchronized.routes.primary.model, 'tab-model');
   assert.equal(synchronized.routes.reviewer.providerId, 'two');
   assert.equal(synchronized.routes.reviewer.model, 'reviewer-override');
+});
+
+test('providerless configuration keeps deferred setup through manifest round trips', async () => {
+  const root = createScratchSync('nna-providerless-roundtrip-');
+  try {
+    const providerless = resolveManifest({
+      persistence: 'ephemeral', provider_setup: 'deferred', workspace_root: root, dream: { enabled: false },
+    });
+    assert.equal(providerless.providerless, true);
+    assert.equal(manifestFromConfig(providerless).provider_setup, 'deferred');
+    const synchronized = withGlobalSpecialistRoutes(providerless, providerless);
+    assert.equal(synchronized.config.providerless, true);
+    assert.equal(synchronized.manifest.provider_setup, 'deferred');
+    const added = withProvider(providerless, {
+      id: 'local', endpoint: 'http://127.0.0.1:1234/v1', model: 'model',
+    });
+    assert.equal(added.config.providerless, false);
+    assert.equal(added.manifest.provider_setup, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('providerless workspace creates and initializes the Main conversation', async () => {
+  const root = createScratchSync('nna-providerless-workspace-');
+  const workspace = new InteractiveWorkspace({
+    config: resolveManifest({
+      persistence: 'ephemeral', provider_setup: 'deferred', workspace_root: root, dream: { enabled: false },
+    }),
+    dataPaths: { root: join(root, 'data') },
+  });
+  try {
+    await workspace.create('Main', 'main');
+    assert.equal(workspace.projection.active().id, 'main');
+    assert.equal(workspace.activeConfig().providerless, true);
+    const frame = new TuiRenderer().frame(workspace.projection, { width: 100, height: 30, color: false });
+    assert.match(frame, /Provider {3}provider --/u);
+    assert.match(frame, /Model {6}model --/u);
+    const added = await workspace.addProvider({
+      id: 'local', endpoint: 'http://127.0.0.1:1234/v1', model: 'model',
+    });
+    assert.equal(added.id, 'local');
+    assert.equal(workspace.activeConfig().providerless, false);
+    assert.equal(workspace.activeConfig().routes.primary.providerId, 'local');
+    assert.equal(workspace.activeConfig().routes.primary.model, 'model');
+  } finally { await workspace.shutdown(); }
 });
 
 test('Primary owns the provider deadline while specialist overrides return to Primary', () => {

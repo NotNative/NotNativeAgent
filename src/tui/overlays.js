@@ -83,11 +83,12 @@ export function configOverlay(engine, options = {}) {
   const config = engine.config ?? engine;
   const limits = config.limits ?? {};
   const primary = config.routes.primary;
-  const endpoint = config.connectionRecords[primary.providerId]?.endpoint ?? primary.providerId;
+  const endpoint = primary.providerId === null
+    ? 'not configured' : config.connectionRecords[primary.providerId]?.endpoint ?? primary.providerId;
   const lines = [
     'Choose a configuration area. Each entry opens its dedicated manager.',
     `Workspace: ${config.workspaceRoot}`,
-    `Primary route: ${endpoint} / ${primary.model}`,
+    `Primary route: ${endpoint} / ${primary.model ?? 'not configured'}`,
   ];
   if (options.status) lines.push('', options.status);
   const items = [

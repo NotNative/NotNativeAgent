@@ -24,7 +24,7 @@ export function configurationIntent(kind, input = {}) {
     ...(input.includeWallClock ? ['recovery.turn_wall_clock_ms'] : [])] };
   if (kind === 'boolean') return { paths: (input.setting === 'memory.enabled' && !input.value) || (input.setting === 'memory.required' && input.value)
     ? ['memory.enabled', 'memory.required'] : [input.setting] };
-  if (kind === 'provider') return { diffRoots: ['model_selections', 'connections', 'routes'] };
+  if (kind === 'provider') return { diffRoots: ['provider_setup', 'model_selections', 'connections', 'routes'] };
   if (kind === 'mcp') return { diffRoots: ['mcp_servers'] };
   if (kind === 'route') return routeIntent(input);
   throw new ContractError('configuration_intent_required', 'a typed configuration intent is required');

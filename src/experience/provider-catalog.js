@@ -46,12 +46,15 @@ export function providerAdditionPlan(sessions, activeId, globalConfig, input) {
 }
 
 export function routePresentation(config, route, prior = {}) {
-  if (!route || typeof route.providerId !== 'string' || typeof route.model !== 'string') {
+  const validProvider = route?.providerId === null || typeof route?.providerId === 'string';
+  const validModel = route?.model === null || typeof route?.model === 'string';
+  if (!route || !validProvider || !validModel) {
     throw new ContractError('provider_route_invalid', 'provider route is unavailable');
   }
+  const provider = route.providerId;
   return {
-    ...prior, provider: route.providerId, model: route.model,
-    endpoint: config?.connectionRecords?.[route.providerId]?.endpoint ?? route.providerId,
+    ...prior, provider, model: route.model,
+    endpoint: provider === null ? null : config?.connectionRecords?.[provider]?.endpoint ?? provider,
     ...(config?.launchOverrides?.ephemeral === true ? { temporaryRoute: true } : {}),
   };
 }
@@ -104,7 +107,11 @@ function resolveCatalog(current, catalogConfig) {
   const catalogManifest = manifestFromConfig(catalogConfig);
   const currentProviders = profilesFromManifest(manifest);
   const primaryProviderId = current.routes?.primary?.providerId;
-  if (typeof primaryProviderId !== 'string') throw new ContractError('primary_route_required', 'current provider catalog has no primary route');
+  // Why: a deferred providerless conversation has a null primary route, and the first catalog
+  // provider added to it becomes its primary rather than failing synchronization.
+  if (primaryProviderId !== null && typeof primaryProviderId !== 'string') {
+    throw new ContractError('primary_route_required', 'current provider catalog has no primary route');
+  }
   const merged = profilesFromManifest(catalogManifest);
   const known = new Set(merged.map((provider) => provider.id));
   // Why: carry over every provider a live session route still names — dropping a

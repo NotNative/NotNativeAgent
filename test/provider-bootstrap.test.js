@@ -59,6 +59,26 @@ test('installer provider status recognizes a connection and selection profile', 
   assert.deepEqual(await providerBootstrapStatus(paths), { configured: true, count: 2 });
 });
 
+test('installer provider bootstrap replaces a deferred providerless manifest', async () => {
+  const root = createScratchSync('nna-provider-deferred-');
+  const paths = providerPaths(root);
+  await mkdir(paths.config, { recursive: true });
+  await writeFile(join(paths.config, 'manifest.json'), `${JSON.stringify({
+    format_version: 1, persistence: 'durable', provider_setup: 'deferred',
+  }, null, 2)}\n`);
+  assert.deepEqual(await providerBootstrapStatus(paths), { configured: false, count: 0 });
+  const configured = await configureInitialProvider(paths, {
+    endpoint: 'http://localhost:1234', model: 'local-model', key: '',
+  });
+  assert.equal(configured.skipped, false);
+  assert.equal(configured.endpoint, 'http://localhost:1234/v1');
+  assert.equal(configured.model, 'local-model');
+  const manifest = JSON.parse(await readFile(join(paths.config, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.provider_setup, undefined);
+  assert.equal(manifest.providers[0].model, 'local-model');
+  assert.deepEqual(await providerBootstrapStatus(paths), { configured: true, count: 1 });
+});
+
 test('installer provider bootstrap supports providers without authentication', async () => {
   const root = createScratchSync('nna-provider-no-key-');
   const paths = providerPaths(root);

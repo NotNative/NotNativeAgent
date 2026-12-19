@@ -68,8 +68,10 @@ export async function configureInitialProvider(paths, input) {
   return withManifestLock(join(paths.config, 'manifest.json'), {}, async (lease) => {
     const snapshot = await readLockedManifestSnapshot(lease);
     if (snapshot.state === 'present') {
-      resolveManifest(snapshot.rawManifest);
-      return { configured: true, skipped: true };
+      const config = resolveManifest(snapshot.rawManifest);
+      // Why: a deferred first-run document is providerless, so installer setup must replace it
+      // rather than reporting a configured profile the operator still does not have.
+      if (!config.providerless) return { configured: true, skipped: true };
     }
     return configureMissingProvider(paths, input, lease, snapshot.revision);
   });

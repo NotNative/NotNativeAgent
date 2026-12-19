@@ -195,13 +195,13 @@ function sessionBanner(session, width, height) {
   const compact = height < 24;
   const values = compact ? [
     `${PRODUCT_NAME} · v${VERSION}`,
-    `${session.metadata.model} · ${session.metadata.workspace ?? '--'}`,
+    `${session.metadata.model ?? 'model --'} · ${session.metadata.workspace ?? '--'}`,
   ] : [
     ...wordmark(width, height),
     `${PRODUCT_NAME} · v${VERSION}`,
     '',
-    `Provider   ${session.metadata.endpoint ?? session.metadata.provider}${session.metadata.temporaryRoute ? ' (temporary)' : ''}`,
-    `Model      ${session.metadata.model}`,
+    `Provider   ${session.metadata.endpoint ?? session.metadata.provider ?? 'provider --'}${session.metadata.temporaryRoute ? ' (temporary)' : ''}`,
+    `Model      ${session.metadata.model ?? 'model --'}`,
     `Workspace  ${session.metadata.workspace ?? '--'}`,
     '',
     'Ready · type /help to browse commands',
